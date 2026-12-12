@@ -1151,6 +1151,14 @@ if "command" in sym and "accept_upload" in sym:
     check("app: tuner audio: back to the chain: it runs again at once, crossfaded (12 ms); then the tuner isn't fed",
           abs(ob1 - (0.125 * (1 - x1) + 0.5 * x1)) < 1e-5 and c19b["dsp_process"] == 19 and abs(ob - 0.5) < 1e-6
           and c24["tuner_feed"] == 18 and idle2 == 0, f"{ob1} {c19b} {ob} {c24} {idle2}")
+    drl = lambda: rf(sym["DR"] + 8)                         # (struct drums: pat, bpm, level)
+    dg = rf(sym["dr_gain"]); wf(sym["s_tun_out"], 1.0); blocks(50); d_out = drl()
+    wr(sym["tun_req"], 1); blocks(50); d_in = drl(); wr(sym["tun_req"], 0); blocks(50); d_back = drl()
+    wf(sym["s_tun_out"], 0.0); wr(sym["tun_req"], 1); blocks(50); d_di = drl(); wr(sym["tun_req"], 0); blocks(50)
+    check("app (build 91): the drums with Output while tuning: Mute: at their level x the knob with the tuner closed "
+          "(before: silent all the time), silent while it is open; with Dry signal they play in the tuner too",
+          abs(d_out - dg * 0.5) < 1e-5 and d_in == 0.0 and abs(d_back - dg * 0.5) < 1e-5 and abs(d_di - dg * 0.5) < 1e-5,
+          f"{d_out} {d_in} {d_back} {d_di} {dg}")
     for h in hk:
         mu.hook_del(h)
     wf(sym["level"], 0.45)

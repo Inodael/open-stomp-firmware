@@ -652,7 +652,9 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
         for (int i = 0; i < n; i++) out_l[i] += loop_out[i] * lg;
         if (two) for (int i = 0; i < n; i++) out_r[i] += loop_out[i] * lg;
     }
-    DR.level = dr_gain * g1;                               /* v51 (g1: the master knob; 0 while tuning muted) */
+    /* v51: the master knob; build 91: muted only while the tuner is open and muted (x1: its crossfade; before, g1 made
+     * them silent all the time with Output while tuning: Mute) */
+    DR.level = dr_gain * kn * (1.0f - x1 * (1.0f - tg));
     drums_process(&DR, dr_out, n);
     const float *rl = rec_src == 1 ? dry : rec_tap, *rr = rec_src == 0 ? rec_tap : dry;   /* processed / dry / both */
     float rg = rec_gain;
