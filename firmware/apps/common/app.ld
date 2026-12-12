@@ -14,8 +14,13 @@ ENTRY(reset_handler)
 SECTIONS
 {
     .vectors : { KEEP(*(.vectors)) } > ITCM
-    .text : { *(.text*) *(.rodata*) . = ALIGN(4); } > ITCM
-    .res : { KEEP(*(.res.hdr)) *(.res*) . = ALIGN(4); } > RES     /* v48: the fonts' pixels (lcd_text.c) */
+    /* v74: the main app's read-only data (menu text, labels, parameter tables) goes to the resource area too, read in
+     * place, to leave ITCM for code. Nothing an interrupt reads may be there: while a flash command runs (saving), the
+     * flash can't be read. What interrupt code needs is marked ITCM_RO (.rodata.itcm.*: kept here); tests/res_check.py
+     * checks that no code an interrupt can reach reads the resource area. */
+    .text : { *(.text*) *(.rodata.itcm*) *(EXCLUDE_FILE(*v7-ui/main.o) .rodata*) . = ALIGN(4); } > ITCM
+    .res : { KEEP(*(.res.hdr)) *(.res*) *v7-ui/main.o(.rodata*) . = ALIGN(4); } > RES     /* v48: the fonts' pixels
+                                                                         (lcd_text.c); v74: the app's read-only data */
     .init_array : {
         __init_array_start = .;
         KEEP(*(SORT(.init_array.*))) KEEP(*(.init_array))

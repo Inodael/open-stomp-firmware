@@ -45,18 +45,23 @@ static const struct ui_param *od_rows(int t, uint8_t *n)   /* type t's rows (v58
 static const struct ui_param *od_variant(uint8_t *n) { return od_rows((int)(od_type + 0.5f), n); }
 static const struct ui_param amp_params[] = {
     {"Model", &amp_model, 0, M_COUNT - 1, 1, UI_LIST, 0, model_label},  /* saved slots, USB upload */
+    {"Engine", &amp_mode, 0, 1, 1, UI_LIST, 0, amp_mode_label},       /* v73: Native / Fitted Filter (dsp/nam_light.h);
+                                                                        shown only when the model has a fitted filter */
     {"Input", &amp_in, -24, 24, 1, UI_DB, 0, 0},
     {"Output", &amp_out, -36, 12, 1, UI_DB, 0, 0},
 };
 static const struct ui_param cab_params[] = {
     {"IR", &cab_ir, 0, M_COUNT - 1, 1, UI_LIST, 0, ir_label},          /* saved slots, USB upload */
+    {"Length", &cab_len_ui, 0, CAB_LENS - 1, 1, UI_LIST, 0, cab_len_ui_label},   /* v73: how much of the IR plays (a
+                                                                        view of cab_len: Full, then only the lengths
+                                                                        shorter than the IR; main.c cab_len_rows) */
     {"Level", &cab_level, -24, 12, 1, UI_DB, 0, 0},
     /* v39: the IR's own low / high cut (12 dB/oct; "Off" at the ends), apart from the EQ block */
     {"Low cut", &cab_lcut, 20, 1000, 0.06f, UI_LCUT, 0, 0},
     {"High cut", &cab_hcut, 1000, 20000, 0.06f, UI_HCUT, 0, 0},
 };
 /* v37: Model (then Variant, when the model has more than one) instead of the slot list (main.c "Model / Variant") */
-static struct ui_param amp_rows[4], cab_rows[5];
+static struct ui_param amp_rows[5], cab_rows[6];
 static const struct ui_param *pk_rows(const struct picker *pk, struct ui_param *r, const char *mname,
                                       const char *(*ml)(int), const char *(*vl)(int), const struct ui_param *rest, int nrest,
                                       uint8_t *n)
@@ -68,8 +73,17 @@ static const struct ui_param *pk_rows(const struct picker *pk, struct ui_param *
     *n = (uint8_t)k;
     return r;
 }
-static const struct ui_param *amp_variant(uint8_t *n) { return pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 1, 2, n); }
-static const struct ui_param *cab_variant(uint8_t *n) { return pk_rows(&pk_ir, cab_rows, "IR", cab_model_label, cab_var_label, cab_params + 1, 3, n); }
+static const struct ui_param *amp_variant(uint8_t *n)
+{
+    if (!amp_engine_shown()) return pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 2, 2, n);
+    return pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 1, 3, n);
+}
+static const struct ui_param *cab_variant(uint8_t *n)
+{
+    const struct ui_param *r = pk_rows(&pk_ir, cab_rows, "IR", cab_model_label, cab_var_label, cab_params + 1, 4, n);
+    for (int i = 0; i < *n; i++) if (cab_rows[i].v == &cab_len_ui) cab_rows[i].max = (float)(cab_len_rows_n() - 1);
+    return r;
+}
 
 /* EQ: a Type row, then that type's controls (dsp/eq_design.h; each type keeps its own settings). The page shows the
  * response curve, computed by the same code the audio uses; the selected row's band is the accent dot. The global EQ
@@ -309,8 +323,8 @@ static const struct ui_param *rev_variant(uint8_t *n) { return rev_rows((int)(re
 static const struct ui_block blocks[NBLOCKS] = {
     {"Gate", &gate_on, gate_params, 1, RGB565(64, 200, 180), 0, 0, 0, 0, 0},
     {"OD/FX", &drive_on, drive_params, 4, RGB565(255, 128, 56), 0, od_variant, 0, 0, 0},
-    {"Amp", &amp_on, amp_params, 3, RGB565(230, 72, 90), 0, amp_variant, 0, 0, 0},
-    {"Cab", &cab_on, cab_params, 4, RGB565(200, 160, 90), 0, cab_variant, 0, 0, 0},
+    {"Amp", &amp_on, amp_params, 4, RGB565(230, 72, 90), 0, amp_variant, 0, 0, 0},
+    {"Cab", &cab_on, cab_params, 5, RGB565(200, 160, 90), 0, cab_variant, 0, 0, 0},
     {"EQ", &eq_on, eq_params, 18, RGB565(150, 210, 90), 0, eq_variant, &eq_curve, 0, 0},
     {"Mod", &mod_on, mod0, 4, RGB565(180, 120, 255), 0, mod_variant, 0, 0, 0},
     {"Delay", &delay_on, dly0, 5, RGB565(96, 150, 255), 0, dly_variant, 0, 0, 0},

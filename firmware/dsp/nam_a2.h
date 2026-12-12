@@ -15,6 +15,13 @@ int nam_validate(const void *blob, size_t len);
 int nam_load(const void *blob, size_t len);
 /* Clear the history and run silence through it (NeuralAmpModelerCore's reset + prewarm). */
 void nam_reset(void);
+/* v73: clear the history only (no prewarm: cheap enough for the audio interrupt). After nam_rf() samples of input the
+ * output is exactly the model's again (a WaveNet has no state beyond its receptive field). */
+void nam_clear(void);
+uint32_t nam_rf(void);             /* receptive field in samples, head included (0: no model) */
+/* v73: the arena memory the loaded model leaves free (all of it with none loaded): the Light amp's state. A load
+ * moves it, so whatever uses it is reloaded after nam_load. 8-byte aligned. */
+float *nam_spare(uint32_t *nfloats);
 void nam_unload(void);             /* no model: nam_process passes audio through */
 void nam_process(const float *in, float *out, int n);
 const char *nam_name(void);

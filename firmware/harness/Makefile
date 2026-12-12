@@ -6,18 +6,21 @@ CC     ?= gcc
 FLAGS   = -O2 -g -D__GNUC_PYTHON__ -I../dsp -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude -I$(TP)/DaisySP/Source -I$(TP)/DaisySP/Source/Utility
 CMSIS_SRC = $(addprefix $(CMSIS)/Source/FilteringFunctions/, arm_fir_interpolate_f32.c arm_fir_interpolate_init_f32.c \
             arm_fir_decimate_f32.c arm_fir_decimate_init_f32.c arm_biquad_cascade_df2T_f32.c arm_biquad_cascade_df2T_init_f32.c)
-OBJ = build/main.o build/os_dsp.o build/nam_a2.o build/ir_conv.o build/dcblock.o $(patsubst $(CMSIS)/Source/FilteringFunctions/%.c,build/%.o,$(CMSIS_SRC))
+OBJ = build/main.o build/os_dsp.o build/nam_a2.o build/ir_conv.o build/nam_light.o build/dcblock.o $(patsubst $(CMSIS)/Source/FilteringFunctions/%.c,build/%.o,$(CMSIS_SRC))
 
-all: build/harness build/mathtest build/ui_preview build/nam_run build/ir_check build/chain_check build/od_check build/eq_check build/fx_check build/tuner_check build/cab_check build/looper_check build/drums_check
+all: build/harness build/mathtest build/ui_preview build/nam_run build/ir_check build/light_run build/light_check build/chain_check build/od_check build/eq_check build/fx_check build/tuner_check build/cab_check build/looper_check build/drums_check
 build/looper_check: looper_check.c ../dsp/looper.c ../dsp/looper.h
 	@mkdir -p build
 	$(CC) -O2 -g -Wall -Wextra -Werror -I../dsp looper_check.c ../dsp/looper.c -lm -o $@
 build/drums_check: drums_check.c ../dsp/drums.c ../dsp/drums.h
 	@mkdir -p build
 	$(CC) -O2 -g -Wall -Wextra -Werror -I../dsp drums_check.c ../dsp/drums.c -lm -o $@
-build/ir_check: ir_check.cpp ../dsp/ir_conv.cpp ../dsp/ir_conv.h
+build/ir_check: ir_check.cpp ../dsp/ir_conv.cpp ../dsp/ir_conv.h ../dsp/pconv.h
 	@mkdir -p build
 	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -I../dsp ir_check.cpp ../dsp/ir_conv.cpp -o $@
+build/light_run: light_run.cpp ../dsp/nam_light.cpp ../dsp/nam_light.h ../dsp/nam_a2.cpp ../dsp/ir_conv.cpp ../dsp/pconv.h
+	@mkdir -p build
+	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -I../dsp light_run.cpp ../dsp/nam_light.cpp ../dsp/nam_a2.cpp ../dsp/ir_conv.cpp -o $@
 build/nam_run: nam_run.cpp ../dsp/nam_a2.cpp ../dsp/nam_a2.h
 	@mkdir -p build
 	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -I../dsp nam_run.cpp ../dsp/nam_a2.cpp -o $@
@@ -28,6 +31,8 @@ build/mathtest: mathtest.cpp ../dsp/os_math.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 $< -o $@
 build/chain_check: chain_check.cpp $(filter-out build/main.o,$(OBJ))
+	$(CXX) $(FLAGS) -std=c++17 -Wall -Wextra $^ -lm -o $@
+build/light_check: light_check.cpp $(filter-out build/main.o,$(OBJ))
 	$(CXX) $(FLAGS) -std=c++17 -Wall -Wextra $^ -lm -o $@
 build/tuner_check: tuner_check.cpp ../dsp/tuner.cpp ../dsp/tuner.h ../dsp/os_math.h
 	@mkdir -p build
@@ -47,13 +52,16 @@ build/harness: $(OBJ)
 build/main.o: main.cpp ../dsp/os_dsp.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
-build/ir_conv.o: ../dsp/ir_conv.cpp ../dsp/ir_conv.h
+build/ir_conv.o: ../dsp/ir_conv.cpp ../dsp/ir_conv.h ../dsp/pconv.h
+	@mkdir -p build
+	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
+build/nam_light.o: ../dsp/nam_light.cpp ../dsp/nam_light.h ../dsp/pconv.h ../dsp/nam_a2.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
 build/nam_a2.o: ../dsp/nam_a2.cpp ../dsp/nam_a2.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
-build/os_dsp.o: ../dsp/os_dsp.cpp ../dsp/os_dsp.h ../dsp/os4_fir.h ../dsp/os_math.h ../dsp/nam_a2.h ../dsp/ir_conv.h ../dsp/os_fx.h ../dsp/od_fx.h ../dsp/eq_design.h ../dsp/fx_types.h
+build/os_dsp.o: ../dsp/os_dsp.cpp ../dsp/os_dsp.h ../dsp/os4_fir.h ../dsp/os_math.h ../dsp/nam_a2.h ../dsp/nam_light.h ../dsp/ir_conv.h ../dsp/os_fx.h ../dsp/od_fx.h ../dsp/eq_design.h ../dsp/fx_types.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
 build/dcblock.o: $(TP)/DaisySP/Source/Utility/dcblock.cpp

@@ -100,7 +100,7 @@ static inline int eqd_layout(int t, const float *k, struct eq_band *b, float *le
 
 /* a band's normalised coefficients for CMSIS df2T: b0, b1, b2, -a1, -a2 (a0 = 1). Off, or 0 dB for a peak or
  * shelf: exactly the identity. */
-static inline void eqd_coef(const struct eq_band *b, float fs, float *c)
+__attribute__((cold)) static inline void eqd_coef(const struct eq_band *b, float fs, float *c)
 {
     int cut = b->kind == EQB_LCUT || b->kind == EQB_HCUT;
     if (b->off || (!cut && b->db == 0.0f)) { c[0] = 1.0f; c[1] = c[2] = c[3] = c[4] = 0.0f; return; }

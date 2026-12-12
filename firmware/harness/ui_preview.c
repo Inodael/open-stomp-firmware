@@ -66,6 +66,13 @@ static volatile float gate_on = 1, gate_thr = -60, drive_on = 1, drive = 0.3f, t
 static volatile float amp_on = 1, amp_in = 0, amp_out = 0, amp_model = 0;
 #define M_COUNT 11
 static const char *model_label(int i) { return i == 9 ? "10 SVT-VR Normal" : "None"; }
+static volatile float amp_mode = 0, cab_len = 0;
+#define CAB_LENS 5
+static const char *amp_mode_label(int i) { return i ? "Fitted Filter" : "Native NAM A2 Lite"; }
+static int amp_engine_shown(void) { return 1; }
+static volatile float cab_len_ui = 0;
+static int cab_len_rows_n(void) { return CAB_LENS; }
+static const char *cab_len_ui_label(int i) { static const char *const t[CAB_LENS] = {"Full (85 ms)", "43 ms", "21 ms", "11 ms", "5 ms"}; return t[(unsigned)i % CAB_LENS]; }
 static volatile float cab_on = 1, cab_ir = 0, cab_level = 0, cab_lcut = 20, cab_hcut = 20000;
 static volatile float eq_on = 1, eq_type = 0;
 static volatile float eq_par[16] = {20, 3, 100, 0, 250, 1, -2, 800, 0.9f, 0, 2500, 1, 0, 3000, 20000, 0};

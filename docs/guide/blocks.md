@@ -127,6 +127,7 @@ slots from a computer ([Your own amp models and IRs](amp-models-and-irs.md)).
 |---|---|
 | **Model** | The amp model. Shows **None** when no model is saved. |
 | **Variant** | Only when the model has more than one variant (for example several gain settings of one amp). |
+| **Engine** | Only when the model has a fitted filter. **Native NAM A2 Lite** plays the model itself. **Fitted Filter** plays a lighter copy of it that uses much less of the processor. |
 | **Input** | -24 to +24 dB into the model: more drives it harder. |
 | **Output** | -36 to +12 dB after the model. |
 
@@ -141,11 +142,18 @@ The Amp is by far the heaviest block for the processor ([DSP load](dsp-load.md))
 |---|---|---|---|
 | **Model** | your saved models | the first | The amp model. The list shows each model once, in slot order. |
 | **Variant** | the model's variants | the first | Shown only when the model has more than one (packs: [Your own amp models and IRs](amp-models-and-irs.md#packs)). |
+| **Engine** | Native NAM A2 Lite, Fitted Filter | Native NAM A2 Lite (new blocks: Settings > Amp and Cab) | Shown only when the model has a fitted filter; without one the pedal plays Native NAM A2 Lite, whatever the preset stores. |
 | **Input** | -24 to +24 dB | 0 dB | The level going into the model. Higher drives it harder, like turning up the gain on the real amp. |
 | **Output** | -36 to +12 dB | 0 dB | The level after the model. |
 
 **How it works.** A NAM model is a neural network trained on a real amp: the pedal runs the model's A2-Lite version on
 every sample. The model sets the amp's sound and how it reacts to how hard you play; Input is how hard it is hit.
+
+**Fitted Filter.** A much simpler circuit (a filter, a distortion curve, a filter) fitted on a computer to sound
+as close as it can to the model. It uses about 14 % of the processor instead of about half, which leaves room for
+more effects. It is close on clean and lightly driven models and further off on high-gain ones, so compare the two
+on your model. A model needs its fitted filter made first ([Fitted filters](amp-models-and-irs.md#fitted-filters)).
+Switching Engine crossfades over 20 ms, so you can switch it in a scene.
 
 **Levels.** Each model's loudness is stored with it, and the pedal turns every model to the same level (-18 dB) before
 Output. Switching models, or presets with different models, stays at about the same volume. Use Output to balance
@@ -155,12 +163,12 @@ it against the rest of your presets.
 presets or scenes that use the same model doesn't reload it. When you change Model, the pedal keeps the same variant
 name if the new model has it; otherwise the same place in the list.
 
-**Scenes** can change Input, Output and on/off, but not the model: it is the same in all four scenes.
+**Scenes** can change Input, Output, Engine and on/off, but not the model: it is the same in all four scenes.
 
 **In the chain.** One Amp per chain. A Fixed chain starts with it after OD/FX, before the Cab. MIDI CC 82 switches it.
 
-**Cost.** The Amp is by far the heaviest block: about half of the processor. It is the first one the pedal switches
-off if the DSP overloads ([DSP load](dsp-load.md)).
+**Cost.** The Amp is by far the heaviest block: about half of the processor in Native NAM A2 Lite, about 14 % as a Fitted Filter. It is the
+first one the pedal switches off if the DSP overloads ([DSP load](dsp-load.md)).
 
 </details>
 
@@ -172,6 +180,7 @@ The Cab block plays an impulse response (IR) from one of the 100 IR slots.
 |---|---|
 | **IR** | The cab IR. |
 | **Variant** | Only when the IR has more than one variant (for example mics or positions). |
+| **Length** | How much of the IR plays: **Full** (shown with the IR's own length, up to 85 ms), then the shorter of 43, 21, 11 and 5 ms. Shorter uses less of the processor. |
 | **Level** | -24 to +12 dB. |
 | **Low cut** | 20 Hz (**Off**) to 1 kHz, 12 dB/octave, after the IR. |
 | **High cut** | 1 kHz to 20 kHz (**Off**), 12 dB/octave, after the IR. |
@@ -192,6 +201,7 @@ one.
 |---|---|---|---|
 | **IR** | your saved IRs | the first | The cab impulse response. |
 | **Variant** | the IR's variants | the first | Shown only when the IR has more than one (for example several mics or positions). |
+| **Length** | Full (NN ms), then 43, 21, 11, 5 ms | Full (new blocks: Settings > Amp and Cab) | How much of the IR plays; the last 0.7 ms fades out. Only lengths shorter than the IR are listed. A preset that stores a length longer than its IR plays all of it and shows Full; it keeps its length for a longer IR. |
 | **Level** | -24 to +12 dB | 0 dB | The level after the IR. |
 | **Low cut** | Off (20 Hz) to 1 kHz | Off | Removes low end below the frequency, 12 dB per octave. |
 | **High cut** | 1 kHz to 20 kHz (Off) | Off | Removes high end above the frequency, 12 dB per octave. |
@@ -200,17 +210,21 @@ one.
 applies it to your signal (convolution), up to 4096 samples long (85 ms at 48 kHz), which covers almost every cab IR.
 Silence at the start of the IR is skipped when it loads, so it adds no delay.
 
+**Length.** Most of a cab's sound is in its first few milliseconds; the rest is the room and the cabinet's ring.
+Shorter lengths cost less: Full about 20 % of the processor, 43 ms about 13 %, 21 ms about 9 %, 11 ms about 8 %,
+5 ms about 7 %. Stock firmware plays 8 ms. Try 21 ms first: on most cab IRs it is hard to tell from Full.
+
 **The cuts** are there because most IRs have more low rumble and high fizz than you want in a mix: a low cut around
 80 to 100 Hz tightens the low end, a high cut around 6 to 8 kHz takes off the fizz. They work on the Cab's output
 only, apart from the EQ block.
 
 **Changing the IR** loads it from flash (a moment of silence). Scenes can't change the IR, but they can change the
-level and the cuts.
+level, the cuts and the Length.
 
 **In the chain.** One Cab per chain, normally right after the Amp. Turn it off if you go into a real guitar cab.
 MIDI CC 83 switches it.
 
-**Cost.** About a fifth of the processor.
+**Cost.** About a fifth of the processor at Full; see Length above.
 
 </details>
 

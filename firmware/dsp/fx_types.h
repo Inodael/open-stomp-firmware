@@ -113,7 +113,7 @@ struct Mod {
     float y[64];
 
     void init(float *mem, float f) { fs = f; r.init(mem, LEN); type = -1; amt = 0.0f; }
-    void reset(int t, const float *kn)
+    __attribute__((cold)) void reset(int t, const float *kn)
     {
         type = t;
         r.clear();
@@ -303,7 +303,7 @@ struct Delay {
     uint32_t quiet = 0;                                     /* v59h: samples off with the repeats below -100 dB */
 
     void init(float *mem, float f) { fs = f; r.init(mem, LEN); type = -1; amt = 0; send = mix = fb = 0; d = -1; quiet = 0; }
-    void reset(int t, const float *kn)
+    __attribute__((cold)) void reset(int t, const float *kn)
     {
         type = t;
         for (int i = 0; i < DLY_K; i++) kk[i] = kn[i];
@@ -620,7 +620,7 @@ struct Rev {
         if (clr < 0) reset(type, kk);
         return true;
     }
-    void reset(int t, const float *kn)                     /* start type t on a zero arena */
+    __attribute__((cold)) void reset(int t, const float *kn)                     /* start type t on a zero arena */
     {
         type = t; idle = 0;
         for (int i = 0; i < REV_K; i++) kk[i] = kn[i];

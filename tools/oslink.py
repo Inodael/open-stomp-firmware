@@ -17,6 +17,8 @@ the pedal's own, from build 70; 1209:0001 before).
                                      named "Model | Variant" (Model = the zip / folder, Variant = the file name
                                      without the words they all share), shown on the pedal as a Model list and a
                                      Variant list (v37). A folder holding only folders / zips: each is a pack.
+    oslink.py light SLOT FILE.oslt   write a model's Light amp data (tools/namlight.py) to NAM slot SLOT's last
+                                     4 KB; the pedal uses it only with the model it was made for (v73)
     oslink.py slots [ir]             list the 100 NAM (or IR) slots
     oslink.py delete SLOT [ir]       empty a slot
     oslink.py flash [OFFSET]         read-only: chip id, guard counter, 16 bytes at OFFSET
@@ -55,6 +57,14 @@ def open_port():
     a[6][termios.VMIN], a[6][termios.VTIME] = 0, 0
     termios.tcsetattr(fd, termios.TCSANOW, a)
     return fd
+
+
+LIGHT_OFF, LIGHT_MAX = 0x3000, 4096                     # firmware/dsp/nam_light.h
+
+
+def nam_slot_offset(i):
+    """NAM slot i's (0-based) flash offset (firmware/drivers/slots.h)"""
+    return 0xEE0000 + i * 0x4000 if i < 10 else 0x200000 + (i - 10) * 0x4000 if i < 50 else 0x430000 + (i - 50) * 0x4000
 
 
 def lines(fd, seconds):
@@ -120,6 +130,52 @@ class Link:
         r = self.command(f"delete {slot}" + (" ir" if kind == "ir" else ""), ("ok", "err"), 5)
         if not r or not r[-1].startswith("ok"):
             raise RuntimeError(r[-1] if r else "no reply after delete")
+        return r[-1]
+
+    def flashread(self, offset, n):
+        """n bytes of the pedal's flash at offset (firmware v66+; n <= 65536)."""
+        import base64
+        os.write(self.fd, f"flashread {offset} {n}\n".encode())
+        text, end = "", time.time() + 5 + n / 20000
+        for l in lines(self.fd, end - time.time()):
+            if l.startswith("t="):
+                continue
+            if l.startswith("err"):
+                raise RuntimeError(l)
+            text += l.strip() + " "
+            tok = text.split()
+            if len(tok) > 3 and tok[0] == "flashread":
+                data = base64.b64decode("".join(tok[3:]) + "===")
+                if len(data) >= n:
+                    return data[:n]
+        raise RuntimeError("no complete reply to flashread (firmware too old?)")
+
+    def nam_slot(self, slot):
+        """NAM slot SLOT's (1-based) model payload as the pedal holds it, checked; None when empty."""
+        import struct, zlib
+        off = nam_slot_offset(slot - 1)
+        h = self.flashread(off, 72)
+        if h[:4] != b"OSSB" or struct.unpack_from("<I", h, 8)[0] != 1:
+            return None
+        n, crc = struct.unpack_from("<II", h, 12)
+        if not 0 < n <= LIGHT_OFF - 72:
+            return None
+        p = self.flashread(off + 72, n)
+        if zlib.crc32(p) & 0xFFFFFFFF != crc:
+            raise RuntimeError(f"slot {slot}: the model read back doesn't match its CRC")
+        return p
+
+    def datawrite(self, offset, data):
+        """Write whole 4 KB sectors of the pedal's data area (firmware v67+); returns the reply line."""
+        import zlib
+        crc = zlib.crc32(data) & 0xFFFFFFFF
+        if not any(l.startswith("ready") for l in self.command(f"datawrite {offset} {len(data)} {crc}", ("ready", "err"), 2)):
+            raise RuntimeError("pedal did not accept the datawrite command (firmware too old?)")
+        for i in range(0, len(data), 512):
+            os.write(self.fd, data[i:i + 512])
+        r = self.read(10, ("ok datawrite", "err"))
+        if not r or not r[-1].startswith("ok"):
+            raise RuntimeError(r[-1] if r else "no reply after the datawrite")
         return r[-1]
 
     def slots(self, kind="nam"):
@@ -376,6 +432,28 @@ def main():
             print(link.upload(img))
             if slot is not None:
                 print(link.save(slot))
+        except RuntimeError as e:
+            sys.exit(str(e))
+        return
+    elif cmd == "light":
+        os.close(fd)
+        if len(sys.argv) < 4:
+            sys.exit("usage: oslink.py light SLOT FILE.oslt")
+        slot, data = int(sys.argv[2]), open(sys.argv[3], "rb").read()
+        if not 1 <= slot <= SLOTS:
+            sys.exit(f"slot must be 1..{SLOTS}")
+        if data[:4] != b"OSLT" or len(data) > LIGHT_MAX:
+            sys.exit(f"{sys.argv[3]}: not Light data (tools/namlight.py makes it)")
+        link = Link()
+        try:
+            import zlib
+            model = link.nam_slot(slot)
+            if model is None:
+                sys.exit(f"NAM slot {slot} is empty")
+            if data[16:20] != (zlib.crc32(model) & 0xFFFFFFFF).to_bytes(4, "little"):
+                sys.exit(f"{sys.argv[3]} was made for another model than the one in slot {slot} "
+                         f"(make it from the slot: tools/namlight.py --slot {slot} OUT.oslt)")
+            print(link.datawrite(nam_slot_offset(slot - 1) + LIGHT_OFF, data + b"\xff" * (LIGHT_MAX - len(data))))
         except RuntimeError as e:
             sys.exit(str(e))
         return

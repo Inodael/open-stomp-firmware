@@ -31,11 +31,15 @@
 #include "eq_design.h"
 #include "usb_board.h"
 #include "usb_audio.h"
+/* v74: this file's read-only data is read in place from flash (app.ld: the resource area), to leave ITCM for code.
+ * What interrupt code reads stays in ITCM: mark it ITCM_RO (tests/res_check.py checks). */
+#define ITCM_RO __attribute__((section(".rodata.itcm")))
 #include "ui.h"
 #include "nam_a2.h"
 #include "ir_conv.h"
 #include "flash.h"
 #include "slots.h"
+#include "nam_light.h"
 #include "presets.h"
 #include "power.h"
 #include "mem.h"
@@ -63,7 +67,8 @@
  * button's light. Lights: stock's table at image 0x2EFF4 (pin, polarity) and its FUN_0000ba28, which
  * lights entry 0,1,2,4,5,6,7,3 for preset head bytes OD/FX, Amp, Cab, Mod, Delay, Reverb, Gate, EQ
  * (bit 0x40 clear = on). The boot program already made these pins outputs, like stock. */
-static const struct { const char *name; uint32_t port, bit; int block; uint32_t lport, lbit, lhigh; } mod_btn[] = {
+static const struct { const char *name; uint32_t port, bit; int block; uint32_t lport, lbit, lhigh; } mod_btn[] ITCM_RO = {   /* (bt_sample:
+                                                              the input tick, an interrupt) */
     {"Gate", GPIO2_BASE, 31, 0, GPIO2_BASE, 26, 0}, {"OD/FX", GPIO2_BASE, 22, 1, GPIO2_BASE, 23, 0},
     {"Amp", GPIO2_BASE, 25, 2, GPIO1_BASE, 21, 0}, {"Cab", GPIO2_BASE, 21, 3, GPIO2_BASE, 27, 0},
     {"EQ", GPIO1_BASE, 18, 4, GPIO3_BASE, 17, 0}, {"Mod", GPIO1_BASE, 22, 5, GPIO1_BASE, 17, 0},
@@ -79,6 +84,7 @@ static volatile float od_k[10][4] = {
     {0, 0, 0, 0}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f},
     {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}};
 static volatile float amp_on = 1, amp_in = 0, amp_out = 0, amp_model = 0;
+static volatile float amp_mode = 0, cab_len = 0;           /* v73: the Amp's Native / Light, the Cab's Length (index) */
 static float amp_norm_db;                              /* level match from the model's loudness */
 
 static volatile float cab_on = 1, cab_ir = 0, cab_level = 0, cab_lcut = EQ_LCUT_OFF, cab_hcut = EQ_HCUT_OFF;   /* (cuts: v39) */
@@ -116,6 +122,7 @@ static uint8_t rx_buf[UPLOAD_MAX] OCRAM_BUF;             /* uploads; also slot l
 static uint8_t usb_nam_image[NAM_IMAGE_MAX] OCRAM_BUF;
 static uint8_t usb_ir_image[IR_IMAGE_MAX] OCRAM_BUF;
 static struct { int active; uint32_t len, got, crc, last_ms; int ble; uint32_t dw; } up;   /* ble: the data comes through the tunnel (v48); dw: v67 datawrite, its offset + 1 */
+static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static int data_restored;                                 /* v67: after a datawrite: settings are no longer saved (restart) */
 static int out_ble;                                         /* v48: the command running came through the tunnel */
 /* v49b: the status line over Bluetooth: only the fields that changed since the last one sent ("t=" always), all of
@@ -220,6 +227,66 @@ static const char *pk_label(const struct picker *pk, int i)
 }
 static const char *model_label(int i) { return pk_label(&pk_nam, i); }
 static const char *ir_label(int i) { return pk_label(&pk_ir, i); }
+/* v73: the Amp's Engine (the fitted filter without its data plays Native: its row is hidden then) and the Cab's
+ * Length */
+__attribute__((noipa)) static const char *amp_mode_label(int i) { return i ? "Fitted Filter" : "Native NAM A2 Lite"; }
+__attribute__((noipa)) static int amp_engine_shown(void) { return light_loaded(); }
+#define CAB_LENS 5
+static const uint16_t cab_len_n[CAB_LENS] = {0, 2048, 1024, 512, 256};   /* samples (0: all) */
+static const char *cab_len_label(int i) { static const char *const t[CAB_LENS] = {"Full", "43 ms", "21 ms", "11 ms", "5 ms"};
+                                          return t[(unsigned)i % CAB_LENS]; }
+/* (Settings: "Native NAM A2 Lite" doesn't fit beside "New Amp: Engine") */
+static const char *amp_def_label(int i) { return i ? "Fitted Filter" : "Native"; }
+/* The Cab page's Length row (cab_len_ui): Full, labelled with the IR's own length, then only the lengths shorter than
+ * the IR (the others would play all of it, as Full). A view of cab_len (what presets and scenes store), as Model /
+ * Variant are of the slot: turned here -> cab_len; cab_len (a preset, a scene, USB) -> the row. Every main-loop pass. */
+static char *lab_buf(void);
+static volatile float cab_len_ui;
+static int8_t cab_vis[CAB_LENS], cab_nvis = 1, cab_ui_seen = -1;
+__attribute__((noipa)) static void cab_len_rows(void)
+{
+    uint32_t n = ir_length();
+    cab_nvis = 0; cab_vis[cab_nvis++] = 0;
+    for (int i = 1; i < CAB_LENS; i++) if (!n || cab_len_n[i] < n) cab_vis[cab_nvis++] = (int8_t)i;
+    int ui = (int)(cab_len_ui + 0.5f);
+    if (ui != cab_ui_seen && ui >= 0 && ui < cab_nvis) cab_len = (float)cab_vis[ui];   /* turned on the pedal */
+    int cl = (int)(cab_len + 0.5f), k = 0;
+    for (int j = 0; j < cab_nvis; j++) if (cab_vis[j] == cl) k = j;   /* (a length the IR is shorter than: Full) */
+    cab_len_ui = (float)k; cab_ui_seen = (int8_t)k;
+}
+__attribute__((noipa)) static int cab_len_rows_n(void) { return cab_nvis; }
+__attribute__((noipa)) static const char *cab_len_ui_label(int i)
+{
+    if (i < 0 || i >= cab_nvis) return "?";
+    uint32_t n = ir_length();
+    if (i || !n) return cab_len_label(cab_vis[i]);
+    char *b = lab_buf(), *o = put(b, "Full (");
+    o = fmt_u(o, (n + 24) / 48); put(o, " ms)");
+    return b;
+}
+/* What the DSP runs (dsp_params.amp_light): the Mode, when Light data is loaded. Going back to Native after it sat idle
+ * (the crossfade at Light) warms it first, as a load does; Light starts from silence by itself. Every main-loop pass,
+ * and with the DSP paused after a load. */
+static volatile float amp_light_run;
+__attribute__((noipa)) static void amp_sync(void)
+{
+    float want = amp_mode > 0.5f && light_loaded() ? 1.0f : 0.0f;
+    if (want != amp_light_run) {
+        if (want < 0.5f && dsp_amp_light() >= 1.0f) nam_reset();   /* (Native is idle: the audio doesn't run it) */
+        amp_light_run = want;
+    }
+    int l = (int)(cab_len + 0.5f);
+    ir_set_len(cab_len_n[l < 0 ? 0 : l >= CAB_LENS ? CAB_LENS - 1 : l]);
+}
+/* v73: the Light data of NAM slot i (its last 4 KB: dsp/nam_light.h), if it was made for the model there */
+static void light_try(int i)
+{
+    uint32_t off = slot_offset(SLOT_KIND_NAM, i);
+    if (!off || flash_read(off + LIGHT_OFF, rx_buf, LIGHT_MAX)) return;
+    uint32_t n = rd32le(rx_buf + 8);
+    if (rx_buf[0] != 'O' || n < 16 || n > LIGHT_MAX || crc32_image(rx_buf + 16, n - 16, CRC_NO_SKIP) != rd32le(rx_buf + 12)) return;
+    light_load(rx_buf, n, pk_nam.slot[i].payload_crc);
+}
 
 /* First available entry from i stepping by dir, or -1. */
 static int pk_find(const struct picker *pk, int i, int dir)
@@ -337,6 +404,7 @@ static const char *const chain_name[NINST] = {"gate", "drive", "amp", "cab", "eq
  * controls in the main block's order (chain.h xslot; a delay: k[4] its time, k[5] its tap note) */
 static volatile float x_on[DSP_NX], x_type[DSP_NX], xk[DSP_NX][DSP_XK];
 static volatile float s_ovl_guard = 1;                      /* Settings > Chain > Overload guard */
+static volatile float s_def_amp = 0, s_def_cab = 0;         /* v73: Settings > Amp and Cab: new blocks' Mode / Length */
 static volatile float s_ovl_grace = 1;                      /* v59g: Settings > Chain > Overload: wait after a switch */
 static volatile uint32_t main_ms;
 static uint32_t preset_ms = 0xFFFFFFFFu;                   /* v59g: main_ms of the last preset load / new preset */
@@ -346,7 +414,8 @@ static volatile float ovl_pend[2];
 static volatile int preset_cut;                             /* v59e: a preset change: the DSP's next block starts the new
                                                               chain from silence (dsp_params.cut) */                          /* switched on since (not in that measurement yet) */
 static volatile int ovl_veto, ovl_veto_pct;                 /* interrupt -> main loop: 1 + the block it kept off */
-static volatile float *const base_on[DSP_BLOCKS] = {&gate_on, &drive_on, &amp_on, &cab_on, &eq_on, &mod_on, &delay_on, &rev_on};
+static volatile float *const ITCM_RO base_on[DSP_BLOCKS] = {   /* (ovl_guard: the audio interrupt) */
+    &gate_on, &drive_on, &amp_on, &cab_on, &eq_on, &mod_on, &delay_on, &rev_on};
 #include "blocks.h"
 
 /* DSP interrupt, one block: the chain to both sides; USB: the chain before the master level goes to the computer
@@ -412,20 +481,22 @@ static int dr_on;                                          /* the main loop's vi
  * slow. A preset change is not guarded: the preset ran when it was saved, and the costs' sum is above its real load. */
 #define OVL_LIMIT 92.0f
 static int ovl_t(float v, int n) { int t = (int)(v + 0.5f); return t >= 0 && t < n ? t : 0; }
-static float ovl_cost(int inst)
+static float ovl_cost(int inst)                            /* (the audio interrupt: its tables ITCM_RO) */
 {
-    static const float od[10] = {10.4f, 2.4f, 2.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f};
-    static const float eq[3] = {0.7f, 0.6f, 1.0f};
-    static const float mod[9] = {0.9f, 0.6f, 0.8f, 1.4f, 1.7f, 0.7f, 1.1f, 0.8f, 2.0f};
-    static const float dly[5] = {0.7f, 1.6f, 1.8f, 0.8f, 1.7f};
-    static const float rev[5] = {3.1f, 6.4f, 5.1f, 2.7f, 6.1f}, rev_x[5] = {6.5f, 9.7f, 11.6f, 3.5f, 12.6f};
+    static const float ITCM_RO od[10] = {10.4f, 2.4f, 2.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f};
+    static const float ITCM_RO eq[3] = {0.7f, 0.6f, 1.0f};
+    static const float ITCM_RO mod[9] = {0.9f, 0.6f, 0.8f, 1.4f, 1.7f, 0.7f, 1.1f, 0.8f, 2.0f};
+    static const float ITCM_RO dly[5] = {0.7f, 1.6f, 1.8f, 0.8f, 1.7f};
+    static const float ITCM_RO rev[5] = {3.1f, 6.4f, 5.1f, 2.7f, 6.1f}, ITCM_RO rev_x[5] = {6.5f, 9.7f, 11.6f, 3.5f, 12.6f};
     int x = inst - DSP_X0;
     float tv = x < 0 ? 0.0f : x_type[x];
     switch (DSP_KIND(inst)) {
     case 0: return 0.6f;
     case 1: return od[ovl_t(x < 0 ? od_type : tv, 10)] * (x < 0 ? 1.0f : 1.12f);
-    case 2: return 48.0f;                                  /* (the NAM engine runs every model's A2-Lite: one cost) */
-    case 3: return 20.0f;
+    case 2: return amp_light_run > 0.5f ? 14.0f : 48.0f;   /* (the NAM engine runs every model's A2-Lite: one cost;
+                                                              v73: Light) */
+    case 3: { uint32_t u = ir_used(); return 6.0f + 14.0f * (float)(u ? u : IR_MAX) / (float)IR_MAX; }   /* (v73: its
+                                                              Length; none loaded: as full) */
     case 4: return eq[ovl_t(x < 0 ? eq_type : tv, 3)] * (x < 0 ? 1.0f : 1.2f);
     case 5: return mod[ovl_t(x < 0 ? mod_type : tv, 9)] * (x < 0 ? 1.0f : 1.4f);
     case 6: return dly[ovl_t(x < 0 ? delay_type : tv, 5)] * (x < 0 ? 1.0f : 1.1f);
@@ -494,7 +565,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
                                eq_on, {0, 0, 0, 0}, mod_on, 0, 0, 0,
                                rev_on, 0, 0, 0, {0}, rec_tap, od_type, {0, 0, 0, 0},
                                0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0},     /* (EQ, global EQ, mod / delay / reverb: below) */
-                               cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0};
+                               cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run};
         if (preset_cut) { p.cut = 1; preset_cut = 0; }     /* v59e: the first block after a preset change */
         for (int k = 0; k < DSP_BLOCKS; k++) p.order[k] = (int8_t)k;
         int cn = chain_len;                                /* v58: the chain as a list (fixed: the eight) */
@@ -705,6 +776,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     {"gate", &gate_on, 0, 1, 0}, {"gate_thresh", &gate_thr, -80, -20, 0}, {"drive_on", &drive_on, 0, 1, 0},
     {"drive", &drive, 0, 1, 0}, {"tone", &tone, 0, 1, 0}, {"mix", &mix, 0, 1, 0}, {"amp", &amp_on, 0, 1, 0},
     {"amp_in", &amp_in, -24, 24, 0}, {"amp_out", &amp_out, -36, 12, 0}, {"amp_model", &amp_model, 0, M_COUNT - 1, 0},
+    {"amp_mode", &amp_mode, 0, 1, 0}, {"cab_len", &cab_len, 0, CAB_LENS - 1, 0},                 /* v73 */
     {"cab", &cab_on, 0, 1, 0}, {"cab_ir", &cab_ir, 0, M_COUNT - 1, 0}, {"cab_level", &cab_level, -24, 12, 0},
     {"eq", &eq_on, 0, 1, 0}, {"eq_type", &eq_type, 0, EQ_TYPES - 1, 0},
     {"eq_lcut", &eq_par[0], 20, 1000, 20}, {"eq_bass", &eq_par[1], -15, 15, 20}, {"eq_bass_hz", &eq_par[2], 40, 500, 20},
@@ -958,6 +1030,7 @@ static int p_load_(int i, int record)                     /* record: remember it
     cc_preset_saved();
     x_sync();                                              /* v58: the copies' types as loaded (no reset to defaults) */
     chain_normalize();                                     /* v59e: the new chain before the DSP runs again */
+    amp_sync();                                            /* v73: (Native warmed while silent, if it was idle) */
     preset_cut = 1;
     preset_ms = main_ms;
     audio_dsp_pause(0);
@@ -1045,12 +1118,14 @@ __attribute__((noipa)) static int p_create(int i, int fr)   /* noipa: tests call
     if (!flash_ok || i < 0 || i >= PRESET_COUNT || preset_used[i]) return -1;
     audio_dsp_pause(1);                                    /* (as p_load_) */
     for (unsigned k = 0; k < NKEYS; k++) *keys[k].v = key_default[k];
+    amp_mode = s_def_amp; cab_len = s_def_cab;              /* v73: Settings > Amp and Cab */
     cc_preset_clear();
     if (fr) { chain_free = 1.0f; for (int b = 0; b < NINST; b++) chain_pos[b] = -1.0f; }
     chain_normalize();
     names_update();
     x_sync();
     scenes_reset();
+    amp_sync();
     preset_cut = 1;
     preset_ms = main_ms;
     audio_dsp_pause(0);
@@ -1386,6 +1461,11 @@ static const struct ui_param g_chain[] = {                  /* (v59: the preset'
     {"Overload: wait after switch", &s_ovl_grace, 0, 1, 1, UI_ONOFF, 0, 0},   /* v59g (off: as before) */
     {"Wah in fixed chains", &s_wah_fixed, 0, 1, 1, UI_ONOFF, 0, 0},   /* v60e (off: the eight, as before) */
 };
+/* v73: Settings > Amp and Cab: what a new preset, or an Amp or Cab added to a chain, starts with */
+static const struct ui_param g_ampcab[] = {
+    {"New Amp: Engine", &s_def_amp, 0, 1, 1, UI_LIST, 0, amp_def_label},
+    {"New Cab: Length", &s_def_cab, 0, CAB_LENS - 1, 1, UI_LIST, 0, cab_len_label},
+};
 /* v60: Settings > Expression pedal (expr.h): the full Dual Stomp's pedal and its button. Pedal: Auto = only on that
  * model (the unit's "BOOT JME=1"), Off (ignored, as before v60), On. Slot: A / B (the button switches; unmapped, A is
  * a volume pedal, B the Wah block's position, v60e). Its ends: raw 12-bit ADC readings (the defaults: the unit measured 2026-12-09, a little
@@ -1452,15 +1532,16 @@ static const struct ui_param g_menuset[] = {                /* Settings > Menu (
 /* v56: the most used first (Settings order: As before = v55's order, groups_old) */
 static const struct ui_group groups_def[] = {
     GRP("Footswitches", g_footswitch), GRP("Footswitch lights", g_fslights), GRP("Buttons", g_buttons), GRP("Chain", g_chain),
-    GRP("Expression pedal", g_expr), GRP("Looper", g_looper), GRP("Drums", g_drums),
+    GRP("Amp and Cab", g_ampcab), GRP("Expression pedal", g_expr), GRP("Looper", g_looper), GRP("Drums", g_drums),
     GRP("Tuner", g_tuner), {"Global EQ", 0, 0, &geq_block}, GRP("Display", g_display), GRP("Knob and lists", g_controls),
     GRP("Audio", g_audio), GRP("MIDI", g_midi), {"MIDI CCs", cc_rows, CC_ROW0, 0}, GRP("Bluetooth", g_bt),
     GRP("USB", g_usb), GRP("Power", g_power), {"Info", 0, 0, 0}, GRP("Reset all settings", g_reset),
     GRP("Menu", g_menuset),                                /* v62: the Tiny Stomp only, after Footswitches (groups_order) */
 };
 #define NGROUPS (sizeof groups_def / sizeof groups_def[0])
-static const uint8_t groups_old[NGROUPS] = {9, 10, 2, 4, 0, 1, 7, 11, 8, 15, 14, 12, 13, 5, 6, 16, 3, 17, 18, 19};   /* (v57: +
-                                                              Footswitch lights; v58: + Chain; v60: + Expression pedal) */
+static const uint8_t groups_old[NGROUPS] = {10, 11, 2, 5, 0, 1, 8, 12, 9, 16, 15, 13, 14, 6, 7, 17, 3, 4, 18, 19, 20};   /* (v57:
+                                                              + Footswitch lights; v58: + Chain; v60: + Expression pedal;
+                                                              v73: + Amp and Cab) */
 static int ngroups;                                        /* as shown (v60: Expression pedal only where there is one) */
 static struct ui_group groups[NGROUPS];                    /* (as shown: v55: the MIDI CCs group's rows vary) */
 static const struct { const char *key; volatile float *v; float lo, hi; } skeys[] = {
@@ -1486,7 +1567,8 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"fs_col_stomp", &s_fsc[2], 0, FS_COLOURS - 1}, {"fs_col_loop", &s_fsc[3], 0, FS_COLOURS - 1},
     {"fs_col_mode", &s_fs_colmode, 0, 1}, {"fs_bright", &s_fs_bright, 0, 2}, {"fs_off_dim", &s_fs_dim, 0, 1},
     {"fs_loop_col", &s_fs_loopc, 0, 1}, {"fs_tun_col", &s_fs_tunc, 0, 1},
-    {"ovl_guard", &s_ovl_guard, 0, 1}, {"ovl_grace", &s_ovl_grace, 0, 1},                           /* v58, v59g */
+    {"ovl_guard", &s_ovl_guard, 0, 1}, {"ovl_grace", &s_ovl_grace, 0, 1},
+    {"def_amp_mode", &s_def_amp, 0, 1}, {"def_cab_len", &s_def_cab, 0, CAB_LENS - 1},               /* v73 */                           /* v58, v59g */
     {"exp_en", &s_exp_en, 0, 2}, {"exp_slot", &s_exp_slot, 0, 1}, {"exp_lo", &s_exp_lo, 0, 4095},       /* v60: expr.h */
     {"exp_hi", &s_exp_hi, 0, 4095}, {"exp_btn", &s_exp_btn, 0, 9},
     {"wah_fixed", &s_wah_fixed, 0, 1},                                                                   /* v60e */
@@ -2534,7 +2616,6 @@ done:
 #undef ROOM
 }
 
-static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 /* v67: 4 KB of flash at `a` == `d`? (read through the flash driver, 1 KB at a time) */
 static int sector_same(uint32_t a, const uint8_t *d)
@@ -2559,6 +2640,7 @@ __attribute__((noinline)) static const char *accept_datawrite(void)
         if (flash_erase_4k(a + s) || flash_program(a + s, rx_buf + s, 4096u)) return "err datawrite flash";
         if (!sector_same(a + s, rx_buf + s)) return "err datawrite verify";
     }
+    pk_nam.slot_gen++;                                    /* v73: (Light data, tools/oslink.py light: reload the model) */
     return 0;
 }
 
@@ -2591,7 +2673,7 @@ __attribute__((noinline)) static const char *accept_upload(void)
 
 /* Follow the list's parameter: skip empty entries in the turn direction, (re)load when the entry or
  * its content changed, unload when nothing is left. Loads pause the DSP (silence while switching). */
-static void pk_update(struct picker *pk)
+__attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tests call it) */
 {
     if (up.active) return;                                /* rx_buf is busy */
     int want = (int)(*pk->sel + 0.5f);
@@ -2630,9 +2712,12 @@ static void pk_update(struct picker *pk)
         blob = pk->usb_image + SLOT_HDR; name = pk->usb_label + 5; loud = pk->usb_loud;
         pk->usb_gen_loaded = pk->usb_gen;
     }
+    if (nam) light_unload();                              /* (v73: its memory is after the model's) */
     pk->err = n <= 0 ? -100 : nam ? nam_load(blob, (uint32_t)n) : ir_load(blob, (uint32_t)n);
     if (pk->err) { if (nam) nam_unload(); else ir_unload(); }
     if (nam) amp_norm_db = NAM_TARGET_LOUDNESS - loud;
+    if (nam && !pk->err && want < M_USB) light_try(want);   /* (rx_buf is free again: the model is in place) */
+    if (nam) amp_sync();
     int k = 0;
     for (; k < 47 && name[k]; k++) pk->name[k] = name[k];
     pk->name[k] = 0;
@@ -3157,7 +3242,10 @@ int main(void)
         ui_splash(v);
         if (!fonts) {                                   /* v48: the fonts' flash area doesn't match: say so in the
                                                               8x16 font and stop (update mode still works) */
-            static const char *const m[4] = {"Update incomplete.", "Power on holding", "both footswitches,", "then flash again."};
+            static const char ITCM_RO m0[] = "Update incomplete.", ITCM_RO m1[] = "Power on holding",   /* (v74: not
+                                                              in the resource area: shown when it's wrong) */
+                ITCM_RO m2[] = "both footswitches,", ITCM_RO m3[] = "then flash again.";
+            static const char *const ITCM_RO m[4] = {m0, m1, m2, m3};
             for (int l = 0; l < 4; l++)
                 for (int i = 0; m[l][i]; i++) lcd_char(4 + 16 * i, 8 + 40 * l, m[l][i], 0xFFFF, 0xF800, 2);
             lcd_flush_sync();
@@ -3378,6 +3466,8 @@ int main(void)
         pk_rows_in(&pk_nam); pk_rows_in(&pk_ir);
         pk_update(&pk_nam);
         pk_update(&pk_ir);
+        amp_sync();                                        /* v73: the Engine and Length (presets, scenes, USB, UI) */
+        cab_len_rows();
         pk_rows_out(&pk_nam); pk_rows_out(&pk_ir);
         if (preset_settle && !up.active) {                 /* the pickers have followed the preset */
             preset_settled();

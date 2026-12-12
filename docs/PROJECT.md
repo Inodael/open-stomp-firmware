@@ -495,6 +495,14 @@ Open Stomp Manager and its library open-stomp-lib.
   short; the tunnel verified from Linux. v48c (flashed, heard on the outputs): Bluetooth audio, which
   the module plays into SAI3 L/R, mixed into the outputs like USB playback (Settings → Audio → "Bluetooth audio").
   `analysis/bluetooth.md` "v48b / v48c". Tests: emu_overload +1 (the SAI3 frames reach the processor in order).
+- **v74 the app's read-only data in flash (2026-12-11):** `apps/v7-ui/main.c` is compiled to its own object and
+  app.ld puts its `.rodata` (menu text, labels, parameter tables: ~37 KB) in the resource area beside the fonts, read in
+  place. While a flash command runs that area can't be read, so nothing interrupt code reads may be there: such tables
+  are marked `ITCM_RO` (the overload guard's costs, `base_on`, `mod_btn`, and the "Update incomplete" text, shown when
+  the area is wrong). `tests/res_check.py` follows every function reachable from the vector table and the audio
+  callbacks and fails on any read of the area; emu_flash runs the audio processor (every block on), the input tick and
+  the overload guard with a read watch on it. Every flash write copies its source to RAM first. App 217,512 B of
+  258,048 (was 254,416); resource area 95,916 B of 262,144.
 - **v48 editing over Bluetooth, fonts in flash (2026-12-08, flashed):**
   `analysis/bluetooth.md` "v48". The USB serial channel tunnelled in BLE-MIDI SysEx (`F0 7D 4F 53`, types 04 / 02 /
   05 credit), interrupt-driven sending, module renamed "Open Stomp", status over Bluetooth once a second, `in4=`

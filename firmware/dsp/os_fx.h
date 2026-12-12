@@ -52,7 +52,7 @@ struct Eq {
         eqd_coef(&b, fs, is_cut(cur[i].kind) ? cut_f[slot[i]].coef : coef + 5 * slot[i]);
         made[i] = cur[i];
     }
-    void adopt(int t, const eq_band *tb, int tn)          /* a new layout, flat */
+    __attribute__((cold)) void adopt(int t, const eq_band *tb, int tn)          /* a new layout, flat */
     {
         type = t; n = tn; np = 0;
         int nc = 0;

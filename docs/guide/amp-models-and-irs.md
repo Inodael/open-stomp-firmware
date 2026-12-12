@@ -13,6 +13,25 @@ and WAV impulse responses, converts them for the pedal and saves them into free 
   samples), longer than most cab IRs; it tells you when it had to shorten one. Silence at the start of an IR is
   trimmed off when it loads, so it adds no delay.
 
+## Fitted filters
+
+The Amp's **Fitted Filter** engine plays a lighter copy of the model, fitted to it on a computer. It is saved with the
+model, in the same slot. Without it, the Amp has no Engine row and the pedal plays the model as it is (Native NAM A2
+Lite). Saving another model into the slot makes the old fitted filter stop applying: it only plays with the model it
+was made for.
+
+Open Stomp Manager doesn't make fitted filters yet. For now they are made with the firmware repository's command-line
+tools, with the pedal connected over USB (`SLOT` is the model's slot number):
+
+```sh
+make -C firmware/harness                              # the firmware's engine, for the fit
+python3 tools/namlight.py --slot SLOT light.oslt --check   # reads the model from the pedal
+python3 tools/oslink.py light SLOT light.oslt
+```
+
+The fit takes a minute or two and needs Python with numpy, scipy and PyTorch. `oslink.py light` refuses a fitted
+filter made for another model than the one in the slot.
+
 ## Packs
 
 A set of captures (one amp at several gain settings, or one cab with several mics) can be imported in one go and

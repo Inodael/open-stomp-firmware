@@ -2,6 +2,7 @@
  *   harness in.wav out.wav [key=value ...] [block=32]
  *   keys: gate gate_thresh drive_on drive tone mix delay delay_ms delay_fb delay_mix level
  *         amp amp_in amp_out model=<file.osnam>   cab cab_level ir=<file.osir>
+ *         light=<file.oslt> amp_light (v73: the Light amp, tools/namlight.py)   cab_len (v73: samples, 0 all)
  *         bypass (= drive_on 0)
  *         od_type (0 drive, 1..9 od_fx.h types) k0 k1 k2 k3 (that type's knobs, 0..1)
  * Reads PCM 16/24/32-bit or float32 WAV (first channel), writes float32 mono WAV at the same rate,
@@ -16,6 +17,7 @@
 #include "os_dsp.h"
 #include "nam_a2.h"
 #include "ir_conv.h"
+#include "nam_light.h"
 
 static bool read_wav(const char *path, std::vector<float> &out, uint32_t &rate)
 {
@@ -87,12 +89,13 @@ int main(int argc, char **argv)
     p.mod_k[0] = 0.8f; p.mod_k[1] = 0.5f; p.mod_k[2] = 0.5f;            /* type 0s: chorus, digital, room */
     p.rev_k[0] = 0.5f; p.rev_k[1] = 0.6f; p.rev_k[2] = 0.3f;
     int block = 32;
-    std::vector<char> model, irblob;
+    std::vector<char> model, irblob, light;
+    uint32_t cab_len = 0;
     for (int i = 3; i < argc; i++) {
         std::string a = argv[i]; size_t e = a.find('=');
         if (e == std::string::npos) continue;
-        if (a.substr(0, e) == "model" || a.substr(0, e) == "ir") {
-            std::vector<char> &dst = a.substr(0, e) == "model" ? model : irblob;
+        if (a.substr(0, e) == "model" || a.substr(0, e) == "ir" || a.substr(0, e) == "light") {
+            std::vector<char> &dst = a.substr(0, e) == "model" ? model : a.substr(0, e) == "ir" ? irblob : light;
             FILE *mf = fopen(a.c_str() + e + 1, "rb");
             if (!mf) { perror(a.c_str() + e + 1); return 1; }
             char buf[4096]; size_t r;
@@ -130,6 +133,7 @@ int main(int argc, char **argv)
         else if (k == "rev_mix") p.rev_k[2] = v;
         else if (k == "amp") p.amp_on = v; else if (k == "amp_in") p.amp_in_db = v; else if (k == "amp_out") p.amp_out_db = v;
         else if (k == "od_type") p.od_type = v;
+        else if (k == "amp_light") p.amp_light = v; else if (k == "cab_len") cab_len = (uint32_t)v;
         else if (k.size() == 2 && k[0] == 'k' && k[1] >= '0' && k[1] <= '3') p.od_k[k[1] - '0'] = v;   /* k0..k3 */
         else { fprintf(stderr, "unknown key %s\n", k.c_str()); return 2; }
     }
@@ -139,6 +143,12 @@ int main(int argc, char **argv)
     dsp_init((float)rate);
     if (!model.empty() && nam_load(model.data(), model.size())) { fprintf(stderr, "bad model\n"); return 1; }
     if (!irblob.empty() && ir_load(irblob.data(), irblob.size())) { fprintf(stderr, "bad IR\n"); return 1; }
+    ir_set_len(cab_len);
+    if (!light.empty()) {                                  /* (its model: the payload's CRC, as the slot header has it) */
+        uint32_t c = 0xFFFFFFFFu;
+        for (char ch : model) { c ^= (uint8_t)ch; for (int b = 0; b < 8; b++) c = (c >> 1) ^ (0xEDB88320u & -(c & 1u)); }
+        if (light_load(light.data(), light.size(), ~c)) { fprintf(stderr, "bad light data\n"); return 1; }
+    }
     std::vector<float> out(in.size());
     size_t i = 0;
     for (; i + block <= in.size(); i += block) dsp_process(&in[i], &out[i], block, &p);

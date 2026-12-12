@@ -63,7 +63,7 @@ inline float gain_comp(int t, float k)
 }
 
 /* knob settings -> engine settings, per type. out_db includes loudness compensation for the gain. */
-inline void configure(int t, const float *k, Cfg &c)
+__attribute__((cold)) inline void configure(int t, const float *k, Cfg &c)
 {
     c = Cfg();
     switch (t) {
@@ -178,7 +178,7 @@ struct OdFx {
     }
 
     /* coefficients and filter corners for the current knobs */
-    void make()
+    __attribute__((cold)) void make()
     {
         configure(type, sk, cfg);
         hp_lp.set(cfg.hp_hz, fs);

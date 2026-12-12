@@ -584,8 +584,8 @@ if "command" in sym and "accept_upload" in sym:
     getf = lambda k: struct.unpack("<f", mu.mem_read(keyaddr[k], 4))[0]
     setf = lambda k, v: mu.mem_write(keyaddr[k], struct.pack("<f", v))
     check("app: keys[] found (v33's 96 + Mod type and 29 knobs, Delay type, note and 13, Reverb type and 15; v39 cab cuts; "
-          "v58: the free chain and the copies' 84; v60e: the Wah's 6)",
-          len(keyaddr) == 256 and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
+          "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len)",
+          len(keyaddr) == 258 and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
           and "cab_lcut" in keyaddr and "cab_hcut" in keyaddr and "shim_mix" in keyaddr and "env_mode" in keyaddr and "tape_age" in keyaddr and "rev_mix" in keyaddr and "stdrive_filter" in keyaddr and "eq10_level" in keyaddr
           and "eq_bass" in keyaddr and "eq_mid_hz" in keyaddr, f"({len(keyaddr)})")
     # power-on defaults, as main() records them (v58: after the copies get their types' defaults; then their UI table)
@@ -793,7 +793,7 @@ if "command" in sym and "accept_upload" in sym:
           f"{sl} {sb} {ss} {ss2}")
     sv = sym["set_charge_usb"]
     fl = lambda a: struct.unpack("<f", bytes(mu.mem_read(a, 4)))[0]
-    call("ui_sys_button"); call("ui_input", 15, 0, 0); call("ui_input", 0, 1, 0); sp = ustr()   # Power (v49: 10, v51: 11, v55: 12, v56: 13, v58: 15)
+    call("ui_sys_button"); call("ui_input", 16, 0, 0); call("ui_input", 0, 1, 0); sp = ustr()   # Power (v49: 10, v51: 11, v55: 12, v56: 13, v58: 15, v73: 16)
     call("ui_input", 0, 1, 0); on1 = fl(sv)
     call("ui_input", 0, 1, 0); on0 = fl(sv)
     call("ui_input", 0, 0, 1); su = ustr()                                # HOME: up to the group list
@@ -803,38 +803,38 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); sc = ustr()   # done; HOME, HOME
     check("app: Settings: groups (Power opens, press flips 'Charge from computer', HOME goes up); Display > Theme "
           "is a list (turn = next theme); HOME twice closes",
-          sp == "settings:15.0" and on1 == 1.0 and on0 == 0.0 and su == "settings:15" and se == "settings:8.0:edit"
+          sp == "settings:16.0" and on1 == 1.0 and on0 == 0.0 and su == "settings:16" and se == "settings:9.0:edit"
           and t2 == 2.0 and sc == "home:preset", f"{sp} {on1} {on0} {su} {se} {t2} {sc}")
-    call("ui_sys_button"); call("ui_input", 16, 0, 0); call("ui_input", 0, 1, 0); si = ustr()
+    call("ui_sys_button"); call("ui_input", 17, 0, 0); call("ui_input", 0, 1, 0); si = ustr()
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > Info opens", si == "settings:info", si)
-    call("ui_sys_button"); call("ui_input", 11, 0, 0); call("ui_input", 0, 1, 0); sm = ustr()     # MIDI > Receive on (v49: 8)
+    call("ui_sys_button"); call("ui_input", 12, 0, 0); call("ui_input", 0, 1, 0); sm = ustr()     # MIDI > Receive on (v49: 8, v73: 12)
     call("ui_input", 0, 1, 0); call("ui_input", 3, 0, 0); call("ui_input", 0, 1, 0); mch = fl(sym["s_midi_ch"])
     lab = bytes(mu.mem_read(call("lab_midi_ch", 3), 16)).split(b"\0")[0].decode()
     lab0 = bytes(mu.mem_read(call("lab_midi_ch", 0), 16)).split(b"\0")[0].decode()
     wf_ = lambda a, v: mu.mem_write(a, struct.pack("<f", v)); wf_(sym["s_midi_ch"], 0.0)
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > MIDI: Receive on is a list (All channels, Channel 1..16)",
-          sm == "settings:11.0" and mch == 3.0 and lab == "Channel 3" and lab0 == "All channels", f"{sm} {mch} {lab!r} {lab0!r}")
+          sm == "settings:12.0" and mch == 3.0 and lab == "Channel 3" and lab0 == "All channels", f"{sm} {mch} {lab!r} {lab0!r}")
     # v49: Bluetooth has its own group (on / off, audio), after USB
     b0 = fl(sym["s_ble"])
-    call("ui_sys_button"); call("ui_input", 13, 0, 0); call("ui_input", 0, 1, 0); sb = ustr()
+    call("ui_sys_button"); call("ui_input", 14, 0, 0); call("ui_input", 0, 1, 0); sb = ustr()
     call("ui_input", 0, 1, 0); b1 = fl(sym["s_ble"]); call("ui_input", 0, 1, 0); b2 = fl(sym["s_ble"])
     call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); a1 = fl(sym["s_bt_audio"]); call("ui_input", 0, 1, 0)
     a2 = fl(sym["s_bt_audio"])
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > Bluetooth (v49): its own group; press flips Bluetooth, then Bluetooth audio",
-          sb == "settings:13.0" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
+          sb == "settings:14.0" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
     # the global EQ: a page opened from Settings (its On / Off in the card), HOME comes back to the list
     gq, gqon = sym["geq"], sym["geq_on"]
-    call("ui_sys_button"); call("ui_input", 7, 0, 0); call("ui_input", 0, 1, 0); g0 = ustr()
+    call("ui_sys_button"); call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); g0 = ustr()
     call("ui_input", 0, 1, 0); gon = fl(gqon)                            # the card: on
     call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); ge = ustr()                     # Mid: +3 dB (3 detents,
     for _ in range(3): call("ui_input", 1, 0, 0)                                            # not one fast turn)
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); gb = ustr(); gmid = fl(gq + 6 * 4)
     call("ui_input", 0, 0, 1); gc = ustr()
     check("app: Settings > Global EQ opens its page; the card switches it on; Mid edits geq[6]; HOME back to Settings",
-          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:7"
+          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:8"
           and gc == "home:preset", f"{g0} {gon} {ge} {gmid} {gb} {gc}")
     # the G-EQ button: opens the global EQ page from Home, again switches it off, HOME back Home
     call("ui_page_button", sym["geq_block"]); b0 = ustr(); on0 = fl(gqon)
@@ -844,7 +844,7 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 0, 1); bs2 = ustr(); call("ui_input", 0, 0, 1)
     check("app: G-EQ button: opens the global EQ page, again switches it off, HOME back Home; from Settings, back there",
           b0 == "Global EQ:0" and on0 == 1.0 and on1 == 0.0 and bh == "home:preset" and bs == "Global EQ:0"
-          and bs2 == "settings:7", f"{b0} {on0} {on1} {bh} {bs} {bs2}")
+          and bs2 == "settings:8", f"{b0} {on0} {on1} {bh} {bs} {bs2}")
     # the EQ block: Type (a list, its own controls per type), a Graphic 10 band
     et, eg10 = sym["eq_type"], sym["eq_g10"]
     call("ui_block_button", 4, 0); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 2, 0, 0)
@@ -1466,7 +1466,7 @@ if "command" in sym and "accept_upload" in sym:
     wf(sym["s_set_order"], 0.0); call("groups_order"); b6new2 = [b6gname(g_) for g_ in range(18)]
     check("app (v56): Settings order: the most used first (Footswitches, Buttons, Looper, Drums, Tuner, Global EQ, "
           "Display ...); 'As before': v55's (Display, Knob and lists, Buttons, Footswitches ...)",
-          b6new_[:9] == ["Footswitches", "Footswitch lights", "Buttons", "Chain", "Looper", "Drums", "Tuner", "Global EQ", "Display"]
+          b6new_[:10] == ["Footswitches", "Footswitch lights", "Buttons", "Chain", "Amp and Cab", "Looper", "Drums", "Tuner", "Global EQ", "Display"]
           and b6old_[:7] == ["Display", "Knob and lists", "Buttons", "Footswitches", "Footswitch lights", "Tuner", "Audio"]
           and b6old_[12:14] == ["Looper", "Drums"] and b6new2 == b6new_, f"{b6new_} {b6old_}")
 
@@ -2583,10 +2583,101 @@ if "command" in sym and "accept_upload" in sym:
           "(Buttons, no Menu), no Back stop", klbk == "settings:0" and kl in ("home:gear", "home:scenes") and klh == 0 and "Buttons" in klb and "Menu" not in klb,
           f"{kl} {klh} {klb[:4]} {klbk}")
 
+    # 8z. v73: the Light amp: its data in a NAM slot's last 4 KB (datawrite: tools/oslink.py light), used only with the
+    # model it was made for; the Amp's Mode plays it (amp_light_run), Native without it (its label says so); a new
+    # preset, and an Amp / Cab added to a free chain, take Settings > Amp and Cab's defaults; a saved preset keeps its own
+    def light_blob(model_crc):                        # (dsp/nam_light.h: unit taps, a 4-segment line)
+        body = struct.pack("<I2H4fI", model_crc, 1, 1, 1 / 32767, 1 / 32767, 1.0, 0.0, 4)
+        body += struct.pack("<5f", -0.5, -0.25, 0.0, 0.25, 0.5) + struct.pack("<2h", 32767, 32767)
+        return (b"OSLT" + struct.pack("<3I", 1, 16 + len(body), zlib.crc32(body)) + body).ljust(4096, b"\xff")
+    lstr = lambda a_: bytes(mu.mem_read(a_, 24)).split(b"\0")[0].decode()
+    lab1 = lambda: "shown" if call("amp_engine_shown") else "hidden"
+    def lwrite(off_, data_):                          # (as 'datawrite' after its bytes arrived)
+        mu.mem_write(sym["rx_buf"], data_)
+        wr(upa + 4, len(data_)); wr(upa + 8, len(data_)); wr(upa + 12, zlib.crc32(data_)); wr(upa + 24, off_ + 1)
+        e_ = call("accept_datawrite"); wr(upa + 24, 0)
+        return lstr(e_) if e_ else "ok"
+    run_ = lambda: fl(sym["amp_light_run"])
+    upload(img2); cmd("save 7")
+    S7 = LO + 6 * 0x4000
+    wf(sym["amp_model"], 6.0); wf(sym["amp_mode"], 1.0); call("pk_update", pk_nam)
+    l0, lb0, r0 = call("light_loaded"), lab1(), run_()
+    dw1 = lwrite(S7 + 0x3000, light_blob(zlib.crc32(blob2) & 0xFFFFFFFF))
+    call("pk_update", pk_nam)
+    l1, lb1, r1 = call("light_loaded"), lab1(), run_()
+    wf(sym["amp_mode"], 0.0); call("amp_sync"); r2 = run_()
+    wf(sym["amp_mode"], 1.0); call("amp_sync"); r3 = run_()
+    dw2 = lwrite(S7 + 0x3000, light_blob((zlib.crc32(blob2) ^ 1) & 0xFFFFFFFF))
+    call("pk_update", pk_nam)
+    l2, lb2, r4 = call("light_loaded"), lab1(), run_()
+    check("app (v73): a fitted filter written to a model's slot loads with it (the Engine row shows; Fitted Filter "
+          "plays it; Native at once); one made for another model is ignored: no Engine row, Native plays",
+          (l0, lb0, r0) == (0, "hidden", 0.0) and dw1 == "ok" and (l1, lb1, r1) == (1, "shown", 1.0)
+          and r2 == 0.0 and r3 == 1.0 and dw2 == "ok" and (l2, lb2, r4) == (0, "hidden", 0.0)
+          and lstr(call("amp_mode_label", 0)) == "Native NAM A2 Lite" and lstr(call("amp_mode_label", 1)) == "Fitted Filter",
+          f"{l0} {lb0!r} {r0} {dw1} {l1} {lb1!r} {r1} {r2} {r3} {dw2} {l2} {lb2!r} {r4}")
+    # the Cab's Length row: Full with the IR's own length, then only the lengths shorter than the IR; a view of cab_len
+    mu.mem_write(BUF, ir_blob); call("ir_load", BUF, len(ir_blob))     # (1000 samples: 21 ms)
+    wf(sym["cab_len"], 0.0); call("cab_len_rows")
+    n1_, f1_ = call("cab_len_rows_n"), lstr(call("cab_len_ui_label", 0)); l1_ = lstr(call("cab_len_ui_label", 1))
+    wf(sym["cab_len_ui"], 1.0); call("cab_len_rows"); c1_ = fl(sym["cab_len"])
+    call("amp_sync"); u1_ = call("ir_used")
+    wf(sym["cab_len"], 2.0); call("cab_len_rows"); r1_ = fl(sym["cab_len_ui"])
+    long_ = b"OSIR" + struct.pack("<IIf", 1, 4096, 48000.0) + struct.pack("<4096f", *[(0.999 ** i) * (1 if i % 3 else -1) for i in range(4096)])
+    mu.mem_write(BUF, long_); call("ir_load", BUF, len(long_)); call("cab_len_rows")
+    n2_, f2_, r2_ = call("cab_len_rows_n"), lstr(call("cab_len_ui_label", 0)), fl(sym["cab_len_ui"])
+    check("app (v73): Cab Length row: 'Full (21 ms)', then only 11 / 5 ms for a 1000-sample IR (turning it sets cab_len, "
+          "the IR plays 512 samples); a stored 21 ms shows as Full there; a 4096-sample IR: 'Full (85 ms)' and all five",
+          (n1_, f1_, l1_, c1_, u1_, r1_) == (3, "Full (21 ms)", "11 ms", 3.0, 512, 0.0) and (n2_, f2_, r2_) == (5, "Full (85 ms)", 2.0),
+          f"{n1_} {f1_!r} {l1_!r} {c1_} {u1_} {r1_} {n2_} {f2_!r} {r2_}")
+    wf(sym["cab_len"], 0.0); call("cab_len_rows"); call("amp_sync"); call("ir_unload")
+    used_ = list(mu.mem_read(sym["preset_used"], 100))
+    old_ = used_.index(1) if 1 in used_ else -1
+    new_ = max(i_ for i_ in range(100) if not used_[i_])
+    wf(sym["s_def_amp"], 1.0); wf(sym["s_def_cab"], 3.0)
+    pl_ = call("p_load", old_) if old_ >= 0 else -1
+    om_, oc_ = fl(sym["amp_mode"]), fl(sym["cab_len"])
+    pc_ = call("p_create", new_, 1)
+    nm_, nc_ = fl(sym["amp_mode"]), fl(sym["cab_len"])
+    wf(sym["amp_mode"], 0.0); wf(sym["cab_len"], 0.0)
+    a2_ = call("chain_add", 2, 0); a3_ = call("chain_add", 3, 0)
+    am_, ac_ = fl(sym["amp_mode"]), fl(sym["cab_len"])
+    check("app (v73): Settings > Amp and Cab: a new preset and an Amp / Cab added take the defaults (Light, 11 ms); a "
+          "saved preset without the keys loads Native, Full",
+          pl_ == 0 and (om_, oc_) == (0.0, 0.0) and pc_ == 0 and (nm_, nc_) == (1.0, 3.0) and a2_ == 2 and a3_ == 3
+          and (am_, ac_) == (1.0, 3.0), f"{pl_} {om_} {oc_} {pc_} {nm_} {nc_} {a2_} {a3_} {am_} {ac_}")
+    cmd(f"preset_delete {new_ + 1}")
+    wf(sym["s_def_amp"], 0.0); wf(sym["s_def_cab"], 0.0); wf(sym["amp_mode"], 0.0); wf(sym["cab_len"], 0.0)
+    cmd("delete 7"); call("amp_sync")
+
     diff = [i for i in range(0, 0x1000000, 0x1000) if flash[i:i + 0x1000] != FLASH0[i:i + 0x1000]]
     check("app: presets: nothing outside the writable ranges changed", all(inside(i) for i in diff))
     check("display (v35): the framebuffer works and the DMA passed its start-up check", fb_on == 1 and rd(sym["lcd_st"]) == 1)
     check(f"display (v35): after each of {panel['checks']} UI calls the panel equals the framebuffer (only changes "
           f"sent, by DMA: {panel['dma'][0]} transfers, {panel['dma'][1]} pixels)", panel["checks"] > 100 and not panel["bad"],
           "; ".join(panel["bad"]))
+    # v74: the interrupt code (the audio processor with every block on, the input tick, the overload guard) reads
+    # nothing from the resource area (the app's read-only data in flash: unreadable while a flash command runs).
+    # (Only while they run: a read hook on the whole run changes the emulator's timing.) Statically: res_check.py.
+    import math
+    hits = []
+    hres = mu.hook_add(UC_HOOK_MEM_READ, lambda uc, acc, a, size, v, d: hits.append(uc.reg_read(UC_ARM_REG_PC)),
+                       begin=0x600C0000, end=0x600FFFFF)
+    sym["app_proc"] = next(x["st_value"] & ~1 for x in elf.get_section_by_name(".symtab").iter_symbols()
+                           if x.name == "proc" and x["st_info"]["type"] == "STT_FUNC")   # (main.c's; audio.c has a proc too)
+    IOB = 0x81F00000
+    mu.mem_write(IOB, struct.pack("<32f", *[0.3 * math.sin(0.2 * i) for i in range(32)]))
+    ons = ("gate_on", "drive_on", "amp_on", "cab_on", "eq_on", "mod_on", "delay_on", "rev_on")
+    was_on = [fl(sym[k]) for k in ons]
+    for k in ons:
+        wf(sym[k], 1.0)
+    for _ in range(8):
+        call("app_proc", IOB, IOB + 0x1000, IOB + 0x2000, 32)
+        call("input_tick")
+    call("ovl_guard", rd(sym["chain_len"]) & 0xFF)
+    mu.hook_del(hres)
+    for k, v in zip(ons, was_on):
+        wf(sym[k], v)
+    check("app (v74): read-only data in flash: the audio processor (every block on), the input tick and the overload "
+          "guard read nothing from the resource area", not hits, " ".join(hex(x) for x in sorted(set(hits))[:8]))
     sys.exit(0 if ok else 1)

@@ -26,7 +26,7 @@ CXXFLAGS = $(DSPFLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-stat
 CMSIS_SRC = $(addprefix $(TP)/CMSIS-DSP/Source/FilteringFunctions/, arm_fir_interpolate_f32.c \
             arm_fir_interpolate_init_f32.c arm_fir_decimate_f32.c arm_fir_decimate_init_f32.c \
             arm_biquad_cascade_df2T_f32.c arm_biquad_cascade_df2T_init_f32.c)
-DSP_OBJ = $(OUT)/dsp/os_dsp.o $(OUT)/dsp/tuner.o $(OUT)/dsp/looper.o $(OUT)/dsp/drums.o $(OUT)/dsp/nam_a2.o $(OUT)/dsp/ir_conv.o $(OUT)/dsp/dcblock.o \
+DSP_OBJ = $(OUT)/dsp/os_dsp.o $(OUT)/dsp/tuner.o $(OUT)/dsp/looper.o $(OUT)/dsp/drums.o $(OUT)/dsp/nam_a2.o $(OUT)/dsp/ir_conv.o $(OUT)/dsp/nam_light.o $(OUT)/dsp/dcblock.o \
           $(patsubst $(TP)/CMSIS-DSP/Source/FilteringFunctions/%.c,$(OUT)/dsp/%.o,$(CMSIS_SRC))
 OUT     = build
 
@@ -62,10 +62,13 @@ $(OUT)/libdrivers.a: $(DRIVERS)
 $(OUT)/dsp/nam_a2.o: dsp/nam_a2.cpp dsp/nam_a2.h
 	@mkdir -p $(OUT)/dsp
 	$(CXX) $(CXXFLAGS) -O3 -c $< -o $@
-$(OUT)/dsp/ir_conv.o: dsp/ir_conv.cpp dsp/ir_conv.h
+$(OUT)/dsp/ir_conv.o: dsp/ir_conv.cpp dsp/ir_conv.h dsp/pconv.h
 	@mkdir -p $(OUT)/dsp
 	$(CXX) $(CXXFLAGS) -O3 -c $< -o $@
-$(OUT)/dsp/os_dsp.o: dsp/os_dsp.cpp dsp/os_dsp.h dsp/os4_fir.h dsp/os_math.h dsp/nam_a2.h dsp/ir_conv.h dsp/os_fx.h dsp/od_fx.h dsp/eq_design.h dsp/fx_types.h
+$(OUT)/dsp/nam_light.o: dsp/nam_light.cpp dsp/nam_light.h dsp/pconv.h dsp/nam_a2.h
+	@mkdir -p $(OUT)/dsp
+	$(CXX) $(CXXFLAGS) -O3 -c $< -o $@
+$(OUT)/dsp/os_dsp.o: dsp/os_dsp.cpp dsp/os_dsp.h dsp/os4_fir.h dsp/os_math.h dsp/nam_a2.h dsp/nam_light.h dsp/ir_conv.h dsp/os_fx.h dsp/od_fx.h dsp/eq_design.h dsp/fx_types.h
 	@mkdir -p $(OUT)/dsp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 $(OUT)/dsp/looper.o: dsp/looper.c dsp/looper.h
@@ -113,9 +116,14 @@ USB_REQ = -Wl,--require-defined=tud_descriptor_device_cb -Wl,--require-defined=t
 .SECONDEXPANSION:
 $(OUT)/%.elf: $$(wildcard apps/$$*/*.c apps/$$*/*.h) ui/ui.h dsp/eq_design.h dsp/os_dsp.h dsp/tuner.h dsp/drums.h dsp/looper.h drivers/presets.h drivers/slots.h drivers/flash.h $(COMMON) apps/common/app.ld include/rt.h version.mk $(OUT)/libdrivers.a $(OUT)/libdsp.a $(OUT)/libusb.a
 	@mkdir -p $(OUT)
+	@mkdir -p $(OUT)/apps/$*
+	@# (v74: the app's own sources as objects, so app.ld can find apps/v7-ui/main.o's read-only data by name)
+	for f in $(wildcard apps/$*/*.c); do \
+	    $(CC) $(CFLAGS) $(VERFLAGS) -Idsp -Iusb -Iui -I$(TUSB) -I$(TP)/CMSIS-Core/Include -c $$f -o $(OUT)/apps/$*/$$(basename $$f .c).o || exit 1; \
+	done
 	$(CC) $(CFLAGS) $(VERFLAGS) -Idsp -Iusb -Iui -I$(TUSB) -I$(TP)/CMSIS-Core/Include $(LDFLAGS) -T apps/common/app.ld -Wl,-Map=$(OUT)/$*.map \
 	    $(if $(wildcard apps/$*/usb_descriptors.c),$(USB_REQ)) \
-	    $(COMMON) $(wildcard apps/$*/*.c) \
+	    $(COMMON) $(patsubst apps/$*/%.c,$(OUT)/apps/$*/%.o,$(wildcard apps/$*/*.c)) \
 	    $(OUT)/libusb.a $(OUT)/libdsp.a $(OUT)/libdrivers.a -lgcc -o $@
 	$(SIZE) $@
 

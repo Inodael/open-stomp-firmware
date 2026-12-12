@@ -3,6 +3,7 @@ harness, sample by sample. Also reports instructions per block (rough CPU estima
 
     python3 -I tests/emu_dsp.py firmware/build/v7-ui.elf in.wav [key=value ...] [block=32]
         model=<file.osnam> (required: any A2-Lite .nam made with tools/nam2os.py)  ir=<file.osir> (cab=1)
+        light=<file.oslt> amp_light=1 (v73: the Light amp, tools/namlight.py)  cab_len=N (v73: the Cab's samples)
         order=7,0,1,2,3,4,5,6 (chain order, block ids; default: os_dsp.h order)
         od_type=N k0=.. k1=.. k2=.. k3=.. (OD/FX type 0..9 and its knobs)
         eq_type=N eq0..eq15=.. (EQ type and its knobs, dsp/eq_design.h; eq_bass / eq_mid / eq_mid_hz / eq_treble set
@@ -25,7 +26,9 @@ prm = dict(gate=1, gate_thresh=-60, drive_on=1, drive=0.3, tone=0.7, mix=1, amp=
            delay_ms=300, delay_fb=0.4, delay_mix=0.4, level=1, cab=0, cab_level=0,
            eq=0, eq_bass=0, eq_mid=0, eq_mid_hz=800, eq_treble=0, mod=0, mod_rate=0.8, mod_depth=0.5, mod_mix=0.5,
            rev=0, rev_decay=0.5, rev_tone=0.6, rev_mix=0.3)
-MODEL = IR = None
+MODEL = IR = LIGHT = None
+AMP_LIGHT, CAB_LEN = 0.0, 0
+P_AMP_LIGHT = 0x448                                  # offsetof(struct dsp_params, amp_light) on the ARM
 ORDER = None                                         # order=7,0,1,... block ids (os_dsp.h DSP_BLOCKS)
 OD = {"od_type": 0.0, "k0": 0.0, "k1": 0.0, "k2": 0.0, "k3": 0.0}   # OD/FX type and its knobs (after `tap`)
 PAR = [20, 0, 100, 0, 250, 1, 0, 800, 0.9, 0, 2500, 1, 0, 3000, 20000, 0]   # Parametric defaults (flat)
@@ -44,6 +47,9 @@ for a in sys.argv[3:]:
     if k == "block": block = int(v)
     elif k == "model": MODEL = v
     elif k == "ir": IR = v
+    elif k == "light": LIGHT = v
+    elif k == "amp_light": AMP_LIGHT = float(v)
+    elif k == "cab_len": CAB_LEN = int(v)
     elif k == "order": ORDER = [int(t) for t in v.split(",")]
     elif k in OD: OD[k] = float(v)
     elif k in EQ: EQ[k] = float(v)
@@ -59,7 +65,8 @@ syms = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_s
 mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
 mu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
 for base, size in ((0, 0x40000), (0x20000000, 0x40000), (0x20200000, 0x80000), (0xE0000000, 0x100000),
-                   (0x80000000, 0x400000)):                     # SDRAM: framebuffer, then the delay line
+                   (0x80000000, 0x2000000),                     # SDRAM: framebuffer, delay line, tuner, looper
+                   (0x60000000, 0x1000000)):                    # flash: the app's load address, RES (fonts, tables)
     mu.mem_map(base, size)
 for seg in elf.iter_segments():                      # load image at its load addresses
     if seg['p_type'] == 'PT_LOAD' and seg['p_filesz']:
@@ -101,6 +108,7 @@ if not MODEL:
     sys.exit("emu_dsp: give a model: model=<file.osnam> (an A2-Lite .nam converted with tools/nam2os.py)")
 SCRATCH = 0x20240000                                 # beyond the real OCRAM, mapped only here
 MODEL_AT, IR_AT, IN, OUT, P = SCRATCH, SCRATCH + 0x10000, SCRATCH + 0x20000, SCRATCH + 0x21000, SCRATCH + 0x22000
+LIGHT_AT = SCRATCH + 0x23000
 if prm['amp']:
     blob = open(MODEL, 'rb').read()
     mu.mem_write(MODEL_AT, blob)
@@ -111,6 +119,13 @@ if IR:
     mu.mem_write(IR_AT, blob)
     n = call(syms['ir_load'], (IR_AT, len(blob)))
     print(f"ir_load({os.path.basename(IR)}, {len(blob)}) -> r0 {mu.reg_read(UC_ARM_REG_R0)}, {n} instructions")
+    if 'ir_set_len' in syms: call(syms['ir_set_len'], (CAB_LEN,))   # (v73)
+if LIGHT:
+    import zlib
+    blob = open(LIGHT, 'rb').read()
+    mu.mem_write(LIGHT_AT, blob)
+    n = call(syms['light_load'], (LIGHT_AT, len(blob), zlib.crc32(open(MODEL, 'rb').read()) & 0xFFFFFFFF))
+    print(f"light_load({os.path.basename(LIGHT)}, {len(blob)}) -> r0 {mu.reg_read(UC_ARM_REG_R0)}, {n} instructions")
 
 x, fs = sf.read(wav, dtype='float32')
 if x.ndim > 1: x = x[:, 0]
@@ -121,6 +136,7 @@ mu.mem_write(P, struct.pack(f'<{len(KEYS)}f', *[prm[k] for k in KEYS]) + bytes(O
              + struct.pack('<5f', OD["od_type"], OD["k0"], OD["k1"], OD["k2"], OD["k3"])
              + struct.pack('<34f', EQ["eq_type"], *[EQ[f"eq{i}"] for i in range(16)], EQ["geq"], *[EQ[f"geq{i}"] for i in range(16)])
              + struct.pack('<16f', *FX.values()))
+mu.mem_write(P + P_AMP_LIGHT, struct.pack('<f', AMP_LIGHT))
 out = np.zeros(n_blocks * block, dtype=np.float32)
 counts = []
 for b in range(n_blocks):
@@ -134,6 +150,7 @@ with tempfile.TemporaryDirectory() as t:
     subprocess.run([harness, f'{t}/in.wav', f'{t}/out.wav'] + [f'{k}={prm[k]}' for k in KEYS] + [f'{k}={v}' for k, v in OD.items()]
                    + [f'{k}={v}' for k, v in EQ.items()] + [f'{k}={v}' for k, v in FX.items()] + [f'block={block}']
                    + ([f'model={MODEL}'] if prm['amp'] else []) + ([f'ir={IR}'] if IR else [])
+                   + ([f'light={LIGHT}'] if LIGHT else []) + [f'amp_light={AMP_LIGHT}', f'cab_len={CAB_LEN}']
                    + ([f'order={",".join(map(str, ORDER))}'] if ORDER else []),
                    check=True, capture_output=True)
     ref, _ = sf.read(f'{t}/out.wav', dtype='float32')

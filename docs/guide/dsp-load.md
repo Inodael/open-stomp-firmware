@@ -8,8 +8,8 @@ much of it the current preset uses; **Info** shows the highest so far. It turns 
 If a preset needs more than 100 %, the sound falls behind: that is an **overload**. The pedal then mutes for about
 50 ms, catches up and fades back in. You hear a short dropout.
 
-The heaviest block by far is the **Amp** (NAM model): about half of the processor. The **Cab** comes next (about a
-fifth), then the OD/FX drive and fuzz types and the reverbs (Hall and Shimmer more than Room or Spring). The
+The heaviest block by far is the **Amp** (NAM model): about half of the processor (about 14 % as a **Fitted Filter**). The
+**Cab** comes next (about a fifth at full length, less when shorter), then the OD/FX drive and fuzz types and the reverbs (Hall and Shimmer more than Room or Spring). The
 compressors, EQ, Mod, Delay and Gate cost little. Blocks that are off cost next to nothing. A copy in a Free chain
 costs a little more than the first block of its kind; a second Reverb about twice as much.
 
@@ -26,4 +26,6 @@ Three settings decide what happens:
   briefly (**DSP overload (preset change)**) and nothing is switched off, because a preset change can cause a short
   peak that is not a real problem. Off: overloads right after a preset change are handled like any other.
 
-If a preset keeps overloading: switch off or remove a block, pick a lighter reverb type, or use a smaller amp model.
+If a preset keeps overloading: set the Amp's **Engine** to **Fitted Filter** (about 14 % instead of about half), shorten the
+Cab's **Length**, switch off or remove a block, or pick a lighter reverb type. The guard checks blocks you switch on,
+not a change of Mode or Length.

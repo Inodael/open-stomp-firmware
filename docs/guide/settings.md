@@ -53,6 +53,14 @@ The Tiny Stomp only, after Footswitches: **Open the menu** and **Footswitches in
 
 (The preset's own chain settings are on the Preset page: the gear on Home.)
 
+## Amp and Cab
+
+What a new Amp or Cab starts with: in a new preset, or when you add one to a Free chain. Saved presets keep their own.
+
+- **New Amp: Engine** [Native]: Native (NAM A2 Lite) or Fitted Filter (see [Amp](blocks.md#amp-nam-models)); a
+  model without a fitted filter plays Native either way.
+- **New Cab: Length** [Full]: Full, 43 ms, 21 ms, 11 ms or 5 ms (see [Cab](blocks.md#cab-irs)).
+
 ## Expression pedal
 
 Shown only on a full Dual Stomp (or with **Expression pedal: On**). See [Expression pedal](controls.md#expression-pedal-full-dual-stomp).

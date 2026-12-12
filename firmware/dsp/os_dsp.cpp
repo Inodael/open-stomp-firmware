@@ -11,6 +11,7 @@
 #include "Utility/dcblock.h"
 #include "os4_fir.h"
 #include "nam_a2.h"
+#include "nam_light.h"
 #include "ir_conv.h"
 #include "os_fx.h"
 #include "od_fx.h"
@@ -138,7 +139,8 @@ DriveSt drv0;
 float s_level = 0.0f;
 float s_gate_on = 1.0f;
 float s_amp_on = 0.0f, s_amp_in = 1.0f, s_amp_out = 1.0f;
-float pre[DSP_MAX_BLOCK], ampbuf[DSP_MAX_BLOCK];
+float s_light = 0.0f;                     /* v73: 0 Native .. 1 Light (the crossfade between them) */
+float pre[DSP_MAX_BLOCK], ampbuf[DSP_MAX_BLOCK], lightbuf[DSP_MAX_BLOCK];
 float s_cab_on = 0.0f, s_cab_level = 1.0f;
 osfx::Eq eq, geq;                                         /* the EQ block, the global EQ */
 osfx::Eq cab_cut;                                         /* the cab's low / high cut (Parametric, cuts only) */
@@ -231,7 +233,7 @@ Wah wah;
 
 } // namespace
 
-extern "C" void dsp_init(float fs)
+extern "C" __attribute__((cold)) void dsp_init(float fs)
 {
     fs_ = fs;
     dc.Init(fs);
@@ -265,6 +267,7 @@ extern "C" void dsp_init(float fs)
     s_level = 0.0f;
     s_gate_on = 1.0f;
     s_amp_on = 0.0f; s_amp_in = 1.0f; s_amp_out = 1.0f; s_cab_on = 0.0f; s_cab_level = 1.0f;
+    s_light = 0.0f;
     for (int k = 0; k < DSP_BLOCKS; k++) chain[k] = (int8_t)k;
     chain_len = DSP_BLOCKS;
     present = 0xFFu;
@@ -285,7 +288,10 @@ extern "C" void dsp_reset(void)
     for (Clr &k : clr)                                      /* a copy's line in the chain: clear now (out: later) */
         if (k.dirty && (present >> k.inst & 1u)) { for (uint32_t j = 0; j < k.len; j++) k.mem[j] = 0.0f; k.dirty = false; }
     nam_reset();
+    light_reset();
 }
+
+extern "C" float dsp_amp_light(void) { return s_light; }
 
 namespace {
 
@@ -387,15 +393,31 @@ void st_amp(const Ctx &c)
     float ao0 = s_amp_on, ao1 = glide(ao0, onoff(p->amp_on), c.k_ctl);
     float ai0 = s_amp_in, ai1 = glide(ai0, osm::pow10(clampf(p->amp_in_db, -24.0f, 24.0f) * 0.05f), c.k_ctl);
     float aq0 = s_amp_out, aq1 = glide(aq0, osm::pow10(clampf(p->amp_out_db, -36.0f, 12.0f) * 0.05f), c.k_ctl);
+    /* v73: Native / Light, crossfaded over 20 ms; each runs only while it is heard, Light from silence when it starts
+     * (Native's history is the app's: it prewarms it before asking for Native again, dsp_amp_light) */
+    float lt = p->amp_light > 0.5f ? 1.0f : 0.0f, l0 = s_light, st = (float)n / (fs_ * 0.02f);
+    float l1 = l0 < lt ? (l0 + st < lt ? l0 + st : lt) : (l0 - st > lt ? l0 - st : lt);
     if (ao0 > 1e-4f || ao1 > 1e-4f) {
         for (int i = 0; i < n; i++) ampbuf[i] = pre[i] * (ai0 + (ai1 - ai0) * (float)(i + 1) * inv);
-        nam_process(ampbuf, ampbuf, n);
+        const bool lig = l0 > 0.0f || l1 > 0.0f, nat = l0 < 1.0f || l1 < 1.0f;
+        if (lig) {
+            if (l0 <= 0.0f) light_reset();
+            light_process(ampbuf, lightbuf, n);
+        }
+        if (nat) nam_process(ampbuf, ampbuf, n);
+        if (lig && nat)
+            for (int i = 0; i < n; i++) {
+                float l = l0 + (l1 - l0) * (float)(i + 1) * inv;
+                ampbuf[i] += (lightbuf[i] - ampbuf[i]) * l;
+            }
+        else if (lig)
+            for (int i = 0; i < n; i++) ampbuf[i] = lightbuf[i];
         for (int i = 0; i < n; i++) {
             float f = (float)(i + 1) * inv, a = ao0 + (ao1 - ao0) * f, g = aq0 + (aq1 - aq0) * f;
             pre[i] = pre[i] * (1.0f - a) + ampbuf[i] * g * a;
         }
     }
-    s_amp_on = ao1; s_amp_in = ai1; s_amp_out = aq1;
+    s_amp_on = ao1; s_amp_in = ai1; s_amp_out = aq1; s_light = l1;
 }
 
 /* cab: IR convolution (block multiple of 32), its low / high cut, level ramped, crossfaded with its input */
@@ -566,6 +588,7 @@ static void cut_off(const dsp_params *p)                   /* v59e: (a preset ch
     if (p->gate_on <= 0.5f) s_gate_on = 0.0f;
     if (p->drive_on <= 0.5f) drv0.s_bypass = 1.0f;
     if (p->amp_on <= 0.5f) s_amp_on = 0.0f;
+    s_light = p->amp_light > 0.5f ? 1.0f : 0.0f;             /* v73: (the app prewarmed Native if it was idle) */
     if (p->cab_on <= 0.5f) s_cab_on = 0.0f;
     if (p->mod_on <= 0.5f) { modfx.amt = 0.0f; modfx.warm = 0; }
     if (p->rev_on <= 0.5f) { rev.send = 0.0f; rev.idle = 2000; }

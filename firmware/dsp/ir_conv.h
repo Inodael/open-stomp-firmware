@@ -26,6 +26,10 @@ int ir_loaded(void);
 uint32_t ir_length(void);
 uint32_t ir_skipped(void);                       /* samples of leading silence dropped at load (v38) */
 void ir_reset(void);                             /* clear the history (silence) */
+/* v73: the Cab's Length: play the first n samples (rounded up to 32; 0: all), the last 32 faded out. Main loop; kept
+ * across loads. ir_used: the samples played. */
+void ir_set_len(uint32_t n);
+uint32_t ir_used(void);
 /* n must be a multiple of IR_BLOCK. in and out may be the same buffer. */
 void ir_process(const float *in, float *out, int n);
 

@@ -90,6 +90,9 @@ struct dsp_params {
     /* v59e: 1 on the first block after the app paused the DSP (silent) to change presets: the new chain at once (no
      * duck running the old chain with the new values), fading in from silence */
     int8_t cut;
+    /* v73: the amp's engine: 0 Native (the NAM model), 1 Light (dsp/nam_light.h: falls back to passing through when
+     * none is loaded, so the app sends 1 only with one loaded). A change crossfades over 20 ms. */
+    float amp_light;
 };
 
 void dsp_init(float fs);
@@ -101,6 +104,9 @@ void dsp_process(const float *in, float *out, int n, const struct dsp_params *p)
 /* v59e: the dearest block since the last reset: its cycles (returned) and each instance's (each[0..DSP_INST); each[DSP_INST]:
  * the rest of dsp_process). Zero on the desktop. */
 uint32_t dsp_prof(uint32_t *each, int reset);
+/* v73: where the Native / Light crossfade is (0 Native .. 1 Light). At 1, Native is idle (its history stale): the app
+ * prewarms it (nam_reset, while amp_light is still 1) before sending 0. */
+float dsp_amp_light(void);
 
 #ifdef __cplusplus
 }

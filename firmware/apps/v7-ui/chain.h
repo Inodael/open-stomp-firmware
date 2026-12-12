@@ -203,6 +203,8 @@ __attribute__((noipa)) static int chain_add(int kind, int first)   /* the block 
     }
     chain_pos[b] = first ? -0.25f : (float)n;               /* (-0.25: sorts first, still in) */
     *inst_on(b) = 1.0f;
+    if (b == 2) amp_mode = s_def_amp;                       /* v73: Settings > Amp and Cab */
+    if (b == 3) cab_len = s_def_cab;
     chain_normalize();
     names_update();
     ui_message(inst_nm[b], " added");

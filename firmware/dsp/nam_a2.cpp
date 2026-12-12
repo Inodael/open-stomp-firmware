@@ -6,6 +6,9 @@ constexpr int MAX_LAYERS = 32;
 constexpr int MAX_C = 8;
 constexpr int MAX_WEIGHTS = 4096;      /* A2-Lite (C=3): 1,870 */
 constexpr int RING_POOL = 24576;       /* floats: A2-Lite (C=3) with 32-frame blocks needs 21,282 */
+/* v73: one arena for the weights, then the history, then (nam_spare) what the model leaves: the Light amp's state
+ * (nam_light.cpp). Before v73 the weights and the history were two arrays of the same total size. */
+constexpr int ARENA = MAX_WEIGHTS + RING_POOL;
 constexpr int MAX_HEAD_K = 32;
 
 struct Layer {
@@ -32,8 +35,10 @@ struct Model {
 };
 
 Model M;
-float weights[MAX_WEIGHTS];
-float ring_pool[RING_POOL];
+float arena[ARENA];
+float *const weights = arena;
+float *ring_pool = arena + MAX_WEIGHTS;   /* moved to just after the model's weights by nam_load */
+uint32_t n_weights;
 
 uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 float rdf(const uint8_t *p) { uint32_t u = rd32(p); float f; __builtin_memcpy(&f, &u, 4); return f; }
@@ -187,7 +192,7 @@ extern "C" int nam_validate(const void *blob, size_t len)
     }
     nw += hk * C + 1;
     if (nw > (uint32_t)MAX_WEIGHTS || 60 + (size_t)L * 12 + nw * 4 != len) return -4;
-    if (pool > (uint32_t)RING_POOL) return -5;
+    if (((nw + 1u) & ~1u) + pool > (uint32_t)ARENA) return -5;
     return 0;
 }
 
@@ -213,6 +218,8 @@ extern "C" int nam_load(const void *blob, size_t len)
     nw += (uint32_t)(hk * C + 1);
     if (nw > (uint32_t)MAX_WEIGHTS || off + nw * 4 != len) return -4;
     for (uint32_t i = 0; i < nw; i++) weights[i] = rdf(p + off + 4 * i);
+    n_weights = (nw + 1u) & ~1u;                                 /* (8-byte aligned history) */
+    ring_pool = arena + n_weights;
     const float *w = weights;
     M.rech_w = w; w += C;
     uint32_t pool = 0;
@@ -227,7 +234,7 @@ extern "C" int nam_load(const void *blob, size_t len)
         ly.l1_w = w; w += C * C;
         ly.l1_b = w; w += C;
         uint32_t frames = (uint32_t)((ly.k - 1) * ly.d + MAXB);
-        if (pool + frames * C > (uint32_t)RING_POOL) return -5;
+        if (n_weights + pool + frames * C > (uint32_t)ARENA) return -5;
         ly.ring = ring_pool + pool;
         ly.size = frames;
         ly.wp = 0;
@@ -242,17 +249,36 @@ extern "C" int nam_load(const void *blob, size_t len)
     return 0;
 }
 
-extern "C" void nam_reset(void)
+extern "C" void nam_clear(void)
 {
     if (!M.loaded) return;
     for (uint32_t i = 0; i < M.ring_used; i++) ring_pool[i] = 0.0f;
     for (int i = 0; i < MAX_HEAD_K * MAX_C; i++) M.hring[i] = 0.0f;
     for (int l = 0; l < M.L; l++) M.layers[l].wp = 0;
     M.t = 0;
+}
+
+extern "C" uint32_t nam_rf(void)
+{
+    if (!M.loaded) return 0;
+    uint32_t n = 1;
+    for (int l = 0; l < M.L; l++) n += (uint32_t)((M.layers[l].k - 1) * M.layers[l].d);
+    return n + (uint32_t)(M.head_k - 1);
+}
+
+extern "C" float *nam_spare(uint32_t *n)
+{
+    uint32_t used = M.loaded ? ((n_weights + M.ring_used + 1u) & ~1u) : 0;
+    *n = (uint32_t)ARENA - used;
+    return arena + used;
+}
+
+extern "C" void nam_reset(void)
+{
+    if (!M.loaded) return;
+    nam_clear();
     /* prewarm: 1 + receptive field samples of silence, as NeuralAmpModelerCore does */
-    uint32_t left = 1;
-    for (int l = 0; l < M.L; l++) left += (uint32_t)((M.layers[l].k - 1) * M.layers[l].d);
-    left += (uint32_t)(M.head_k - 1);
+    uint32_t left = nam_rf();
     static float zeros[64], sink[64];
     while (left) {
         int n = left > 64 ? 64 : (int)left;

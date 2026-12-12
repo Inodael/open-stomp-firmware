@@ -24,12 +24,13 @@ echo "building the desktop checks..."
 make -s -C firmware/harness >"$LOGS/harness-build.log" 2>&1 || { cat "$LOGS/harness-build.log"; exit 2; }
 
 declare -A CMD
-for t in chain_check eq_check fx_check od_check ir_check tuner_check cab_check looper_check drums_check; do
+for t in chain_check eq_check fx_check od_check ir_check light_check tuner_check cab_check looper_check drums_check; do
     CMD[$t]="(cd firmware/harness && ./build/$t)"
 done
 for t in emu_flash emu_usb emu_usb_audio emu_overload emu_mpu emu_tuner; do
     CMD[$t]="python3 -I tests/$t.py $ELF"
 done
+CMD[res_check]="python3 -I tests/res_check.py $ELF"       # v74: interrupt code reads nothing from the resource area
 CMD[test_gate]="python3 -I tools/mkupdate.py solo $BIN -o $LOGS/gate-solo.bin >/dev/null && python3 -I tests/test_gate.py $LOGS/gate-solo.bin"
 CMD[emu_solo]="python3 -I tools/mkupdate.py solo $BIN -o $LOGS/solo.bin >/dev/null && python3 -I tests/emu_solo.py $LOGS/solo.bin $BIN"
 TINY_BACKUP=$ROOT/backup/tinystomp/dump1.bin                  # (private, not in the repository: skipped without it)
