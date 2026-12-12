@@ -1,16 +1,27 @@
 # Effect modules
 
-From build 77, every OD/FX, Mod, Delay and Reverb type is a **module**: a small, self-contained effect file. The
-firmware comes with its own (the built-in effects), and you can install more, written by anyone with the
-[effect SDK](https://github.com/JackMechem/open-stomp-firmware/tree/main/firmware/sdk). Installed effects appear in
-their block's **Type** list after the built-in types and work like them: presets, scenes and copies in a Free chain.
+From firmware 1.1.0, every OD/FX, Mod, Delay and Reverb type is a **module**: a small, self-contained effect file.
+The firmware comes with its own (the built-in effects), and you can install more, written by anyone with the
+[effect SDK](https://open-stomp.dev/firmware/sdk) and shared as `.osfx` files. Installed effects appear in their
+block's **Type** list after the built-in types and work like them: presets, scenes and copies in a Free chain.
 
 Everything here is open source. The SDK is GPL-3.0, like the firmware, so an effect built with it is open source too.
 
 ## Installing
 
-Open Stomp Manager's **Modules** page lists every effect on the pedal. **Install** takes an `.osfx` file. Installing
-an effect with the same id as one already on the pedal replaces it.
+You install and delete effects with [Open Stomp Manager](https://open-stomp.dev/manager/open-stomp#effect-modules)
+0.12 or newer. Its **Modules** page lists every effect on the pedal by block: built in or installed, its author,
+version and id, mono or stereo, its size and about how much of the processor it takes. It shows only when the pedal's
+firmware has modules.
+
+1. Connect the pedal with the USB cable (installing doesn't work over Bluetooth).
+2. Press **Install Module…** and pick the `.osfx` file.
+3. The Manager shows what the file is (name, block, id, author, version, knobs) and what installing it does. Press
+   **Install**.
+
+The new effect is then in its block's **Type** list on the pedal and in the Manager. Installing an effect with the
+same id as one already on the pedal replaces it, and presets that use it keep their settings. The Manager warns
+first when the pedal has a newer version than the file.
 
 From a terminal: `tools/oslink.py fx install EFFECT.osfx` (and `fx` to list them, `fx delete`, `fx restore`).
 
@@ -35,17 +46,25 @@ part of the firmware: deleting it frees no room, and a firmware update doesn't b
 **Reinstall Built-in Effects** puts back every one.
 
 To replace a built-in effect, install one with its id (`os.chorus`, `os.hall`, ...): it takes the built-in one's
-place, and presets that use it play the new one. It keeps the built-in effect's page and gets its knobs, so it must
+place, and presets that use it play the new one. The Modules page then shows the built-in one as **Replaced**. It keeps the built-in effect's page and gets its knobs, so it must
 take them in the same order and units (the SDK's own versions of the built-in effects do). Deleting it brings the
 built-in one back.
 
 ## Presets with an effect that isn't there
 
 A preset remembers an installed effect by a number made from its id. If a preset's effect isn't on the pedal (you
-deleted it, or the preset came from someone else's pedal), its block plays dry, its Type row shows **Missing** (a deleted
-built-in effect: its name and *(deleted)*), and the screen says *effect not installed*. Install the effect, or pick another type.
+deleted it, or the preset came from someone else's pedal), its block plays dry and its Type row shows **Missing** (a
+deleted built-in effect: its name and *(deleted)*). The screen says *effect not installed*. The preset keeps the
+effect: install it, and the block plays it again, or pick another type. The Manager shows **Missing** too, with the
+effect's number.
 
 ## Knobs
 
 A built-in effect keeps its own page. An installed effect's page is its knobs, in its own units (%, dB, Hz, ms,
 cents, semitones or a list), as its author made them. Picking an installed effect sets its knobs to their defaults.
+
+## Stereo
+
+An effect can be mono or stereo (the Modules page says which). A stereo one plays left and right apart while
+**Settings > Audio > Output** is **Stereo**, and has the block's **Output** row (Stereo or Mono), an OD/FX one too.
+See [Stereo output](blocks.md#stereo-output).

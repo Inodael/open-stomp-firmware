@@ -1,10 +1,10 @@
 # Open Stomp effect SDK
 
 A small C++ library for writing pedal effects: one struct per effect, knobs as members, building blocks for the
-DSP. Header-only, no heap, no libm. The same source is meant to build into the firmware, into a loadable module
-for the pedal, into a desktop tool and into the browser demo. So far it builds into the firmware's test harness, into
-the desktop tool (`tools/osfx.py`) and for the pedal's processor (status below). Loading effects onto the pedal comes
-next.
+DSP. Header-only, no heap, no libm. The same source builds into a module file (`.osfx`) that the pedal loads, into
+the desktop tool (`tools/osfx.py`) and into the firmware's test harness (status below). Installing a module on the
+pedal, with Open Stomp Manager: [Effect modules](https://open-stomp.dev/firmware/effect-modules) (firmware 1.1.0 or
+newer).
 
 ```cpp
 #include "os/osfx.h"
@@ -277,10 +277,6 @@ isn't a measured model of any real pedal; `osfx compare --fit` is how to bring i
 
 `tests/osfx_check.py` tests the desktop tool. It checks that every template builds and plays, and that `compare
 --fit` finds the knob settings behind a known recording.
-
-Next:
-- modules in the pedal's firmware: the module area and RAM, modules as Types in their block, storing them;
-- installing modules from the Manager.
 
 Licence: for now the firmware's, GPL-3.0. Whether the SDK headers get a permissive licence, so that module authors
 can choose their own, is still open.

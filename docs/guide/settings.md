@@ -138,7 +138,7 @@ Opens the Global EQ page ([Global EQ](blocks.md#global-eq)). The list shows whet
 - **Overload protection** [On]: see [DSP load](dsp-load.md).
 - **Pedal sound to outputs** [On]: off when you monitor through a computer.
 - **Output** [Stereo]: Stereo sends stereo effects and the [Split](home.md#split-two-rows-side-by-side)'s two sides
-  to left and right; Mono sends the same mono signal to both.
+  to left and right; Mono sends the same mono signal to both. See [Stereo output](blocks.md#stereo-output).
 
 ## MIDI, MIDI CCs, Bluetooth, USB
 

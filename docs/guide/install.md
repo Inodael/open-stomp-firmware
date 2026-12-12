@@ -68,6 +68,13 @@ reporting problems; they may have bugs.
 - To go back, install the stable release the same way. Presets, NAM models and IRs stay; settings and effects only the
   beta knows are ignored.
 
+The Manager's side of this: [Update channel](https://open-stomp.dev/manager/updates#update-channel-stable-or-beta) and
+[Betas](https://open-stomp.dev/manager/open-stomp#betas) in its guide.
+
+open-stomp.dev has two sets of these pages: the stable docs, for the newest stable release, and the beta docs, for the
+newest beta, with what isn't in a stable release yet. The **Stable** / **Beta** menu at the top of each page switches
+between them.
+
 ## Going back to stock
 
 In the Manager's **Install** page, **Restore the original firmware** puts back everything the stock firmware uses,

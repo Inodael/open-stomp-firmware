@@ -22,6 +22,41 @@ Knob values: **0 to 10** for gain, tone and similar; percent for mix and depth; 
 
 Open **More about ...** under a block for all of its controls, their defaults and how it works.
 
+## Stereo output
+
+The pedal has two output jacks, left and right. **Settings > Audio > Output** sets what they carry:
+
+- **Stereo** (the default): stereo effects send their left side to the left jack and their right side to the right
+  jack.
+- **Mono**: both jacks carry the same sound, the two sides added together. This is how the pedal played before 1.1.0.
+
+The input is mono, so the chain starts in mono. The first stereo effect makes it stereo from there on. These play in
+stereo:
+
+| Block | Stereo types |
+|---|---|
+| Mod | **Chorus**, **Tremolo**, **Rotary** |
+| Delay | Every type |
+| Reverb | Every type |
+| OD/FX | None of the built-in types; an [installed effect](effect-modules.md#stereo) can be |
+
+A mono block after a stereo one (the Amp, the Cab, the Wah, every OD/FX type and the other Mod types) plays the two
+sides added together, and sends that to both sides: the chain is mono again from there. The Gate, the EQs, the
+output level and the Global EQ work on both sides as they are. So stereo effects belong near the end of the chain,
+after the Amp and Cab, as in a Fixed chain. A [Split](home.md#split-two-rows-side-by-side) can also make the chain
+stereo: one row on each side.
+
+With a Stereo output, each Mod, Delay and Reverb block has an **Output** row (Stereo or Mono) at the end of its page:
+Mono plays that one block in mono ([Stereo or Mono, per block](home.md#split-two-rows-side-by-side)).
+
+**Using one jack.** Only the tip of each output jack carries sound: a stereo (TRS) cable in one jack doesn't give you
+both sides. With one cable to one amp, set **Output** to **Mono**: then either jack carries the whole sound. On
+Stereo, one jack carries only its own side, so a stereo chorus or reverb loses its other half, and a Split row panned
+to the other side isn't heard.
+
+The looper records the two sides added together and plays its loop on both. Over USB, **Record: Processed** records
+both sides ([USB audio interface](midi-bluetooth-usb.md#usb-audio-interface)).
+
 ## Gate
 
 | Control | Range |

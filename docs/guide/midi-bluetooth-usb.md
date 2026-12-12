@@ -88,7 +88,7 @@ Connected to a computer, the pedal is a USB audio interface: 2 inputs and 2 outp
 
 | Row | Options |
 |---|---|
-| **Record** | **Processed** (default: your sound, the same on both channels), **Dry (DI)** (your dry input), **Both (L/R)** (processed left, dry right, for re-amping later) |
+| **Record** | **Processed** (default: your sound; left and right with **Settings > Audio > Output: Stereo**, else the same on both channels), **Dry (DI)** (your dry input), **Both (L/R)** (processed left, its two sides added together, dry right, for re-amping later) |
 | **Record level** | -12 to +12 dB |
 | **Playback level** | 0 to 100 %: the computer's audio in the pedal's outputs |
 | **Playback follows knob** | On: the master knob also sets the playback volume |

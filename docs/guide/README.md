@@ -13,13 +13,14 @@ pedal: read [Install](install.md) first, risks included.
 
 | Area | Features |
 |---|---|
-| Sound | NAM amp, IR cab with low and high cut, 10 OD/FX types, gate, parametric / 6-band / 10-band EQ, 9 modulation types, 5 delays, 5 reverbs, wah, global EQ |
-| Chain | The 8 classic blocks in a fixed chain, or a **free chain** per preset: up to 12 blocks in any order, with copies |
+| Sound | NAM amp (or a lighter fitted filter of it), IR cab with low and high cut, 10 OD/FX types, gate, parametric / 6-band / 10-band EQ, 9 modulation types, 5 delays, 5 reverbs, wah, global EQ |
+| Chain | The 8 classic blocks in a fixed chain, or a **free chain** per preset: up to 12 blocks in any order, with copies, and a Split into two parallel rows |
+| Effects | Install effects anyone can write ([effect modules](effect-modules.md)), or delete the built-in ones you don't use |
 | Presets | 100 presets with 4 scenes each, switched without a gap: delay and reverb tails ring on |
 | Live | Footswitch modes (Presets, Scenes, Stomp), tap tempo, a tuner on both footswitches, coloured footswitch lights |
 | Extras | A looper (about 140 s, overdub, undo), a drum machine (15 patterns) |
 | Control | MIDI over USB and Bluetooth, assignable CCs with MIDI learn, MIDI clock, the Dual Stomp's expression pedal |
-| Audio | A USB audio interface (record the processed or dry sound), Bluetooth audio from a phone |
+| Audio | Stereo or mono output, a USB audio interface (record the processed or dry sound), Bluetooth audio from a phone |
 | Setup | Any action on any button, eight screen themes, and a switch back to the old way for every changed behaviour |
 
 Up to 100 NAM models and 100 IRs live on the pedal. You load them with
@@ -46,13 +47,14 @@ Each has been tested on one unit. One update file fits all three. Have a differe
 3. [The Home screen](home.md): the chain, block pages, Fixed and Free chains
 4. [Presets and scenes](presets-and-scenes.md)
 5. [Footswitch modes and lights](footswitches.md)
-6. [The blocks](blocks.md): every effect and its controls
+6. [The blocks](blocks.md): every effect and its controls, and stereo output
 7. [Tuner, Looper and Drums](tuner-looper-drums.md)
 8. [MIDI, Bluetooth and USB audio](midi-bluetooth-usb.md)
 9. [Settings](settings.md): every setting, and the switches back to the old way
 10. [DSP load and overloads](dsp-load.md)
 11. [Your own amp models and IRs](amp-models-and-irs.md)
-12. [Effect modules](effect-modules.md): installing effects anyone can write, replacing the factory ones
+12. [Effect modules](effect-modules.md): installing effects anyone can write, deleting and putting back the built-in ones
+13. [Writing effects](https://open-stomp.dev/firmware/sdk): the effect SDK, for programmers
 
 The pictures of the screen are drawn by the firmware's own screen code (`tools/guide_screens.py`), so they match the
 current release. The presets, models and IRs in them are examples.
