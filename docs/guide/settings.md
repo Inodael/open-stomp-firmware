@@ -69,7 +69,12 @@ What a new Amp or Cab starts with: in a new preset, or when you add one to a Fre
 Shown only on a full Dual Stomp (or with **Expression pedal: On**). See [Expression pedal](controls.md#expression-pedal-full-dual-stomp).
 
 - **Expression pedal** [Auto]: Auto (on only on a full Dual Stomp), Off (the pedal and its button do nothing), On.
-- **Now on** [A (Volume)]: the slot the pedal drives; the button switches it (with a Wah in the chain: the Wah's on / off). A row reads "(mapped)" when a mapping replaces its volume / wah.
+- **Now on** [A: Volume]: the slot the pedal drives; the button switches it (with a Wah in the chain: the Wah's on / off). Each choice says what that slot drives.
+- **Slot A**, **Slot B** [Volume, Wah]: what each slot drives. Press one, select a control, then move the pedal to map
+  that slot to it ([Expression pedal](controls.md#expression-pedal-full-dual-stomp)).
+- **A at heel**, **A at toe**, **Clear slot A** (and the same for B): only while that slot is mapped: the control's
+  value at the heel and at the toe (percent of its range), and removing the mapping.
+- **Learn into** [Global]: Global or This preset, for a new mapping (the same setting as in MIDI CCs).
 - **Position**: where the pedal is now, in %, and the raw reading.
 - **Calibrate**: press, rock the pedal fully back (heel), press, fully forward (toe), press.
 - **Pedal button** [Switch A / B]: or Tuner, Tap tempo, Previous / Next preset, Previous / Next scene, Footswitch mode, Looper, Nothing.

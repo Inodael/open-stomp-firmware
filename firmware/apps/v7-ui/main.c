@@ -1639,14 +1639,13 @@ static int exp_here(void);
 static const char *act_exp_pos(int run);
 static const char *act_exp_cal(int run);
 static const char *act_exp_calreset(int run);
-static const struct ui_param g_expr[] = {
-    {"Expression pedal", &s_exp_en, 0, 2, 1, UI_LIST, 0, lab_exp_en},
-    {"Now on", &s_exp_slot, 0, 1, 1, UI_LIST, 0, lab_exp_slot},
-    {"Position", 0, 0, 0, 0, UI_ACTION, 0, act_exp_pos},
-    {"Calibrate", 0, 0, 0, 0, UI_ACTION, 0, act_exp_cal},
-    {"Pedal button", &s_exp_btn, 0, 9, 1, UI_LIST, 0, lab_exp_btn},
-    {"Reset the calibration", 0, 0, 0, 0, UI_ACTION, 0, act_exp_calreset},
-};
+static void exp_rows_build(void);                          /* build 89 (expr.h) */
+static void exp_learn_arm(int s);
+__attribute__((noipa, used)) static int exp_learn_slot(void);
+/* build 89 (#14): the group's rows vary (a mapped slot's heel / toe / clear rows): exp_rows_build (expr.h) fills
+ * exp_rows from these */
+#define EXP_ROWS 15
+static struct ui_param exp_rows[EXP_ROWS] SDRAM_CC;
 /* v59: the Preset page (Home's gear, right of the name): what belongs to this preset, apart from the pedal's Settings */
 static volatile int pp_save;                               /* Save / rename picked: the main loop opens the save list */
 static const char *act_pp_save(int k) { if (k) pp_save = 1; return k ? 0 : ""; }
@@ -1691,7 +1690,7 @@ static const struct ui_param g_menuset[] = {                /* Settings > Menu (
 /* v56: the most used first (Settings order: As before = v55's order, groups_old) */
 static const struct ui_group groups_def[] = {
     GRP("Footswitches", g_footswitch), GRP("Footswitch lights", g_fslights), GRP("Buttons", g_buttons), GRP("Chain", g_chain),
-    GRP("Amp and Cab", g_ampcab), GRP("Expression pedal", g_expr), GRP("Looper", g_looper), GRP("Drums", g_drums),
+    GRP("Amp and Cab", g_ampcab), {"Expression pedal", exp_rows, 6, 0}, GRP("Looper", g_looper), GRP("Drums", g_drums),
     GRP("Tuner", g_tuner), {"Global EQ", 0, 0, &geq_block}, GRP("Display", g_display), GRP("Knob and lists", g_controls),
     GRP("Audio", g_audio), GRP("MIDI", g_midi), {"MIDI CCs", cc_rows, CC_ROW0, 0}, GRP("Bluetooth", g_bt),
     GRP("USB", g_usb), GRP("Power", g_power), {"Info", 0, 0, 0}, GRP("Reset all settings", g_reset),
@@ -2487,12 +2486,15 @@ __attribute__((noinline)) static void command(const char *c)
         } else if (keyeq(tk[0], "clear") && map_ok) {
             if (pre) { nccp = 0; cc_changed(1); } else cc_settings_reset();
             o = put(o, "ok cc clear");
+        } else if (keyeq(tk[0], "learn") && nt > 1 && (keyeq(tk[1], "a") || keyeq(tk[1], "b") || keyeq(tk[1], "exp_off"))) {
+            exp_learn_arm(keyeq(tk[1], "a") ? 1 : keyeq(tk[1], "b") ? 2 : 0);   /* build 89: cc learn a|b|exp_off */
+            o = put(o, "ok cc learn "); o = put(o, tk[1]);
         } else if (keyeq(tk[0], "learn")) {                /* cc learn [on|off] */
             cc_learn_on = nt > 1 ? keyeq(tk[1], "on") : !cc_learn_on;
             cc_learn_ms = main_ms;
             o = put(o, cc_learn_on ? "ok cc learn on" : "ok cc learn off");
         } else o = put(o, "? cc [list] | cc targets | cc set g|p <cc (128 / 129: expression A / B)> <target|none> [lo% hi%] | cc del g|p <cc> [target] | "
-                          "cc clear g|p | cc learn [on|off]");
+                          "cc clear g|p | cc learn [on|off|a|b|exp_off]");
         goto done;
     }
     if ((r = word(c, "scene"))) {                        /* scene 1..4 | scene next|prev (v42) */
@@ -3551,6 +3553,7 @@ int main(void)
     settings_load();
     groups_order();                                         /* v56: Settings' groups, in the order chosen */
     cc_rows_build();                                        /* v55: Settings > MIDI CCs */
+    exp_rows_build();                                       /* build 89: Settings > Expression pedal */
     crash_show_saved();
     if (flash_ok) {                                         /* Settings > Footswitches > At power-on */
         int b = sidx(&s_boot_preset), last = preset_last();
@@ -3675,6 +3678,7 @@ int main(void)
                 ui_level(set > 100 ? 100 : set);
             }
             exp_poll(ms);                                  /* v60: the expression pedal and its button (expr.h) */
+            exp_map_poll();                                /* build 89: Settings > Expression pedal's mapping rows */
             int fl = bt_take(BT_FL), fr = bt_take(BT_FR);           /* (every press, at its time: tap tempo) */
             uint32_t at_l = fl ? bt_ms(BT_FL, ms) : ms, at_r = fr ? bt_ms(BT_FR, ms) : ms;
             if (fl) blink_l = ms;
@@ -3899,6 +3903,7 @@ int main(void)
             o = put(o, " drums="); o = fmt_u(o, (uint32_t)dr_on);   /* v51 */
             o = put(o, " cc="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);   /* v55 */
             o = put(o, " cc_learn="); o = fmt_u(o, (uint32_t)cc_learn_on);
+            o = put(o, " exp_learn="); o = fmt_u(o, (uint32_t)exp_learn_slot());   /* build 89: 0, 1 A, 2 B */
             o = exp_status(o);                             /* v60: model=, exp= (expr.h) */
             o = put(o, " btn_learn="); o = bind_listen < 0 ? put(o, "-") : put(o, skeys_name(&bmap[bind_listen]) + 4);
             o = put(o, " fs_mode="); o = fmt_u(o, (uint32_t)sidx(&s_fs_mode));   /* v43: 0 presets 1 scenes 2 stomp */

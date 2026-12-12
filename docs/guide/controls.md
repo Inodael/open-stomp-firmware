@@ -51,7 +51,25 @@ The full Dual Stomp has a built-in expression pedal with a button at its top. Th
   Wah block on and off, and slot B goes with it: Wah on, the pedal is a wah; Wah off, it is a volume pedal again. If
   the chain has no Wah block, the button switches between the slots and slot B does nothing until you map it.
 
-Either slot can control anything else instead: map it like a MIDI CC (Settings > MIDI CCs > **MIDI learn**, select a control on its page, then rock the pedal through about a quarter of its travel). The mapping replaces the slot's volume or wah. Mappings can be global or for one preset (**Learn into**), and the range can be set as for a CC: heel = "at 0", toe = "at 127". Over USB and in the Manager, slots A and B are CCs 128 and 129.
+**Making a slot control something else.** Either slot can drive any control instead of the volume or the wah:
+
+1. Open **Settings > Expression pedal** and press **Slot A** (or **Slot B**). The row says **Select, move pedal**.
+2. Go to the control: open its block's page and select its row (or a Settings row).
+3. Rock the pedal through about a quarter of its travel. The pedal now drives that control, whichever slot is in use
+   when you map it.
+
+The **Slot A** and **Slot B** rows say what each slot drives: **Volume**, **Wah**, or the control's name ("+1" when a
+slot drives more than one). While a slot is mapped, three more rows show under it:
+
+- **A at heel** and **A at toe** (or **B at …**): the control's value at each end of the pedal's travel, in percent
+  of the control's own range. Heel above toe turns the pedal round. They change every control the slot drives.
+- **Clear slot A** (or **B**): removes the mapping, so the slot is the volume pedal (or the wah) again.
+
+**Learn into** (also in Settings > MIDI CCs) chooses whether a new mapping is global or for this preset only; a
+preset's mapping replaces the global one while that preset is loaded, and is saved with it (SAVE). Pressing **Slot A**
+again before you move the pedal cancels; so does waiting a minute. Mapping also works from MIDI learn
+(Settings > MIDI CCs > **MIDI learn**, then select a control and rock the pedal): that maps the slot in use. Over USB
+and in the Manager, slots A and B are CCs 128 and 129.
 
 The pedal does not use the full range of its sensor, so calibrate it once: Settings > Expression pedal > **Calibrate**, rock it fully back and press, then fully forward and press. **Position** shows where it reads now. The ends have a small dead zone, so fully back and fully forward reach 0 % and 100 %.
 

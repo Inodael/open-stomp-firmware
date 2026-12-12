@@ -232,20 +232,21 @@ static const char *act_cc_learn(int run)
     cc_learn_ms = main_ms;
     return cc_learn_on ? "Select a control, move a knob" : "MIDI learn off";
 }
-__attribute__((noipa)) static void cc_learn(int cc)        /* the CC that came while learning (tests call it) */
+__attribute__((noipa)) static int cc_learn(int cc)         /* the CC that came while learning (tests call it); 1: learnt */
 {
     volatile float *v;
     char lab[48], m[56], *o;
-    if (!ui_selected(&v, lab)) { ui_message("MIDI learn: select a control first", ""); return; }
+    if (!ui_selected(&v, lab)) { ui_message(cc >= EXP_CC ? "Select a control first" : "MIDI learn: select a control first", ""); return 0; }
     int t = cc_target_of(v);
-    if (t < 0) { ui_message(lab, ": not for MIDI"); return; }
+    if (t < 0) { ui_message(lab, cc >= EXP_CC ? ": not for the pedal" : ": not for MIDI"); return 0; }
     int pre = s_cc_into > 0.5f && preset_cur >= 0;
     if (cc >= EXP_CC) { o = put(m, "Expression "); *o++ = (char)('A' + cc - EXP_CC); *o = 0; }
     else { o = put(m, "CC "); o = fmt_u(o, (uint32_t)cc); }
     o = put(o, pre ? " (preset) > " : " > ");
-    if (cc_put(pre, cc, t, 0, 100)) { ui_message(pre ? "The preset's CC map is full" : "The CC map is full", ""); return; }
+    if (cc_put(pre, cc, t, 0, 100)) { ui_message(pre ? "The preset's CC map is full" : "The CC map is full", ""); return 0; }
     cc_learn_on = 0;
     ui_message(m, lab);
+    return 1;
 }
 static void cc_poll(uint32_t ms);
 

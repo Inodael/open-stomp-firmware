@@ -2494,6 +2494,35 @@ if "command" in sym and "accept_upload" in sym:
           "to the selected control (the Delay page's row 2) and learning ends",
           l_small == 1 and l_done == 0 and len(tgt) == 1 and lst_l == f"cc n=1/0 g,128,{tgt[0]},0,100", f"{l_small} {l_done} {tgt} {lst_l!r}")
     ccl("cc clear g")
+    # build 89 (#14): Settings > Expression pedal maps the slots: Slot B armed (A in use) learns into B; the slot's
+    # row says what it drives; its at heel / at toe rows show while it is mapped and set the map's range; Clear
+    def exp_n():                                           # (struct ui_group: 16 bytes, n at 8)
+        for g in range(rd(sym["ngroups"])):
+            if rd(sym["groups"] + 16 * g + 4) == sym["exp_rows"]:
+                return mu.mem_read(sym["groups"] + 16 * g + 8, 1)[0]
+    act = lambda f, run=0: bytes(mu.mem_read(call(f, run), 48)).split(b"\0")[0].decode()
+    call("exp_map_poll"); n0 = exp_n(); d0 = act("act_exp_map_b")
+    call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_block_button", 6, 0); call("ui_input", 2, 0, 0)
+    setf("wah", 0.0); pedal(960); arm = act("act_exp_map_b", 1); armed = act("act_exp_map_b")
+    pedal(2600, 20); lst_b = ccl("cc"); call("ui_input", 0, 0, 1)
+    call("exp_map_poll"); n1 = exp_n(); d1 = act("act_exp_map_b"); a1 = act("act_exp_map_a")
+    rng = lambda s_, k_: sym["exp_rng"] + 4 * (2 * s_ + k_)
+    rng0 = (rf(rng(1, 0)), rf(rng(1, 1)))
+    wf(rng(1, 0), 0.2); wf(rng(1, 1), 0.8); call("exp_map_poll"); lst_r = ccl("cc")
+    wf(sym["s_exp_slot"], 1.0); pedal(3376); m_r = getf(tgt[0]) if tgt else None; wf(sym["s_exp_slot"], 0.0)
+    clr = act("act_exp_clr_b", 1); call("exp_map_poll"); n2 = exp_n(); lst_c = ccl("cc"); d2 = act("act_exp_map_b")
+    u1 = ccl("cc learn a"); st_ = call("exp_learn_slot"); u2 = ccl("cc learn exp_off"); st2 = call("exp_learn_slot")
+    nm_ = tgt[0].replace("_", " ").capitalize() if tgt else "?"
+    check("app (build 89): Settings > Expression pedal: Slot B armed while A is in use learns into B (a quarter of the "
+          "travel, the selected control); its row names it; at heel / at toe show (9 rows -> 12) and set the range "
+          "(20 / 80 %); Clear slot B: the Wah again (12 -> 9); USB 'cc learn a' / 'exp_off' arm and disarm",
+          n0 == 9 and d0 == "Wah" and arm.startswith("Slot B:") and armed == "Select, move pedal"
+          and lst_b == f"cc n=1/0 g,129,{tgt[0]},0,100" and n1 == 12 and d1 == nm_ and a1 == "Volume"
+          and rng0 == (0.0, 1.0) and lst_r == f"cc n=1/0 g,129,{tgt[0]},20,80" and clr == "Slot B: the Wah again"
+          and n2 == 9 and lst_c.startswith("cc n=0/0") and d2 == "Wah" and u1 == "ok cc learn a" and st_ == 1
+          and u2 == "ok cc learn exp_off" and st2 == 0,
+          f"{n0} {d0!r} {arm!r} {armed!r} {lst_b!r} {n1} {d1!r}/{nm_!r} {a1!r} {rng0} {lst_r!r} {m_r} {clr!r} {n2} {lst_c!r} {d2!r} {u1!r} {u2!r} {st_} {st2}")
+    ccl("cc clear g")
     cal = lambda: bytes(mu.mem_read(call("act_exp_cal", 1), 48)).split(b"\0")[0].decode()
     pedal(1200); c1_ = cal(); c2_ = cal(); pedal(3000); c3_ = cal(); lohi = (rf(sym["s_exp_lo"]), rf(sym["s_exp_hi"]))
     pedal(1200); cal(); cal(); pedal(1300); c4_ = cal(); lohi2 = (rf(sym["s_exp_lo"]), rf(sym["s_exp_hi"]))

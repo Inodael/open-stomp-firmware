@@ -215,17 +215,21 @@ __attribute__((noipa)) static void groups_order(void)     /* (every pass: cheap 
                                                               Expression pedal shows: v62d: always on the full Dual Stomp,
                                                               or its Off would hide the switch back on; v62: the Tiny) */
     if (o == bst.order) return;
-    uint8_t ccn = CC_ROW0;
-    for (unsigned g = 0; g < NGROUPS; g++) if (groups[g].p == cc_rows && groups[g].n) ccn = groups[g].n;
+    uint8_t ccn = CC_ROW0, expn = 6;
+    for (unsigned g = 0; g < NGROUPS; g++) {
+        if (groups[g].p == cc_rows && groups[g].n) ccn = groups[g].n;
+        if (groups[g].p == exp_rows && groups[g].n) expn = groups[g].n;   /* (build 89) */
+    }
     int first = bst.order < 0, cur = first ? -1 : ui_settings_group(-1);
     const char *nm = cur >= 0 ? groups[cur].name : 0;
     int n = 0;
     for (unsigned g = 0; g < NGROUPS; g++) {
         struct ui_group d = groups_def[o & 1 ? groups_old[g] : g];
-        if (d.p == g_expr && !(o & 2)) continue;           /* v60: only with an expression pedal */
+        if (d.p == exp_rows && !(o & 2)) continue;           /* v60: only with an expression pedal */
         if ((o & 4) && (d.p == g_buttons || d.p == g_fslights)) continue;   /* v62: the Tiny: no such buttons, no lights */
         if (d.p == g_menuset) continue;                    /* (v62: below, after Footswitches) */
         if (d.p == cc_rows) d.n = ccn;
+        if (d.p == exp_rows) d.n = expn;
         groups[n++] = d;
         if (d.p == g_footswitch && (o & 4)) groups[n++] = (struct ui_group)GRP("Menu", g_menuset);   /* v62: the Tiny */
     }
