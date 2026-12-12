@@ -25,17 +25,31 @@ flasher can tell what a file holds before sending it, and check the pedal's `ver
 - Before the first public release the version is `0.x`; the public release is `1.0.0`.
 - **`MIN_MANAGER`** (also in `version.mk`): the oldest Open Stomp Manager that can install this firmware. Raise it
   when the firmware needs something only a newer Manager does (a new install layout, say). Each release publishes
-  it in `open-stomp-<VERSION>.json` with the version, build and SHA-256; the Manager reads that to offer the
+  it in `open-stomp-<version>.json` with the version, build and SHA-256; the Manager reads that to offer the
   release, downloads it into its Firmware folder when the pedal runs an older one, and never installs it by itself.
+- **`RECOMMENDED_MANAGER`**: the Manager this firmware was made for, the one that shows all of its features. Older
+  Managers (from `MIN_MANAGER` on) install it with a note that some features may not show. Raise it when a release
+  adds something the Manager has to know about (a setting, a page). Also in the manifest (`recommendedManager`).
+
+## Betas (pre-releases)
+
+A beta is tagged `v<VERSION>-beta.<N>` (`v1.1.0-beta.1`, then `-beta.2` ...; `-alpha.N` and `-rc.N` work too) on a
+commit whose `version.mk` says `VERSION = 1.1.0`. Its files are named after the tag (`open-stomp-1.1.0-beta.1.bin` and
+`.json`), its release is a GitHub pre-release, and the file inside carries `1.1.0` and its own build number: the build
+number tells betas and the final `1.1.0` apart on the pedal. Every beta bumps `BUILD`, like any published file.
+
+The Manager offers the newest beta beside the stable release (Install page), and mentions new betas in its top bar
+only on its Beta update channel. The final release is tagged `v1.1.0` on a later build.
 
 ## Making a release
 
 1. Set `VERSION`, bump `BUILD`, build into `firmware/build<BUILD>` (`make OUT=build63 build63/v7-ui.bin`), run the tests.
 2. `mkupdate.py solo`, named as it prints: `open-stomp-<VERSION>.bin` (one file for every model since build 68;
    builds 63..67 had a `-dual` and a `-tiny` file).
-3. Tag the commit `v<VERSION>` and push the tag: the workflow (`.github/workflows/firmware.yml`) builds the file,
+3. Tag the commit `v<VERSION>` (a beta: `v<VERSION>-beta.<N>`) and push the tag: the workflow (`.github/workflows/firmware.yml`) builds the file,
    checks it and makes a draft release with the file, its SHA-256 and the manifest. Compare the SHA-256 with your
-   own build or flash the draft's file, then publish the release.
+   own build or flash the draft's file, fill in the release notes (a beta's start from
+   `.github/release-notes-beta.md`, with a "What's new" to write), then publish the release.
 
 ## Before build 63
 

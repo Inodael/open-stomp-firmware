@@ -78,6 +78,12 @@ newest release, backs up the pedal's flash (your way back to stock), runs the sa
 installs the file through the pedal's update mode (power off, hold both footswitches, power on). Later updates go the
 same way and keep your presets, settings, NAM models and IRs.
 
+**Betas:** new features come out first as pre-releases (`1.1.0-beta.1`, marked *Pre-release* on
+[Releases](https://github.com/JackMechem/open-stomp-firmware/releases)), for trying them early. The Manager's Install
+page offers the newest beta beside the stable release; choose **Update Channel: Beta** in its Settings to hear about
+new ones. Betas may have bugs; going back to the stable release keeps your presets and models. See
+[Betas](docs/guide/install.md#betas).
+
 Step by step, with USB access on Linux and what to do if something goes wrong: **[Install](docs/guide/install.md)**
 in the user guide. Each release file (`open-stomp-<version>.bin` on
 [Releases](https://github.com/JackMechem/open-stomp-firmware/releases)) is built from its tagged commit by GitHub

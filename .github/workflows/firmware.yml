@@ -1,7 +1,7 @@
 # Builds the firmware and runs every test on each push and pull request. On a version tag (v1.2.3, matching VERSION
-# in firmware/version.mk) it also makes the update file, runs the safety check on it, and creates a DRAFT release
-# with the file, its SHA-256 and a manifest for Open Stomp Manager: a maintainer checks it on a pedal, then publishes
-# the release.
+# in firmware/version.mk, or a beta v1.2.3-beta.1) it also makes the update file, runs the safety check on it, and
+# creates a DRAFT release with the file, its SHA-256 and a manifest for Open Stomp Manager: a maintainer checks it on
+# a pedal, then publishes the release. A beta's release is a pre-release: the Manager offers it beside the stable one.
 name: Firmware
 
 on:
@@ -37,14 +37,19 @@ jobs:
         run: |
           version=$(sed -n 's/^VERSION = //p' version.mk)
           build=$(sed -n 's/^BUILD = //p' version.mk)
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match VERSION $version in firmware/version.mk"
-            exit 1
+          # the release's version: the tag's (a beta: 1.2.3-beta.1; the file inside says 1.2.3 and its build)
+          name=$version
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            name=${GITHUB_REF_NAME#v}
+            if [[ ! "$name" =~ ^${version//./\\.}(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match VERSION $version in firmware/version.mk (v$version or v$version-beta.N)"
+              exit 1
+            fi
           fi
-          file=open-stomp-$version.bin
+          file=open-stomp-$name.bin
           mkdir -p ../dist
           nix develop -c python3 -I ../tools/mkupdate.py solo build/v7-ui.bin -o "../dist/$file"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "VERSION=$name" >> "$GITHUB_ENV"
           echo "BUILD=$build" >> "$GITHUB_ENV"
           echo "FILE=$file" >> "$GITHUB_ENV"
 
@@ -65,9 +70,10 @@ jobs:
           (cd dist && sha256sum "$FILE" > "$FILE.sha256" && cat "$FILE.sha256")
           # the manifest Open Stomp Manager reads to offer this release (its fw_release.rs)
           min=$(sed -n 's/^MIN_MANAGER = //p' firmware/version.mk)
+          rec=$(sed -n 's/^RECOMMENDED_MANAGER = //p' firmware/version.mk)
           sha=$(cut -d' ' -f1 "dist/$FILE.sha256")
-          printf '{"version": "%s", "build": %s, "file": "%s", "sha256": "%s", "minManager": "%s"}\n' \
-            "$VERSION" "$BUILD" "$FILE" "$sha" "$min" > "dist/open-stomp-$VERSION.json"
+          printf '{"version": "%s", "build": %s, "file": "%s", "sha256": "%s", "minManager": "%s", "recommendedManager": "%s"}\n' \
+            "$VERSION" "$BUILD" "$FILE" "$sha" "$min" "${rec:-$min}" > "dist/open-stomp-$VERSION.json"
           cat "dist/open-stomp-$VERSION.json"
 
       - uses: actions/upload-artifact@v4
@@ -94,6 +100,10 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           build=$(sed -n 's/^BUILD = //p' firmware/version.mk)
           sha=$(cut -d' ' -f1 dist/*.sha256)
-          sed -e "s/{VERSION}/$version/g" -e "s/{BUILD}/$build/g" -e "s/{SHA256}/$sha/g" \
-            .github/release-notes.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --draft --title "Open Stomp $version" --notes-file notes.md dist/*
+          rec=$(sed -n 's/^RECOMMENDED_MANAGER = //p' firmware/version.mk)
+          notes=.github/release-notes.md
+          pre=()
+          if [[ "$version" == *-* ]]; then notes=.github/release-notes-beta.md; pre=(--prerelease); fi
+          sed -e "s/{VERSION}/$version/g" -e "s/{BUILD}/$build/g" -e "s/{SHA256}/$sha/g" -e "s/{MANAGER}/$rec/g" \
+            "$notes" > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft "${pre[@]}" --title "Open Stomp $version" --notes-file notes.md dist/*
