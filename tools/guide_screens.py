@@ -206,6 +206,10 @@ class Pedal:
         assert self.call("res_ok"), "the fonts aren't where the firmware looks for them"
         assert self.call("flash_init") == 0
         self.wr(s["flash_ok"], 1)
+        if "fxreg_build" in s:                                # v77: the effect types the pedal knows (its module store
+            for a in range(0x700000, 0x900000, 0x1000):        # starts empty here)
+                self.flash[a:a + 0x1000] = b"\xff" * 0x1000
+            self.call("fxreg_build")
         self.slots(nam_path)
         self.call("scan_slots", s["pk_nam"])
         self.call("scan_slots", s["pk_ir"])
@@ -270,6 +274,8 @@ class Pedal:
             self.call("pk_groups", s[pk])
             self.call("pk_rows_in", s[pk])
             self.call("pk_rows_out", s[pk])
+        if "tv_poll" in s:
+            self.call("tv_poll")                              # v77: the effect blocks' Type rows
         self.mu.mem_write(SCR, struct.pack("<BBBxHHH", *self.looper))
         self.call("ui_set_looper", SCR)
         run, beat, bpm, pat, steps, per_beat, now = self.drums

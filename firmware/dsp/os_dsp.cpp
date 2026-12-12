@@ -16,6 +16,7 @@
 #include "fx_types.h"
 #include "fx_engine.h"
 #include "fx_host.h"
+#include "../sdk/os/osfx_abi.h"
 #include <new>
 
 namespace {
@@ -35,6 +36,16 @@ struct PeakLimiter {
             float a = x[i] < 0 ? -x[i] : x[i], t = a > thr ? thr / a : 1.0f;
             g = t < g ? t : g + (t - g) * rel;
             x[i] *= g;
+        }
+    }
+    void process2(float *x, float *y, int n) {             /* stereo, linked: the louder side sets the gain */
+        for (int i = 0; i < n; i++) {
+            float a = x[i] < 0 ? -x[i] : x[i], b = y[i] < 0 ? -y[i] : y[i];
+            a = b > a ? b : a;
+            float t = a > thr ? thr / a : 1.0f;
+            g = t < g ? t : g + (t - g) * rel;
+            x[i] *= g;
+            y[i] *= g;
         }
     }
 };
@@ -57,6 +68,14 @@ struct Gate {
         g += (open - g) * (open > g ? k_att : k_rel);
         return x * g;
     }
+    inline float gain(float x, float thr_open, float thr_close) {   /* (stereo: detect on the mix, gain for both) */
+        float a = x < 0 ? -x : x;
+        env = a > env ? a : env + (a - env) * k_env_rel;
+        if (env > thr_open) open = 1;
+        else if (env < thr_close) open = 0;
+        g += (open - g) * (open > g ? k_att : k_rel);
+        return g;
+    }
 };
 
 daisysp::DcBlock dc;
@@ -69,6 +88,13 @@ float s_gate_on = 1.0f;
 float s_amp_on = 0.0f, s_amp_in = 1.0f, s_amp_out = 1.0f;
 float s_light = 0.0f;                     /* v73: 0 Native .. 1 Light (the crossfade between them) */
 float pre[DSP_MAX_BLOCK], ampbuf[DSP_MAX_BLOCK], lightbuf[DSP_MAX_BLOCK];
+/* build 77, stereo (dsp_params.out_stereo): st, the chain is stereo at this point of this block: pre the left, preR the
+ * right. Mono blocks take the mix (to_mono); a stereo engine where the chain is still mono copies pre (to_stereo). */
+float preR[DSP_MAX_BLOCK], side[DSP_MAX_BLOCK];
+bool st, stereo_out;                                       /* stereo_out: the setting in use (switched in the duck) */
+bool fresh;                                                /* nothing played since dsp_init: no duck to switch it */
+inline void to_mono(int n) { for (int i = 0; i < n; i++) pre[i] = 0.5f * (pre[i] + preR[i]); st = false; }
+inline void to_stereo(int n) { for (int i = 0; i < n; i++) preR[i] = pre[i]; st = true; }
 float s_cab_on = 0.0f, s_cab_level = 1.0f;
 osfx::Eq eq, geq;                                         /* the EQ block, the global EQ */
 osfx::Eq cab_cut;                                         /* the cab's low / high cut (Parametric, cuts only) */
@@ -87,7 +113,11 @@ constexpr int DUCK_HOLD = 2;                               /* 64 samples: more t
  * (The extra OD/FX, Mod, Delay and Reverb instances are engine slots: fx_host.h.) */
 struct XMem {
     osfx::Eq eq[2];
+    osfx::Eq eq_r, geq_r, xeq_r[2];                        /* build 77: the right sides (stereo) of the EQ, the global
+                                                              EQ, the extra EQs */
 };
+/* each EQ's right side ran last block (else it is the left's copy when it starts: up to there both were the same) */
+bool r_live[4];                                            /* 0 the EQ, 1 the global EQ, 2..3 the extra EQs */
 alignas(8) __attribute__((section(".tuner.dsp"))) unsigned char xraw[sizeof(XMem)];
 XMem *X;
 
@@ -95,9 +125,10 @@ XMem *X;
  * out (8 ms), then asks for the new one; the host makes it (on the pedal: the main loop loads its module, the block
  * dry meanwhile) and it comes in by itself. An instance that leaves the chain gives its engine up: back, it starts
  * from scratch (empty lines, as before). */
-struct FxSlot { int kind, want; float g; bool out; };
+struct FxSlot { int kind; int32_t want; float g; bool out; float w; };   /* w: stereo, the width through it (1 both
+                                                              sides as they are, 0 their mix: a mono engine) */
 FxSlot fxs[FXH_SLOTS];
-float fx_dry[DSP_MAX_BLOCK];
+float fx_dry[DSP_MAX_BLOCK], fx_dry_r[DSP_MAX_BLOCK];
 unsigned fx_flags;                                         /* this block's (fx_engine.h F_CUT) */
 
 inline float glide(float cur, float target, float k) { return cur + (target - cur) * k; }
@@ -171,8 +202,14 @@ extern "C" __attribute__((cold)) void dsp_init(float fs)
     fxh_init(fs);
     static const int kinds[FXH_SLOTS] = {fxe::K_OD, fxe::K_OD, fxe::K_OD, fxe::K_MOD, fxe::K_MOD, fxe::K_MOD,
                                          fxe::K_DLY, fxe::K_DLY, fxe::K_DLY, fxe::K_REV, fxe::K_REV};
-    for (int i = 0; i < FXH_SLOTS; i++) fxs[i] = {kinds[i], -1, 1.0f, false};
+    for (int i = 0; i < FXH_SLOTS; i++) fxs[i] = {kinds[i], -1, 1.0f, false, 0.0f};
     fx_flags = 0;
+    X->eq_r.init(fs); X->geq_r.init(fs);
+    for (int i = 0; i < 2; i++) X->xeq_r[i].init(fs);
+    for (bool &l : r_live) l = false;
+    st = false;
+    stereo_out = false;
+    fresh = true;
     /* the smoothed controls start where they do at power-on, so a second dsp_init gives the same output */
     s_level = 0.0f;
     s_gate_on = 1.0f;
@@ -189,8 +226,10 @@ extern "C" void dsp_reset(void)
 {
     int8_t keep[DSP_CHAIN];
     int n = chain_len;
+    bool keep_st = stereo_out;
     for (int k = 0; k < n; k++) keep[k] = chain[k];
     dsp_init(fs_);
+    stereo_out = keep_st;                                  /* (as the chain: no duck to switch it again) */
     present = 0;
     for (int k = 0; k < n; k++) { chain[k] = keep[k]; present |= 1u << keep[k]; }   /* (no duck: the level fades in
                                                                                          from 0 anyway) */
@@ -215,6 +254,16 @@ void st_gate(const Ctx &c)
     float go0 = s_gate_on, go1 = glide(go0, t_gate, c.k_ctl);
     if (t_gate == 0.0f && go1 < 1e-4f) go1 = 0.0f;
     if (go0 == 0.0f && go1 == 0.0f) return;                /* v59h: off (faded out): nothing to run */
+    if (st) {                                              /* stereo: detects on the mix, both sides alike */
+        for (int i = 0; i < c.n; i++) {
+            float x = pre[i], xr = preR[i], g = gate.gain(0.5f * (x + xr), thr_open, thr_close);
+            float go = go0 + (go1 - go0) * (float)(i + 1) * c.inv;
+            pre[i] = x * g * go + x * (1.0f - go);
+            preR[i] = xr * g * go + xr * (1.0f - go);
+        }
+        s_gate_on = go1;
+        return;
+    }
     for (int i = 0; i < c.n; i++) {
         float x = pre[i];
         float go = go0 + (go1 - go0) * (float)(i + 1) * c.inv;
@@ -224,6 +273,10 @@ void st_gate(const Ctx &c)
 }
 
 inline int tidx(float t, int n) { int v = (int)(t + 0.5f); return v < 0 || v >= n ? 0 : v; }
+/* an engine block's type: a factory type (0 .. n - 1, as tidx), or an installed module's number as it is (exact in the
+ * float: osfx_abi.h OSFX_NUM_BASE ..) */
+inline int32_t tval(float t, int n) { return t >= (float)OSFX_NUM_BASE ? (int32_t)t : tidx(t, n); }
+inline bool is_mod(int32_t t) { return t >= (int32_t)OSFX_NUM_BASE; }
 
 int slot_of(int inst)                                      /* an instance's engine slot (fx_host.h), or -1 */
 {
@@ -243,25 +296,28 @@ int slot_of(int inst)                                      /* an instance's engi
     }
 }
 
+void fx_run2(int s, FxSlot &f, int32_t t, bool on, const float *k, const Ctx &c, int state);
+
 /* an engine instance, in place on pre[]: type t (as the params give it), its knobs k */
 void fx_run(int inst, bool on, float type, const float *k, const Ctx &c)
 {
     int s = slot_of(inst);
     if (s < 0) return;
     FxSlot &f = fxs[s];
-    int t = tidx(type, fxe::types_of(f.kind));
+    int32_t t = tval(type, fxe::types_of(f.kind));
     int st = fxh_state(s);
     if (f.want < 0 || (st != FXH_READY && t != f.want)) {  /* none yet, or loading / failed another type: this one */
         fxh_want(s, f.kind, t);
         f.want = t; f.out = false;
         st = fxh_state(s);
     }
+    if (stereo_out) { fx_run2(s, f, t, on, k, c, st); return; }
     if (st != FXH_READY) return;                           /* loading, or it failed: dry */
-    if (t == f.want && !f.out) { fxh_process(s, pre, c.n, on, k, c.k_ctl, fx_flags); return; }
+    if (t == f.want && !f.out) { fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, fx_flags); return; }
     /* a type change: the old engine fades out (8 ms), then the new one is made */
     if (!f.out) { f.out = true; f.g = 1.0f; }
     for (int i = 0; i < c.n; i++) fx_dry[i] = pre[i];
-    if (!fxh_process(s, pre, c.n, on, k, c.k_ctl, fx_flags))
+    if (!fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, fx_flags))
         for (int i = 0; i < c.n; i++) pre[i] = fx_dry[i];
     float g0 = f.g, g1 = g0 - (float)c.n / (0.008f * fs_);
     if (g1 < 0.0f) g1 = 0.0f;
@@ -269,12 +325,74 @@ void fx_run(int inst, bool on, float type, const float *k, const Ctx &c)
     f.g = g1;
     if (g1 <= 0.0f) { f.out = false; fxh_want(s, f.kind, t); f.want = t; }
 }
+/* fx_run with the stereo output: a stereo engine plays both sides (the chain turns stereo here if it wasn't), a mono
+ * one (or none: loading, failed) the mix, to both sides, the chain mono after it. Where that changes while the chain
+ * is stereo, the width through the slot (f.w) glides: what is left of the sides passes around it. */
+void fx_run2(int s, FxSlot &f, int32_t t, bool on, const float *k, const Ctx &c, int state)
+{
+    const int n = c.n;
+    const bool ready = state == FXH_READY, two = ready && fxh_stereo(s);
+    float w0 = f.w, wt = two ? 1.0f : 0.0f, ws = (float)n / (0.010f * fs_);
+    float w1 = w0 < wt ? (w0 + ws > wt ? wt : w0 + ws) : (w0 - ws < wt ? wt : w0 - ws);
+    bool around = false;                                   /* the sides passing around a mono engine (gliding) */
+    if (!st) {                                             /* the chain is mono here: nothing to glide */
+        w1 = wt;
+        if (two) to_stereo(n);
+    } else if (two) {
+        if (w0 < 1.0f || w1 < 1.0f)                        /* (narrowed: widening again) */
+            for (int i = 0; i < n; i++) {
+                float m = 0.5f * (pre[i] + preR[i]), d = 0.5f * (pre[i] - preR[i]) * (w0 + (w1 - w0) * (float)(i + 1) * c.inv);
+                pre[i] = m + d; preR[i] = m - d;
+            }
+    } else {
+        around = w0 > 0.0f || w1 > 0.0f;
+        if (around) for (int i = 0; i < n; i++) side[i] = 0.5f * (pre[i] - preR[i]);
+        to_mono(n);
+    }
+    f.w = w1;
+    float *y = two ? preR : nullptr;
+    if (ready) {
+        if (t == f.want && !f.out) fxh_process(s, pre, y, n, on, k, c.k_ctl, fx_flags);
+        else {                                             /* a type change: the old engine fades out (8 ms), then the new one */
+            if (!f.out) { f.out = true; f.g = 1.0f; }
+            for (int i = 0; i < n; i++) fx_dry[i] = pre[i];
+            if (y) for (int i = 0; i < n; i++) fx_dry_r[i] = preR[i];
+            if (!fxh_process(s, pre, y, n, on, k, c.k_ctl, fx_flags)) {
+                for (int i = 0; i < n; i++) pre[i] = fx_dry[i];
+                if (y) for (int i = 0; i < n; i++) preR[i] = fx_dry_r[i];
+            }
+            float g0 = f.g, g1 = g0 - (float)n / (0.008f * fs_);
+            if (g1 < 0.0f) g1 = 0.0f;
+            for (int i = 0; i < n; i++) {
+                float g = g0 + (g1 - g0) * (float)(i + 1) * c.inv;
+                pre[i] = fx_dry[i] + (pre[i] - fx_dry[i]) * g;
+                if (y) preR[i] = fx_dry_r[i] + (preR[i] - fx_dry_r[i]) * g;
+            }
+            f.g = g1;
+            if (g1 <= 0.0f) { f.out = false; fxh_want(s, f.kind, t); f.want = t; }
+        }
+    }
+    if (around) {                                          /* the sides around it, narrowing */
+        for (int i = 0; i < n; i++) {
+            float d = side[i] * (w0 + (w1 - w0) * (float)(i + 1) * c.inv);
+            preR[i] = pre[i] - d;
+            pre[i] += d;
+        }
+        st = true;
+    }
+}
 void fx_drop(int inst)                                     /* it left the chain */
 {
     int s = slot_of(inst);
     if (s < 0) return;
     fxh_drop(s);
-    fxs[s].want = -1; fxs[s].out = false;
+    fxs[s].want = -1; fxs[s].out = false; fxs[s].w = 0.0f;
+}
+/* the knobs for what plays in a main block's slot (fading out: the old type's): an installed module's own (mk) */
+inline const float *knobs_for(int s, float type, int n, const float *own, const float *mk)
+{
+    int32_t playing = fxs[s].want >= 0 ? fxs[s].want : tval(type, n);
+    return is_mod(playing) ? mk : own;
 }
 
 void st_drive(const Ctx &c)
@@ -282,13 +400,14 @@ void st_drive(const Ctx &c)
     const dsp_params *p = c.p;
     /* type 0, the original drive, takes its own three; the others od_k (whichever is playing: fading out, the old) */
     const float dk[4] = {p->drive, p->tone, p->mix, 0.0f};
-    int playing = fxs[0].want >= 0 ? fxs[0].want : tidx(p->od_type, fxe::TYPES_OD);
-    fx_run(1, p->drive_on > 0.5f, p->od_type, playing == 0 ? dk : p->od_k, c);
+    int32_t playing = fxs[0].want >= 0 ? fxs[0].want : tval(p->od_type, fxe::TYPES_OD);
+    fx_run(1, p->drive_on > 0.5f, p->od_type, playing == 0 ? dk : is_mod(playing) ? p->mk[0] : p->od_k, c);
 }
 
 /* amp: NAM on the whole block, input/output gain ramped, crossfaded with the dry path */
 void st_amp(const Ctx &c)
 {
+    if (st) to_mono(c.n);                                  /* (a mono block) */
     const dsp_params *p = c.p;
     const int n = c.n;
     const float inv = c.inv;
@@ -325,6 +444,7 @@ void st_amp(const Ctx &c)
 /* cab: IR convolution (block multiple of 32), its low / high cut, level ramped, crossfaded with its input */
 void st_cab(const Ctx &c)
 {
+    if (st) to_mono(c.n);
     const dsp_params *p = c.p;
     const int n = c.n;
     const float inv = c.inv;
@@ -345,17 +465,37 @@ void st_cab(const Ctx &c)
     s_cab_on = co1; s_cab_level = cl1;
 }
 
+/* an EQ on both sides while the chain is stereo: the right its own state, from the left's where it starts */
+void copy_eq(osfx::Eq &d, const osfx::Eq &s)
+{
+    d = s;
+    d.bq.pState = d.state; d.bq.pCoeffs = d.coef;           /* (its own, not the copied pointers) */
+    for (int j = 0; j < 2; j++) { d.cut_f[j].bq.pState = d.cut_f[j].state; d.cut_f[j].bq.pCoeffs = d.cut_f[j].coef; }
+}
+void eq_run(osfx::Eq &l, osfx::Eq &r, int live, float *x, float *xr, int n, bool on, int t, const float *k, float kc)
+{
+    bool two = xr != nullptr;
+    if (two && !r_live[live]) copy_eq(r, l);
+    l.process(x, n, on, t, k, kc);
+    if (two) r.process(xr, n, on, t, k, kc);
+    r_live[live] = two;
+}
 void st_eq(const Ctx &c)
 {
     const dsp_params *p = c.p;
     int t = (int)(p->eq_type + 0.5f);
+    if (stereo_out) {
+        eq_run(eq, X->eq_r, 0, pre, st ? preR : nullptr, c.n, p->eq_on > 0.5f, t >= 0 && t < EQ_TYPES ? t : EQT_PARAM,
+               p->eq_k, c.k_ctl);
+        return;
+    }
     eq.process(pre, c.n, p->eq_on > 0.5f, t >= 0 && t < EQ_TYPES ? t : EQT_PARAM, p->eq_k, c.k_ctl);
 }
 
 void st_mod(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    fx_run(5, p->mod_on > 0.5f, p->mod_type, p->mod_k, c);
+    fx_run(5, p->mod_on > 0.5f, p->mod_type, knobs_for(3, p->mod_type, fxe::TYPES_MOD, p->mod_k, p->mk[1]), c);
 }
 
 /* delay: off stops feeding it, so the echoes ring out; time glides */
@@ -363,13 +503,13 @@ void st_delay(const Ctx &c)
 {
     const dsp_params *p = c.p;
     const float dk[fxe::MAX_NK] = {p->delay_k[0], p->delay_k[1], p->delay_k[2], p->delay_k[3], p->delay_ms};
-    fx_run(6, p->delay_on > 0.5f, p->delay_type, dk, c);
+    fx_run(6, p->delay_on > 0.5f, p->delay_type, knobs_for(6, p->delay_type, fxe::TYPES_DLY, dk, p->mk[2]), c);
 }
 
 void st_rev(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    fx_run(7, p->rev_on > 0.5f, p->rev_type, p->rev_k, c);
+    fx_run(7, p->rev_on > 0.5f, p->rev_type, knobs_for(9, p->rev_type, fxe::TYPES_REV, p->rev_k, p->mk[3]), c);
 }
 
 void (*const stage[DSP_BLOCKS])(const Ctx &) = {st_gate, st_drive, st_amp, st_cab, st_eq, st_mod, st_delay, st_rev};
@@ -383,8 +523,12 @@ void run_inst(int inst, const Ctx &c)
     const dsp_params::dsp_x &x = c.p->x[i];
     bool on = x.on > 0.5f;
     switch (DSP_XKIND(i)) {
-    case 4: X->eq[i - 2].process(pre, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl); break;
-    case 8: wah.run(pre, c.n, x, c.k_ctl, c.inv); break;   /* v60e */
+    case 4:
+        if (stereo_out)
+            eq_run(X->eq[i - 2], X->xeq_r[i - 2], i, pre, st ? preR : nullptr, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl);
+        else X->eq[i - 2].process(pre, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl);
+        break;
+    case 8: if (st) to_mono(c.n); wah.run(pre, c.n, x, c.k_ctl, c.inv); break;   /* v60e (mono) */
     default: fx_run(inst, on, x.type, x.k, c); break;      /* OD/FX, Mod, Delay (k[4]: its time), Reverb */
     }
 }
@@ -425,6 +569,7 @@ extern "C" uint32_t dsp_prof(uint32_t *each, int reset)
     return t;
 }
 static void dsp_process_(const float *in, float *out, int n, const struct dsp_params *p);
+static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, float d1, float o0, float o1);
 extern "C" void dsp_process(const float *in, float *out, int n, const struct dsp_params *p)
 {
     uint32_t t0 = cyc_now();
@@ -476,12 +621,20 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
     } else if (p->chain_n < 0) want_n = 0;                  /* (an empty free chain) */
     bool change = want_n != chain_len;
     for (int k = 0; k < want_n && k < chain_len; k++) change |= want[k] != chain[k];
+    const bool want_st = p->out_stereo > 0.5f;
+    if (fresh) { stereo_out = want_st; fresh = false; }
+    change |= want_st != stereo_out;                       /* build 77: the output (Mono / Stereo), switched as an order */
     float step = blk / DUCK_S;                             /* linear: to exactly 0, then back */
     if (p->cut) { s_duck = s_duck_out = 0.0f; cut_off(p); }   /* v59e: after a silent pause: from silence; blocks
                                                               the new preset has off are off now (no fade-out run) */
     float d0 = s_duck, o0 = s_duck_out;
     if (change && d0 <= 0.0f && o0 <= 0.0f) {              /* silent: switch here, ramp up from 0 */
         chain_set(want, want_n);
+        if (want_st != stereo_out) {                       /* (the sides start over: each EQ's right from its left) */
+            stereo_out = want_st;
+            for (bool &l : r_live) l = false;
+            for (FxSlot &f : fxs) f.w = 0.0f;
+        }
         change = false;
         duck_hold = DUCK_HOLD;
     }
@@ -494,14 +647,17 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
     o1 = o1 < 0.0f ? 0.0f : o1 > 1.0f ? 1.0f : o1;
 
     for (int i = 0; i < n; i++) pre[i] = dc.Process(in[i]);
+    st = false;                                            /* (the chain starts mono: the input) */
     if (d0 != 1.0f || d1 != 1.0f)                                           /* fade the chain's input too, so every block's */
         for (int i = 0; i < n; i++) pre[i] *= d0 + (d1 - d0) * (float)(i + 1) * c.inv;   /* input glides */
     for (int k = 0; k < chain_len; k++) { uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t; }
     fx_flags = 0;
+    if (st) { stereo_end(out, n, p, c, d1, o0, o1); return; }
 
     if (p->tap) {                                          /* before the level, with the output's duck */
         for (int i = 0; i < n; i++) p->tap[i] = pre[i] * (o0 + (o1 - o0) * (float)(i + 1) * c.inv);
         tap_limiter.process(p->tap, n);
+        if (p->tap_r) for (int i = 0; i < n; i++) p->tap_r[i] = p->tap[i];
     }
     float t_level = p->level < 0 ? 0 : p->level > 1 ? 1 : p->level;
     float l0 = s_level, l1 = glide(l0, t_level, c.k_ctl);
@@ -510,6 +666,35 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
         for (int i = 0; i < n; i++) out[i] *= o0 + (o1 - o0) * (float)(i + 1) * c.inv;
     s_level = l1;
     s_duck = d1; s_duck_out = o1;
+    if (stereo_out) r_live[1] = false;                     /* (the global EQ's right side: not this block) */
     geq.process(out, n, p->geq_on > 0.5f, EQT_PARAM, p->geq_k, c.k_ctl);   /* the outputs only (not the tap) */
     limiter.process(out, n);
+    if (p->out_r) for (int i = 0; i < n; i++) p->out_r[i] = out[i];
+}
+/* the chain ended stereo: the tap, the level, the duck, the global EQ on both sides; the limiters linked */
+static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, float d1, float o0, float o1)
+{
+    if (p->tap) {
+        float *tr = p->tap_r ? p->tap_r : side;            /* (no right tap: limited as a pair anyway, then dropped) */
+        for (int i = 0; i < n; i++) {
+            float g = o0 + (o1 - o0) * (float)(i + 1) * c.inv;
+            p->tap[i] = pre[i] * g;
+            tr[i] = preR[i] * g;
+        }
+        tap_limiter.process2(p->tap, tr, n);
+    }
+    float *outr = p->out_r ? p->out_r : side;
+    float t_level = p->level < 0 ? 0 : p->level > 1 ? 1 : p->level;
+    float l0 = s_level, l1 = glide(l0, t_level, c.k_ctl);
+    for (int i = 0; i < n; i++) {
+        float g = l0 + (l1 - l0) * (float)(i + 1) * c.inv;
+        out[i] = pre[i] * g;
+        outr[i] = preR[i] * g;
+    }
+    if (o0 != 1.0f || o1 != 1.0f)
+        for (int i = 0; i < n; i++) { float g = o0 + (o1 - o0) * (float)(i + 1) * c.inv; out[i] *= g; outr[i] *= g; }
+    s_level = l1;
+    s_duck = d1; s_duck_out = o1;
+    eq_run(geq, X->geq_r, 1, out, outr, n, p->geq_on > 0.5f, EQT_PARAM, p->geq_k, c.k_ctl);
+    limiter.process2(out, outr, n);
 }

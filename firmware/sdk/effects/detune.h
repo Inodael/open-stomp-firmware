@@ -4,7 +4,7 @@
 #include "../os/osfx.h"
 
 struct Detune : os::Effect<Detune> {
-    static constexpr os::Info info{"Detune", os::Kind::Mod};
+    static constexpr os::Info info = os::Info{"Detune", os::Kind::Mod}.id("sdk.detune").author("Open Stomp");
     os::Knob cents{"Detune", 0.0f, 30.0f, 10.0f, os::Unit::Cents};
     os::Knob mix{"Mix", 0.0f, 1.0f, 0.5f, os::Unit::Percent};
 

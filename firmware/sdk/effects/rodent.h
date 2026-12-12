@@ -16,7 +16,7 @@
 #include "../os/osfx.h"
 
 struct Rodent : os::Effect<Rodent> {
-    static constexpr os::Info info{"Rodent", os::Kind::Drive};
+    static constexpr os::Info info = os::Info{"Rodent", os::Kind::Drive}.id("sdk.rodent").author("Open Stomp");
     os::Knob distortion{"Distortion", 0.0f, 1.0f, 0.5f};
     os::Knob filter{"Filter", 0.0f, 1.0f, 0.4f};
     os::Knob volume{"Volume", 0.0f, 1.0f, 0.5f};

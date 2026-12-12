@@ -10,6 +10,12 @@
  *   };
  *   OS_EFFECT(Tremolo)
  *
+ * Stereo (an effect whose Info says .stereo()): it plays left and right. It writes
+ *   void sample(float &l, float &r)   both sides in place (a delay or reverb: what it is fed, its wet part out); or
+ *   void run(const float *xl, const float *xr, float *yl, float *yr, int n)   a whole block (y may be x)
+ * and may also write the mono sample / run below: the pedal uses them for a mono block (Settings > Audio > Output:
+ * Mono), skipping the right side. Without them a mono block runs the stereo one with r = l and keeps l.
+ *
  * What the author may write (all optional except one of sample / run):
  *   void init(os::Host &h)      once, before the first block: take memory (h.alloc), set fixed filters
  *   void reset()                when switched on again: back to silence (clear lines and states), keeping what
@@ -42,7 +48,8 @@
 namespace os {
 
 enum class Kind : uint8_t { Drive, Mod, Delay, Reverb, Other };
-enum class Io : uint8_t { Mono, MonoToStereo, Stereo };          /* (the pedal's chain is mono: Mono for now) */
+enum class Io : uint8_t { Mono, MonoToStereo, Stereo };          /* (Info::stereo(): Stereo; the host treats
+                                                                     MonoToStereo as Stereo) */
 /* None: the effect's output is the block's output; Off fades to the dry signal.
  * RingOut: the effect returns only its wet part, which the host adds to the dry signal; Off stops feeding it and
  * lets what it holds ring out (delays, reverbs). */
@@ -51,7 +58,8 @@ enum class Unit : uint8_t { None, Percent, dB, Hz, ms, Cents, Semitones, Ratio, 
 enum class Taper : uint8_t { Linear, Log };                       /* Log: the knob moves in ratios (Hz, ms) */
 enum class Glide : uint8_t { Smooth, None };
 
-/* static constexpr os::Info info = os::Info{"Name", os::Kind::Delay}.ring_out();   (the options chain) */
+/* static constexpr os::Info info = os::Info{"Name", os::Kind::Delay}.id("jane.name").author("Jane").ring_out();
+ * (the options chain) */
 struct Info {
     const char *name;
     Kind kind;
@@ -59,9 +67,20 @@ struct Info {
     Tail tail = Tail::None;
     uint16_t warm_ms = 0;              /* Tail::None: run silently this long after a restart (lines filling) */
     uint16_t quiet_ms = 0;             /* Tail::RingOut: silent this long once off, it stops running (0: 6 s) */
+    /* who it is (the module file's header; tools/osfx.py build checks them): the id, [a-z0-9] then [a-z0-9._-], at
+     * most 24 bytes ("jane.fuzz-face": a preset finds the module by it; one on the pedal per id); its author (at
+     * most 15 bytes); its version (1, 2, ...: a newer one replaces an older one) */
+    const char *id_ = nullptr;
+    const char *author_ = nullptr;
+    uint16_t version_ = 1;
     constexpr Info ring_out(uint16_t quiet = 0) const { Info i = *this; i.tail = Tail::RingOut; i.quiet_ms = quiet; return i; }
     constexpr Info warm(uint16_t ms) const { Info i = *this; i.warm_ms = ms; return i; }
     constexpr Info io(Io v) const { Info i = *this; i.io_ = v; return i; }
+    constexpr Info stereo() const { return io(Io::Stereo); }                /* it plays left and right */
+    constexpr Info id(const char *v) const { Info i = *this; i.id_ = v; return i; }
+    constexpr Info author(const char *v) const { Info i = *this; i.author_ = v; return i; }
+    constexpr Info version(uint16_t v) const { Info i = *this; i.version_ = v; return i; }
+    constexpr bool is_stereo() const { return io_ != Io::Mono; }
 };
 
 constexpr int MAX_KNOBS = 8;
@@ -151,6 +170,9 @@ public:
      * units, in order; k_ctl: this block's glide (0..1, the share of the way to the target) */
     virtual void render(const float *x, float *y, int n, const float *kn, float k_ctl, Frame &m) = 0;
     void render(const float *x, float *y, int n, const float *kn, float k_ctl) { Frame m; render(x, y, n, kn, k_ctl, m); }
+    /* stereo: xl / xr to yl / yr (each may be its input). A mono effect gets the two sides' mix, out to both */
+    virtual void render2(const float *xl, const float *xr, float *yl, float *yr, int n, const float *kn, float k_ctl,
+                         Frame &m) = 0;
     virtual int knob_count() const = 0;
     virtual const Knob *knob(int i) const = 0;
     virtual const Info &info() const = 0;
@@ -174,6 +196,10 @@ template <class T, class = void> struct has_sample : std::false_type {};
 template <class T> struct has_sample<T, std::void_t<decltype(std::declval<T &>().sample(0.0f))>> : std::true_type {};
 template <class T, class = void> struct has_run : std::false_type {};
 template <class T> struct has_run<T, std::void_t<decltype(std::declval<T &>().run((const float *)0, (float *)0, 0))>> : std::true_type {};
+template <class T, class = void> struct has_sample2 : std::false_type {};
+template <class T> struct has_sample2<T, std::void_t<decltype(std::declval<T &>().sample(std::declval<float &>(), std::declval<float &>()))>> : std::true_type {};
+template <class T, class = void> struct has_run2 : std::false_type {};
+template <class T> struct has_run2<T, std::void_t<decltype(std::declval<T &>().run((const float *)0, (const float *)0, (float *)0, (float *)0, 0))>> : std::true_type {};
 
 class Base : public Instance {
 public:
@@ -240,58 +266,141 @@ public:
         else return false;
     }
     using Instance::render;
+    static constexpr bool MONO_FN = detail::has_sample<T>::value || detail::has_run<T>::value;
+    static constexpr bool STEREO_FN = detail::has_sample2<T>::value || detail::has_run2<T>::value;
     __attribute__((flatten)) void render(const float *x, float *y, int n, const float *kn, float k_ctl, Frame &m) override
     {
-        static_assert(detail::has_sample<T>::value || detail::has_run<T>::value, "an effect needs sample() or run()");
-        T &self = static_cast<T &>(*this);
+        static_assert(MONO_FN || STEREO_FN, "an effect needs sample() or run()");
+        static_assert(T::info.is_stereo() || !STEREO_FN,
+                      "a stereo sample(l, r) / run(xl, xr, yl, yr, n): say .stereo() in its Info");
+        static_assert(!T::info.is_stereo() || STEREO_FN,
+                      ".stereo(): it needs sample(float &l, float &r) or run(xl, xr, yl, yr, n)");
+        if constexpr (!MONO_FN) {                                   /* (stereo only: run it with r = l, keep l) */
+            float r[MAX_BLOCK];
+            render2(x, x, y, r, n, kn, k_ctl, m);
+            return;
+        } else {
+            T &self = static_cast<T &>(*this);
+            if (n < 1) return;
+            if (n > MAX_BLOCK) n = MAX_BLOCK;
+            begin(n);
+            bpm_ = m.bpm;
+            bool due = knobs(kn, k_ctl);
+            if constexpr (detail::has_changed<T>::value) if (due) self.knobs_changed();
+            (void)due;
+            if constexpr (detail::has_block<T>::value) self.block();
+            /* the host's mixing, fused into the effect's own loop (one pass, no copies) */
+            const bool full = m.a0 == 1.0f && m.a1 == 1.0f;
+            const float a0 = m.a0, da = m.a1 - m.a0, inv = inv_;    /* (locals: the effect's writes can't touch them) */
+            float pk = 0.0f;
+            if constexpr (detail::has_run<T>::value) {
+                float w[MAX_BLOCK];
+                if constexpr (T::info.tail == Tail::RingOut) {
+                    for (int i = 0; i < n; i++) w[i] = full ? x[i] : x[i] * (a0 + da * frac(i));
+                    self.run(w, w, n);
+                    for (int i = 0; i < n; i++) { pk = peak(pk, w[i], m.peak); y[i] = x[i] + w[i]; }
+                } else {
+                    self.run(x, w, n);
+                    for (int i = 0; i < n; i++) {
+                        pk = peak(pk, w[i], m.peak);
+                        y[i] = full ? w[i] : x[i] + (w[i] - x[i]) * (a0 + da * (float)(i + 1) * inv);
+                    }
+                }
+            } else if constexpr (T::info.tail == Tail::RingOut) {
+                if (full && !m.peak)
+                    for (int i = 0; i < n; i++) { f_ = (float)(i + 1) * inv; float d = x[i]; y[i] = d + self.sample(d); }
+                else
+                    for (int i = 0; i < n; i++) {
+                        f_ = (float)(i + 1) * inv;
+                        float d = x[i], w = self.sample(d * (a0 + da * f_));
+                        pk = peak(pk, w, m.peak);
+                        y[i] = d + w;
+                    }
+            } else {
+                if (full && !m.peak)
+                    for (int i = 0; i < n; i++) { f_ = (float)(i + 1) * inv; y[i] = self.sample(x[i]); }
+                else
+                    for (int i = 0; i < n; i++) {
+                        f_ = (float)(i + 1) * inv;
+                        float d = x[i], w = self.sample(d);
+                        pk = peak(pk, w, m.peak);
+                        y[i] = d + (w - d) * (a0 + da * (float)(i + 1) * inv);
+                    }
+            }
+            m.peak_out = pk;
+        }
+    }
+    void render2(const float *xl, const float *xr, float *yl, float *yr, int n, const float *kn, float k_ctl,
+                 Frame &m) override
+    {
         if (n < 1) return;
         if (n > MAX_BLOCK) n = MAX_BLOCK;
+        if constexpr (!T::info.is_stereo()) {                      /* a mono effect: the mix, to both sides */
+            float s[MAX_BLOCK];
+            for (int i = 0; i < n; i++) s[i] = 0.5f * (xl[i] + xr[i]);
+            render(s, s, n, kn, k_ctl, m);
+            for (int i = 0; i < n; i++) { yl[i] = s[i]; yr[i] = s[i]; }
+        } else {
+            stereo_(xl, xr, yl, yr, n, kn, k_ctl, m);
+        }
+    }
+private:
+    __attribute__((flatten)) void stereo_(const float *xl, const float *xr, float *yl, float *yr, int n, const float *kn,
+                                          float k_ctl, Frame &m)
+    {
+        T &self = static_cast<T &>(*this);
         begin(n);
         bpm_ = m.bpm;
         bool due = knobs(kn, k_ctl);
         if constexpr (detail::has_changed<T>::value) if (due) self.knobs_changed();
         (void)due;
         if constexpr (detail::has_block<T>::value) self.block();
-        /* the host's mixing, fused into the effect's own loop (one pass, no copies) */
         const bool full = m.a0 == 1.0f && m.a1 == 1.0f;
-        const float a0 = m.a0, da = m.a1 - m.a0, inv = inv_;    /* (locals: the effect's writes can't touch them) */
+        const float a0 = m.a0, da = m.a1 - m.a0, inv = inv_;
         float pk = 0.0f;
-        if constexpr (detail::has_run<T>::value) {
-            float w[MAX_BLOCK];
+        if constexpr (detail::has_run2<T>::value) {
+            float wl[MAX_BLOCK], wr[MAX_BLOCK];
             if constexpr (T::info.tail == Tail::RingOut) {
-                for (int i = 0; i < n; i++) w[i] = full ? x[i] : x[i] * (a0 + da * frac(i));
-                self.run(w, w, n);
-                for (int i = 0; i < n; i++) { pk = peak(pk, w[i], m.peak); y[i] = x[i] + w[i]; }
-            } else {
-                self.run(x, w, n);
                 for (int i = 0; i < n; i++) {
-                    pk = peak(pk, w[i], m.peak);
-                    y[i] = full ? w[i] : x[i] + (w[i] - x[i]) * (a0 + da * (float)(i + 1) * inv);
+                    float g = full ? 1.0f : a0 + da * frac(i);
+                    wl[i] = xl[i] * g; wr[i] = xr[i] * g;
+                }
+                self.run(wl, wr, wl, wr, n);
+                for (int i = 0; i < n; i++) {
+                    pk = peak(peak(pk, wl[i], m.peak), wr[i], m.peak);
+                    yl[i] = xl[i] + wl[i]; yr[i] = xr[i] + wr[i];
+                }
+            } else {
+                self.run(xl, xr, wl, wr, n);
+                for (int i = 0; i < n; i++) {
+                    pk = peak(peak(pk, wl[i], m.peak), wr[i], m.peak);
+                    float a = a0 + da * (float)(i + 1) * inv, dl = xl[i], dr = xr[i];
+                    yl[i] = full ? wl[i] : dl + (wl[i] - dl) * a;
+                    yr[i] = full ? wr[i] : dr + (wr[i] - dr) * a;
                 }
             }
-        } else if constexpr (T::info.tail == Tail::RingOut) {
-            if (full && !m.peak)
-                for (int i = 0; i < n; i++) { f_ = (float)(i + 1) * inv; float d = x[i]; y[i] = d + self.sample(d); }
-            else
-                for (int i = 0; i < n; i++) {
-                    f_ = (float)(i + 1) * inv;
-                    float d = x[i], w = self.sample(d * (a0 + da * f_));
-                    pk = peak(pk, w, m.peak);
-                    y[i] = d + w;
-                }
         } else {
-            if (full && !m.peak)
-                for (int i = 0; i < n; i++) { f_ = (float)(i + 1) * inv; y[i] = self.sample(x[i]); }
-            else
-                for (int i = 0; i < n; i++) {
-                    f_ = (float)(i + 1) * inv;
-                    float d = x[i], w = self.sample(d);
-                    pk = peak(pk, w, m.peak);
-                    y[i] = d + (w - d) * (a0 + da * (float)(i + 1) * inv);
+            for (int i = 0; i < n; i++) {
+                f_ = (float)(i + 1) * inv;
+                float dl = xl[i], dr = xr[i];                       /* (read first: y may be x) */
+                if constexpr (T::info.tail == Tail::RingOut) {
+                    float g = full ? 1.0f : a0 + da * f_, l = dl * g, r = dr * g;
+                    self.sample(l, r);
+                    pk = peak(peak(pk, l, m.peak), r, m.peak);
+                    yl[i] = dl + l; yr[i] = dr + r;
+                } else {
+                    float l = dl, r = dr;
+                    self.sample(l, r);
+                    pk = peak(peak(pk, l, m.peak), r, m.peak);
+                    float a = a0 + da * f_;
+                    yl[i] = full ? l : dl + (l - dl) * a;
+                    yr[i] = full ? r : dr + (r - dr) * a;
                 }
+            }
         }
         m.peak_out = pk;
     }
+public:
     /* construct in mem (sizeof(T) bytes, aligned), take memory, ready to run; nullptr when it doesn't fit */
     static Instance *make(void *mem, Host &h)
     {

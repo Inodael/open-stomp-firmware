@@ -38,6 +38,12 @@ outputs: **high = output on, low = muted**. They are NOT bypass relays: v2 left 
 was heard; v3 (passthrough) is audible with them high and silent with them low. The stock app
 (`FUN_00007892`) drives them per setting / mode. The boot program leaves both low (muted).
 **SAI1 L is the instrument input** (v2 meters).
+
+**Outputs to jacks (full Dual Stomp, build 81 test, 2026-12-12):** `outtest` sent a different beep count to each of
+the four output slots, heard on headphones in each jack: **SAI1 L = the L jack's tip, SAI1 R = the R jack's tip.**
+SAI3's two outputs reached neither jack, and nothing reached either jack's ring (the right ear stayed silent), so the
+jacks can't carry two signals each (they are TRS jacks, the owner looked: the ring just isn't driven). `pins` (every GPIO's PSR, polled at 10 Hz) showed no change while a cable went in
+and out of the R jack three times: no jack sense the firmware can read, so no automatic mono.
 **v3 on hardware (2026-12-06):** passthrough SAI1 L → all outputs sounds clean (user), measured
 rate 47989..48004 Hz against the cycle counter (±1 eight-frame IRQ block): 48 kHz confirmed.
 

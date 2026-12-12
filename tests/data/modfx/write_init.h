@@ -2,7 +2,7 @@
 #pragma once
 #include "os/osfx.h"
 struct WriteInit : os::Effect<WriteInit> {
-    static constexpr os::Info info{"Write Init", os::Kind::Other};
+    static constexpr os::Info info = os::Info{"Write Init", os::Kind::Other}.id("test.write-init").author("Tests");
     void init(os::Host &)
     {
 #ifdef __arm__                                          /* (the desktop build only reads its knobs) */

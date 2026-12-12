@@ -4,9 +4,11 @@
  *
  * An engine is made (constructed) and started on its memory, then runs block after block, in place:
  *   bool start(float *arena, float fs)       arena: ARENA floats (any content), its lines; false: it can't run
- *   void process(float *x, int n, bool on, const float *k, float k_ctl, unsigned flags)
- *       x[0..n) in place (n <= 64); on: the block's switch; k: its NK knobs (os_dsp.h dsp_params: od_k / mod_k /
- *       delay_k then the time / rev_k; OD/FX type 0: drive, tone, mix); k_ctl: the knobs' glide this block;
+ *   void process(float *x, float *y, int n, bool on, const float *k, float k_ctl, unsigned flags)
+ *       x[0..n) in place (n <= 64); y: nullptr (a mono block: x only, as the block always was) or, for a STEREO
+ *       engine in a stereo block, the right side, in place (x the left); on: the block's switch; k: its NK knobs
+ *       (os_dsp.h dsp_params: od_k / mod_k / delay_k then the time / rev_k; OD/FX type 0: drive, tone, mix; an
+ *       installed module's: mk); k_ctl: the knobs' glide this block;
  *       flags: F_CUT (a silent preset change: off now, no fade or tail).
  * It does what the block always did: On / Off fades (Mod) or ring-outs (Delay, Reverb), knob glides. What a block
  * did on a type change (fade out, switch, fade in) is the host's now: os_dsp.cpp fades the old engine out and
@@ -34,25 +36,27 @@ inline int types_of(int kind)
 /* ---- Mod ---------------------------------------------------------------------------------------------------- */
 template <int T> struct ModE {
     static constexpr int KIND = K_MOD, NK = fxt::MOD_K;
+    static constexpr bool STEREO = fxt::ModT<T>::stereo(T);
     static constexpr uint32_t ARENA = fxt::Mod::LEN;
     fxt::ModT<T> m;
     bool start(float *a, float fs) { m.init(a, fs); return true; }
-    void process(float *x, int n, bool on, const float *k, float kc, unsigned fl)
+    void process(float *x, float *y, int n, bool on, const float *k, float kc, unsigned fl)
     {
         if ((fl & F_CUT) && !on) { m.amt = 0.0f; m.warm = 0; }
-        m.process(x, n, on, T, k, kc);
+        m.process(x, n, on, T, k, kc, STEREO ? y : nullptr);
     }
 };
 
 /* ---- Delay: k = feedback, mix, the type's own two, then the time (ms) ----------------------------------------- */
 template <int T> struct DlyE {
     static constexpr int KIND = K_DLY, NK = fxt::DLY_K + 1;
+    static constexpr bool STEREO = true;
     static constexpr uint32_t ARENA = fxt::Delay::LEN;
     fxt::DelayT<T> d;
     bool start(float *a, float fs) { d.init(a, fs); return true; }
-    void process(float *x, int n, bool on, const float *k, float kc, unsigned)
+    void process(float *x, float *y, int n, bool on, const float *k, float kc, unsigned)
     {
-        d.process(x, n, on, T, k[fxt::DLY_K], k, kc);
+        d.process(x, n, on, T, k[fxt::DLY_K], k, kc, y);
     }
 };
 
@@ -65,10 +69,11 @@ constexpr uint32_t rev_arena(int t)
              ? 4800 + scx(142) + scx(107) + scx(379) + scx(277) + scx(672) + 64 + scx(4453) + scx(1800) + scx(3720)
                + scx(908) + 64 + scx(4217) + scx(2656) + scx(3163) + (t == fxt::REV_SHIMMER ? 4096 : 0)
          : t == fxt::REV_SPRING ? 2017 + 16 + 1531
-         : (1215 + 1293 + 1390 + 1476 + 1548 + 1623 + 1695 + 1760) + (605 + 480 + 371 + 245);
+         : (1215 + 1293 + 1390 + 1476 + 1548 + 1623 + 1695 + 1760) + 2 * (605 + 480 + 371 + 245) + 4 * fxt::Room::SPREAD;
 }
 template <int T> struct RevE {
     static constexpr int KIND = K_REV, NK = fxt::REV_K;
+    static constexpr bool STEREO = true;
     static constexpr uint32_t ARENA = rev_arena(T);
     fxt::RevT<T> r;
     bool start(float *a, float fs)
@@ -80,10 +85,10 @@ template <int T> struct RevE {
         r.type = -1;                                       /* (its first block starts it, with its knobs) */
         return fits;
     }
-    void process(float *x, int n, bool on, const float *k, float kc, unsigned fl)
+    void process(float *x, float *y, int n, bool on, const float *k, float kc, unsigned fl)
     {
         if ((fl & F_CUT) && !on) { r.send = 0.0f; r.idle = 2000; }
-        r.process(x, n, on, T, k, kc);
+        r.process(x, n, on, T, k, kc, y);
     }
 };
 
@@ -146,6 +151,7 @@ inline float glide(float cur, float target, float k) { return cur + (target - cu
  * drive state the types used to have. */
 template <int T> struct OdE {
     static constexpr int KIND = K_OD, NK = 4;
+    static constexpr bool STEREO = false;
     static constexpr uint32_t ARENA = 0;
     float fs = 48000.0f;
     Oversampler ovs;
@@ -167,7 +173,8 @@ template <int T> struct OdE {
         warm = (int)(0.025f * f);
         return true;
     }
-    void process(float *x, int n, bool on, const float *k, float kc, unsigned fl)
+    /* (noinline: as before build 77, where it was not inlined into its module: its cost) */
+    __attribute__((noinline)) void process(float *x, float *, int n, bool on, const float *k, float kc, unsigned fl)
     {
         float blk = (float)n / fs, kb = blk / (blk + 0.008f), inv = 1.0f / (float)n;
         if (first) { first = false; s_bypass = on ? 0.0f : 1.0f; }   /* (it came in from clean anyway) */

@@ -31,11 +31,16 @@ public:
     /* in place: x[0..n) (n <= MAX_BLOCK); on: the block's switch; kn: its knobs; k_ctl: this block's glide */
     void process(float *x, int n, bool on, const float *kn, float k_ctl, float bpm = 120.0f)
     {
+        process(x, nullptr, n, on, kn, k_ctl, bpm);
+    }
+    /* stereo: x left, y right, in place (a mono effect plays their mix, to both); y nullptr: mono, as above */
+    void process(float *x, float *y, int n, bool on, const float *kn, float k_ctl, float bpm = 120.0f)
+    {
         bpm_ = bpm;
         if (!e_ || n < 1) return;
         if (n > MAX_BLOCK) n = MAX_BLOCK;
-        if (d_->info->tail == Tail::RingOut) ring(x, n, on, kn, k_ctl);
-        else fade(x, n, on, kn, k_ctl);
+        if (d_->info->tail == Tail::RingOut) ring(x, y, n, on, kn, k_ctl);
+        else fade(x, y, n, on, kn, k_ctl);
     }
 
 private:
@@ -46,7 +51,12 @@ private:
         e_ = d_->make(obj_, h);
         return e_ != nullptr;
     }
-    void fade(float *x, int n, bool on, const float *kn, float k_ctl)
+    void render(float *x, float *y, int n, const float *kn, float k_ctl, Frame &m)
+    {
+        if (y) e_->render2(x, y, x, y, n, kn, k_ctl, m);
+        else e_->render(x, x, n, kn, k_ctl, m);
+    }
+    void fade(float *x, float *y, int n, bool on, const float *kn, float k_ctl)
     {
         float target = on ? 1.0f : 0.0f, step = (float)n / (0.010f * fs_);
         if (amt_ == 0.0f && target == 0.0f && warm_ == 0) { stale_ = true; return; }   /* off: nothing to run */
@@ -60,10 +70,10 @@ private:
         m.bpm = bpm_;
         m.a0 = amt_;
         m.a1 = amt_ < target ? (amt_ + step > target ? target : amt_ + step) : (amt_ - step < target ? target : amt_ - step);
-        e_->render(x, x, n, kn, k_ctl, m);                         /* (a = 0 throughout: the dry signal, exactly) */
+        render(x, y, n, kn, k_ctl, m);                            /* (a = 0 throughout: the dry signal, exactly) */
         amt_ = m.a1;
     }
-    void ring(float *x, int n, bool on, const float *kn, float k_ctl)
+    void ring(float *x, float *y, int n, bool on, const float *kn, float k_ctl)
     {
         Frame m;
         m.bpm = bpm_;
@@ -75,7 +85,7 @@ private:
         uint32_t hold = (uint32_t)((float)(d_->info->quiet_ms ? d_->info->quiet_ms : 6000) * 0.001f * fs_);
         if (still && quiet_ > hold) return;                        /* rung out: nothing to run */
         m.peak = still;
-        e_->render(x, x, n, kn, k_ctl, m);
+        render(x, y, n, kn, k_ctl, m);
         quiet_ = still && m.peak_out < 1e-5f ? quiet_ + (uint32_t)n : 0u;
     }
 

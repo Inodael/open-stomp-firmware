@@ -5,7 +5,7 @@
 #include "../os/osfx.h"
 
 struct RedComp : os::Effect<RedComp> {
-    static constexpr os::Info info{"Red Comp", os::Kind::Drive};
+    static constexpr os::Info info = os::Info{"Red Comp", os::Kind::Drive}.id("sdk.red-comp").author("Open Stomp");
     os::Knob output{"Output", 0.0f, 1.0f, 0.5f};
     os::Knob sensitivity{"Sensitivity", 0.0f, 1.0f, 0.5f};
 

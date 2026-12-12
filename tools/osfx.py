@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """osfx: write, hear and measure Open Stomp effects (firmware/sdk) on a computer.
 
-    osfx.py new "Fuzz Box" [--kind drive|mod|delay|reverb] [-o fuzz_box.h]   a new effect to start from
+    osfx.py new "Fuzz Box" [--kind drive|mod|delay|reverb] [--author NAME] [-o fuzz_box.h]   a new effect to start from
     osfx.py info EFFECT.h                                  its knobs, kind, size and memory
     osfx.py run EFFECT.h IN.wav OUT.wav [Knob=value ...]   play a recording through it, as the pedal would
     osfx.py compare EFFECT.h IN.wav REF.wav [Knob=value ...] [--fit Knob ...]
@@ -12,6 +12,8 @@
 
 Knobs: by name, case and spaces ignored ("pre-delay=20", "Mode=Vibrato" for a list knob); Name=a:b sweeps it from
 a to b over the file (run). Others stay at their defaults. Recordings: 48 kHz (the pedal's rate), the first channel.
+A stereo effect (Info .stereo()) plays the recording as a stereo block (run writes left and right; --mono: a mono
+block, as with Settings > Audio > Output: Mono); compare always plays a mono block.
 EFFECT.h holds one effect (one OS_EFFECT). Builds go to ~/.cache/osfx; bench needs the firmware's toolchain
 (nix develop in firmware/)."""
 import argparse, hashlib, json, os, re, struct, subprocess, sys, tempfile
@@ -92,6 +94,9 @@ int main(int argc, char **argv)
         h.fs = 48000; h.max_block = 32; h.mem = arena.data(); h.size = (uint32_t)arena.size();
         os::Instance *e = D.make(obj, h);
         printf("{\"name\": "); json_str(D.info->name);
+        printf(", \"id\": "); if (D.info->id_) json_str(D.info->id_); else printf("null");
+        printf(", \"author\": "); if (D.info->author_) json_str(D.info->author_); else printf("null");
+        printf(", \"version\": %d, \"stereo\": %s", (int)D.info->version_, D.info->is_stereo() ? "true" : "false");
         printf(", \"kind\": \"%s\", \"ring_out\": %s, \"warm_ms\": %d, \"size\": %u, \"memory\": %u, \"ok\": %s, \"knobs\": [",
                kinds[(int)D.info->kind], D.info->tail == os::Tail::RingOut ? "true" : "false", D.info->warm_ms,
                (unsigned)D.size, (unsigned)(4 * h.used_floats()), e ? "true" : "false");
@@ -107,9 +112,9 @@ int main(int argc, char **argv)
         printf("]}\n");
         return 0;
     }
-    if (argc >= 7 && !strcmp(argv[1], "run")) {                /* run in.f32 out.f32 knobs.f32 on.u8 nk */
+    if (argc >= 7 && !strcmp(argv[1], "run")) {                /* run in.f32 out.f32 knobs.f32 on.u8 nk [chans] */
         FILE *fi = fopen(argv[2], "rb"), *fk = fopen(argv[4], "rb"), *fo = fopen(argv[5], "rb");
-        int nk = atoi(argv[6]);
+        int nk = atoi(argv[6]), chans = argc >= 8 ? atoi(argv[7]) : 1;
         if (!fi || !fk || !fo) { fprintf(stderr, "can't open the run's files\n"); return 2; }
         std::vector<float> x, kn;
         std::vector<unsigned char> on;
@@ -124,11 +129,14 @@ int main(int argc, char **argv)
         os::Slot s;
         if (!s.start(D, obj, arena.data(), (uint32_t)arena.size(), 48000, 32)) { fprintf(stderr, "the effect didn't start (memory, or more than 8 knobs)\n"); return 3; }
         const float kc = 32.0f / (32.0f + 480.0f);             /* the pedal's control glide */
-        float z[32] = {};                                      /* 0.1 s of silence first: switched on and */
-        for (int b = 0; b < 150; b++) s.process(z, 32, true, kn.data(), kc);   /* settled when the file starts */
-        for (size_t b = 0; b < nb; b++) s.process(&x[b * 32], 32, on[b] != 0, &kn[b * nk], kc);
+        float z[32] = {}, zr[32] = {};                         /* 0.1 s of silence first: switched on and */
+        std::vector<float> xr(x);                              /* (stereo: the right side, from the same input) */
+        for (int b = 0; b < 150; b++) s.process(z, chans == 2 ? zr : nullptr, 32, true, kn.data(), kc);   /* settled */
+        for (size_t b = 0; b < nb; b++)
+            s.process(&x[b * 32], chans == 2 ? &xr[b * 32] : nullptr, 32, on[b] != 0, &kn[b * nk], kc);
         FILE *fw = fopen(argv[3], "wb");
-        fwrite(x.data(), 4, nb * 32, fw);
+        fwrite(x.data(), 4, nb * 32, fw);                      /* (stereo: the left, then the right) */
+        if (chans == 2) fwrite(xr.data(), 4, nb * 32, fw);
         fclose(fw);
         return 0;
     }
@@ -257,7 +265,8 @@ def knob_frames(inf, set_, nb):
     return kn[:, :nk] if nk else kn[:, :0]
 
 
-def render(exe, inf, x, set_, on=None):
+def render(exe, inf, x, set_, on=None, chans=1):
+    """the effect's output (chans 2: left and right, a stereo block; an array of 2 x len)"""
     nb = len(x) // BLOCK
     x = np.ascontiguousarray(x[:nb * BLOCK], np.float32)
     kn = knob_frames(inf, set_, nb)
@@ -265,10 +274,12 @@ def render(exe, inf, x, set_, on=None):
     with tempfile.TemporaryDirectory() as t:
         fi, fo, fk, fs_ = (os.path.join(t, n) for n in ("in.f32", "out.f32", "k.f32", "on.u8"))
         x.tofile(fi); kn.astype(np.float32).tofile(fk); on.astype(np.uint8).tofile(fs_)
-        r = subprocess.run([exe, "run", fi, fo, fk, fs_, str(len(inf["knobs"]))], capture_output=True, text=True)
+        r = subprocess.run([exe, "run", fi, fo, fk, fs_, str(len(inf["knobs"])), str(chans)], capture_output=True,
+                           text=True)
         if r.returncode:
             die(r.stderr.strip() or "the run failed")
-        return np.fromfile(fo, np.float32)
+        y = np.fromfile(fo, np.float32)
+        return y.reshape(2, -1) if chans == 2 else y
 
 
 def read_wav(p):
@@ -295,7 +306,8 @@ def fmt_knobs(inf, set_):
 # ------------------------------------------------------------------------------------------------ commands
 def cmd_info(a):
     inf = info(a.effect)
-    print(f"{inf['name']} ({inf['kind']}{', rings out' if inf['ring_out'] else ''})")
+    print(f"{inf['name']} ({inf['kind']}{', stereo' if inf['stereo'] else ''}{', rings out' if inf['ring_out'] else ''})"
+          f", id {inf['id'] or '(none: build needs one)'}, by {inf['author'] or '?'}, version {inf['version']}")
     if not inf["ok"]:
         print("  refused: it asks for more memory than the arena, or has more than 8 knobs")
     print(f"  object {inf['size']:,} bytes; memory it takes {inf['memory']:,} bytes"
@@ -315,11 +327,13 @@ def cmd_run(a):
     if a.tail:
         x = np.concatenate([x, np.zeros(int(a.tail * SR), np.float32)])
     set_ = parse_knobs(inf, a.knobs)
-    y = render(exe, inf, x, set_)
+    chans = 2 if inf["stereo"] and not a.mono else 1
+    y = render(exe, inf, x, set_, chans=chans)
     import soundfile as sf
-    sf.write(a.output, y, SR, subtype="FLOAT")
-    pk = float(np.max(np.abs(y))) if len(y) else 0.0
-    print(f"{a.output}: {len(y) / SR:.1f} s, peak {20 * np.log10(pk + 1e-12):+.1f} dBFS ({fmt_knobs(inf, set_)})")
+    sf.write(a.output, y.T if chans == 2 else y, SR, subtype="FLOAT")
+    pk = float(np.max(np.abs(y))) if y.size else 0.0
+    print(f"{a.output}: {y.shape[-1] / SR:.1f} s{', stereo' if chans == 2 else ''}, peak {20 * np.log10(pk + 1e-12):+.1f} dBFS"
+          f" ({fmt_knobs(inf, set_)})")
     if not np.all(np.isfinite(y)):
         print("osfx: the output has NaN or infinity in it", file=sys.stderr)
         sys.exit(1)
@@ -457,7 +471,7 @@ static float arena[(5u << 20) / 4];                            /* 5 MB */
 alignas(64) static unsigned char obj[sizeof(EFFECT_NAME)];
 static os::Slot s;
 extern "C" {
-float bench_in[32], bench_k[8];
+float bench_in[32], bench_in_r[32], bench_k[8];
 unsigned bench_used, bench_size = sizeof(EFFECT_NAME);
 int bench_setup(void)
 {
@@ -470,6 +484,7 @@ int bench_setup(void)
     return ok;
 }
 void bench_block(void) { s.process(bench_in, 32, true, bench_k, 32.0f / (32.0f + 480.0f)); }
+void bench_block2(void) { s.process(bench_in, bench_in_r, 32, true, bench_k, 32.0f / (32.0f + 480.0f)); }   /* stereo */
 }
 '''
 
@@ -543,16 +558,25 @@ def cmd_bench(a):
              + 0.003 * np.random.default_rng(1).standard_normal(t.size)).astype(np.float32)
     nb = len(x) // BLOCK
     kn = knob_frames(inf, set_, nb)
-    counts = []
-    for b in range(nb):
-        mu.mem_write(syms["bench_k"], kn[b].astype(np.float32).tobytes())
-        mu.mem_write(syms["bench_in"], x[b * BLOCK:(b + 1) * BLOCK].astype(np.float32).tobytes())
-        counts.append(call("bench_block"))
-    c = np.array(counts[int(0.05 * SR) // BLOCK:])                # (after its warm-up)
-    med, worst = int(np.median(c)), int(c.max())
+
+    def blocks(fn):
+        call("bench_setup")
+        counts = []
+        for b in range(nb):
+            mu.mem_write(syms["bench_k"], kn[b].astype(np.float32).tobytes())
+            v = x[b * BLOCK:(b + 1) * BLOCK].astype(np.float32).tobytes()
+            mu.mem_write(syms["bench_in"], v)
+            mu.mem_write(syms["bench_in_r"], v)
+            counts.append(call(fn))
+        c = np.array(counts[int(0.05 * SR) // BLOCK:])            # (after its warm-up)
+        return int(np.median(c)), int(c.max())
+    med, worst = blocks("bench_block")
     lo, typ, hi = (med / k * 1.0 for k in INSTR_PER_PCT[::-1])
     print(f"{inf['name']} ({fmt_knobs(inf, set_)}), on the pedal's processor (emulated):")
-    print(f"  {med:,} instructions per 32-sample block (worst {worst:,})")
+    print(f"  {med:,} instructions per 32-sample block (worst {worst:,})" + (", a mono block" if inf["stereo"] else ""))
+    if inf["stereo"]:
+        m2, w2 = blocks("bench_block2")
+        print(f"  {m2:,} instructions per 32-sample block (worst {w2:,}), a stereo block")
     print(f"  about {typ:.1f} % of the pedal's DSP (between {lo:.1f} and {hi:.1f} %: the firmware's own effects,"
           f" measured on the pedal, run 1,650 to 3,750 instructions per 1 %)")
     print(f"  code {code:,} bytes; object {struct.unpack('<I', mu.mem_read(syms['bench_size'], 4))[0]:,} bytes;"
@@ -567,7 +591,34 @@ UNITS = ["", "%", "dB", "Hz", "ms", "cents", "semitones", "ratio", "list"]
 KINDS = ["Drive", "Mod", "Delay", "Reverb", "Other"]
 R_ABS32, R_TARGET1 = 2, 38
 PC_REL = {0, 3, 10, 11, 30, 40, 42, 51, 53, 54, 102, 103}  # none, rel32, thm call/pc8/jump24, v4bx, prel31, ...
-CALL_SIZE = 4 * (12 + 8 + 64)                       # struct osfx_call (sdk/os/osfx_abi.h)
+CALL_SIZE = 4 * (12 + 8 + 64 + 64)                  # struct osfx_call (sdk/os/osfx_abi.h)
+HDR = "<IHHIIIIIIIIIIIBBBB24s24s16sHHI"                # struct osfx_header, format 2: 128 bytes
+HDR_SIZE, FORMAT, ABI = 128, 2, 2
+FLAG_RING_OUT, FLAG_STEREO = 1, 2
+ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
+
+
+def identity(inf):
+    """the module's id, author and version, checked (osfx_abi.h): bytes for the header"""
+    i, au, v = inf.get("id"), inf.get("author") or "", inf.get("version", 1)
+    if not i:
+        die('the effect has no id: give its Info one, e.g. .id("jane.fuzz-face") ([a-z0-9] then [a-z0-9._-], '
+            'at most 24 bytes; one module per id on the pedal)')
+    if len(i.encode()) > 24 or not ID_RE.match(i):
+        die(f"id '{i}': [a-z0-9] then [a-z0-9._-] only, at most 24 bytes (e.g. jane.fuzz-face)")
+    if len(au.encode()) > 15 or any(not 32 <= ord(c) < 127 for c in au):
+        die(f"author '{au}': at most 15 characters, plain ASCII")
+    if not 1 <= int(v) <= 65535:
+        die(f"version {v}: 1 .. 65535")
+    return i.encode(), au.encode(), int(v)
+
+
+def number(i):
+    """a module's number (osfx_number): what a preset stores"""
+    h = 2166136261
+    for c in i.encode()[:24]:
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    return 0x800000 | (h & 0x7FFFFF)
 
 
 def arm_objs(d, dspflags):
@@ -658,10 +709,12 @@ def pack(elf_path, inf, stack, cost):
         labels += b"".join(struct.pack("<12s", l.encode()[:11]) for l in k["labels"])
     arena = (inf["memory"] + 63) & ~63
     nlab = len(labels) // 12
+    ident, author, version = identity(inf)
+    flags = (FLAG_RING_OUT if inf["ring_out"] else 0) | (FLAG_STEREO if inf.get("stereo") else 0)
     body = knobs + labels + bytes(text) + bytes(data) + b"".join(struct.pack("<I", r) for r in relocs)
-    hdr = struct.pack("<IHHIIIIIIIIIIIBBBB24s", 0x5846534F, 1, 1, 80 + len(body), 0, len(text), len(data), bss,
-                      entry | 1, len(relocs), stack, arena, cost, 1 if inf["ring_out"] else 0,
-                      KINDS.index(inf["kind"]), len(inf["knobs"]), nlab, 0, inf["name"].encode()[:23])
+    hdr = struct.pack(HDR, 0x5846534F, FORMAT, ABI, HDR_SIZE + len(body), 0, len(text), len(data), bss,
+                      entry | 1, len(relocs), stack, arena, cost, flags, KINDS.index(inf["kind"]), len(inf["knobs"]),
+                      nlab, 0, inf["name"].encode()[:23], ident, author, version, 0, 0)
     f = bytearray(hdr + body)
     struct.pack_into("<I", f, 12, zlib.crc32(f) & 0xFFFFFFFF)
     return bytes(f)
@@ -671,16 +724,17 @@ def load(f, code_at, ram_at):
     """the pedal's loader (drivers/modfx.c), in Python: checks the file, places and relocates it.
     Returns (code bytes, ram image, header dict, layout)."""
     import zlib
-    if len(f) < 80:
+    if len(f) < HDR_SIZE:
         raise ValueError("too short")
     (magic, fmt, abi, size, crc, code_size, data_size, bss, entry, nrel, stack, arena, cost, flags, kind, nk, nlab, _,
-     nm) = struct.unpack_from("<IHHIIIIIIIIIIIBBBB24s", f)
-    if magic != 0x5846534F or fmt != 1 or abi != 1 or size != len(f):
-        raise ValueError("not a module this pedal can load")
+     nm, ident, author, version, _, _) = struct.unpack_from(HDR, f)
+    if magic != 0x5846534F or fmt != FORMAT or abi != ABI or size != len(f):
+        raise ValueError("not a module this pedal can load (format %d, ABI %d: this one takes %d, %d)" % (fmt, abi, FORMAT, ABI)
+                         if magic == 0x5846534F else "not a module")
     g = bytearray(f); struct.pack_into("<I", g, 12, 0)
     if zlib.crc32(g) & 0xFFFFFFFF != crc:
         raise ValueError("damaged (CRC)")
-    o = 80 + 32 * nk + 12 * nlab
+    o = HDR_SIZE + 32 * nk + 12 * nlab
     code = bytearray(f[o:o + code_size]); o += code_size
     data = bytearray(f[o:o + data_size]); o += data_size
     if o + 4 * nrel != size or entry >= code_size:
@@ -699,13 +753,15 @@ def load(f, code_at, ram_at):
     lay = dict(stack_top=call, call=call, data=data_at, bss=data_at + data_size,
                arena=(data_at + data_size + bss + 63) & ~63, entry=code_at + entry)
     lay["end"] = lay["arena"] + arena
-    return bytes(code), bytes(data), dict(name=nm.rstrip(b"\0").decode(), stack=stack, arena=arena, cost=cost,
-                                         code_size=code_size, bss=bss), lay
+    z = lambda b: b.rstrip(b"\0").decode(errors="replace")
+    return bytes(code), bytes(data), dict(name=z(nm), stack=stack, arena=arena, cost=cost, code_size=code_size, bss=bss,
+                                         flags=flags, id=z(ident), author=z(author), version=version), lay
 
 
-def try_module(f, blocks=96, knobs=None, x=None, outputs=None):
+def try_module(f, blocks=96, knobs=None, x=None, outputs=None, chans=1, outputs_r=None):
     """run the module file as the pedal would (in the emulator), with only its own code and RAM mapped: what it
-    costs, how deep its stack goes, and that it touches nothing else"""
+    costs, how deep its stack goes, and that it touches nothing else. chans 2: stereo blocks, both sides x (a stereo
+    effect where the chain is still mono); outputs_r gets the right side"""
     from unicorn import UcError, UC_HOOK_CODE, UC_PROT_READ, UC_PROT_EXEC, UC_PROT_ALL
     from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC
     code, data, h, lay = load(f, MOD_CODE, MOD_RAM)
@@ -749,14 +805,21 @@ def try_module(f, blocks=96, knobs=None, x=None, outputs=None):
     counts, peak = [], 0.0
     for b in range(blocks):
         mu.mem_write(lay["call"], struct.pack("<Iiiifff", 2, 0, 32, 1, 32.0 / 512.0, 120.0, 48000.0))
-        mu.mem_write(lay["call"] + 48, kn.tobytes() + x[b * 32:(b + 1) * 32].tobytes())
+        mu.mem_write(lay["call"] + 40, struct.pack("<i", chans))
+        xb = x[b * 32:(b + 1) * 32].tobytes()
+        mu.mem_write(lay["call"] + 48, kn.tobytes() + xb)
+        if chans == 2:
+            mu.mem_write(lay["call"] + 336, xb)
         counts.append(call(2)[0])
         y = np.frombuffer(bytes(mu.mem_read(lay["call"] + 80, 128)), np.float32)
+        yr = np.frombuffer(bytes(mu.mem_read(lay["call"] + 336, 128)), np.float32) if chans == 2 else y
         if outputs is not None:
             outputs.append(y.copy())
-        if not np.all(np.isfinite(y)):
-            raise ValueError(f"its output went NaN or infinite (block {b})")
-        peak = max(peak, float(np.max(np.abs(y))))
+        if outputs_r is not None:
+            outputs_r.append(yr.copy())
+        if not (np.all(np.isfinite(y)) and np.all(np.isfinite(yr))):
+            raise ValueError(f"its output went NaN or infinite (block {b}{', a stereo block' if chans == 2 else ''})")
+        peak = max(peak, float(np.max(np.abs(y))), float(np.max(np.abs(yr))))
     st = bytes(mu.mem_read(MOD_RAM, h["stack"]))
     used = h["stack"] - next((i for i in range(0, len(st), 4) if st[i:i + 4] != b"\xEF\xBE\xAD\xDE"), len(st))
     return int(np.median(counts[blocks // 3:])), used, peak, h, lay
@@ -770,6 +833,7 @@ def cmd_build(a):
         die("the effect doesn't start (memory, or more than 8 knobs): osfx.py info")
     elf = link_module(path, name)
     defaults = [k["def"] for k in inf["knobs"]]
+    identity(inf)
     if a.unchecked:                                       # (tests: modules that misbehave on purpose)
         f = pack(elf, inf, a.stack or 4096, 0)
         out = a.output or os.path.splitext(os.path.basename(path))[0] + ".osfx"
@@ -778,24 +842,32 @@ def cmd_build(a):
         return
     # twice: first to measure the stack (generously sized), then with the stack it needs (+ room for interrupts)
     f = pack(elf, inf, 64 * 1024, 0)
+    cost2 = 0
     try:
         cost, used, peak, _, _ = try_module(f, knobs=defaults)
+        if inf["stereo"]:                                 # (and as a stereo block)
+            cost2, used2, _, _, _ = try_module(f, knobs=defaults, chans=2)
+            used = max(used, used2)
     except ValueError as ex:
         die(f"the module failed its check: {ex}")
     stack = a.stack or max(1024, (used + 104 + 256 + 255) & ~255)   # (104: an interrupt's frame, stacked there)
     f = pack(elf, inf, stack, cost)
     try:
         try_module(f, blocks=8, knobs=defaults)
+        if inf["stereo"]:
+            try_module(f, blocks=8, knobs=defaults, chans=2)
     except ValueError as ex:
         die(f"the module failed its check: {ex}")
     out = a.output or os.path.splitext(os.path.basename(path))[0] + ".osfx"
     open(out, "wb").write(f)
     _, _, h, lay = load(f, MOD_CODE, MOD_RAM)
     lo, typ, hi = (cost / k for k in INSTR_PER_PCT[::-1])
-    print(f"{out}: {inf['name']} ({inf['kind']}), {len(f):,} bytes")
+    print(f"{out}: {inf['name']} ({inf['kind']}{', stereo' if inf['stereo'] else ''}), {len(f):,} bytes; id {h['id']}"
+          f" (number 0x{number(h['id']):06x}), by {h['author'] or '?'}, version {h['version']}")
     print(f"  code {h['code_size']:,} bytes (the pedal's module area); memory {lay['end'] - MOD_RAM:,} bytes "
           f"(stack {stack:,}, of which it used {used:,}; arena {h['arena']:,})")
-    print(f"  {cost:,} instructions per block: about {typ:.1f} % of the DSP ({lo:.1f} to {hi:.1f} %)")
+    print(f"  {cost:,} instructions per block: about {typ:.1f} % of the DSP ({lo:.1f} to {hi:.1f} %)"
+          + (f"; a stereo block {cost2:,}" if inf["stereo"] else ""))
     print(f"  checked in the emulator: it starts, plays without touching anything outside its own memory")
 
 
@@ -863,7 +935,14 @@ TEMPLATES = {
         lp.set(os::exp_map(tone, 1500.0f, 12000.0f), fs());
         fdn.damp = lp.a;
     }
-    float sample(float in)                                      // (ring_out: returns only the reverb)
+    void sample(float &l, float &r)                             // stereo (ring_out: in, what it's fed; out, the reverb)
+    {
+        float m = ramp(mix);
+        fdn.tick((l + r) * 0.15f);
+        l = (fdn.z[0] - fdn.z[1] + fdn.z[2] - fdn.z[3]) * m;    // two orthogonal mixes of the lines: left and right
+        r = (fdn.z[0] + fdn.z[1] - fdn.z[2] - fdn.z[3]) * m;
+    }
+    float sample(float in)                                      // a mono block (optional: skips the right side)
     {
         fdn.tick(in * 0.3f);
         return (fdn.z[0] - fdn.z[1] + fdn.z[2] - fdn.z[3]) * ramp(mix);
@@ -879,15 +958,24 @@ def cmd_new(a):
     if os.path.exists(out):
         die(f"{out} exists")
     kind, body = TEMPLATES[a.kind]
-    ro = ".ring_out()" if a.kind in ("delay", "reverb") else ""
+    slug = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "x"
+    eid = (slug(a.author) + "." + slug(a.name))[:24].rstrip("-.")
+    if not ID_RE.match(eid):
+        eid = "me." + slug(a.name)[:21]
+    author = re.sub(r'["\\]', "", a.author)[:15]
+    ro = f'.id("{eid}").author("{author}")'
+    ro += ".ring_out()" if a.kind in ("delay", "reverb") else ""
+    ro += ".stereo()" if a.kind == "reverb" else ""
     sdk_rel = os.path.relpath(os.path.join(SDK, "os/osfx.h"), os.path.dirname(os.path.abspath(out)))
     open(out, "w").write(f'''/* {a.name}: an Open Stomp effect (firmware/sdk). Try it:
- *   tools/osfx.py run {out} in.wav out.wav        tools/osfx.py bench {out} */
+ *   tools/osfx.py run {out} in.wav out.wav        tools/osfx.py bench {out}
+ * Its id ({eid}) is how the pedal and presets know it: keep it once it's out (a newer .version() replaces it). */
 #pragma once
 #include "{sdk_rel}"
 
 struct {ident} : os::Effect<{ident}> {{
-    static constexpr os::Info info = os::Info{{"{a.name}", {kind}}}{ro};
+    static constexpr os::Info info = os::Info{{"{a.name}", {kind}}}
+                                         {ro};
 {body}
 }};
 OS_EFFECT({ident})
@@ -900,6 +988,7 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n", 2)[2])
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("new"); q.add_argument("name"); q.add_argument("--kind", choices=list(TEMPLATES), default="drive")
+    q.add_argument("--author", default="me", help="your name (the id starts with it)")
     q.add_argument("-o", "--output")
     q = sub.add_parser("info"); q.add_argument("effect")
     q = sub.add_parser("build"); q.add_argument("effect"); q.add_argument("-o", "--output")
@@ -907,6 +996,7 @@ def main():
     q.add_argument("--unchecked", action="store_true", help=argparse.SUPPRESS)
     q = sub.add_parser("run"); q.add_argument("effect"); q.add_argument("input"); q.add_argument("output")
     q.add_argument("knobs", nargs="*"); q.add_argument("--tail", type=float, default=0.0, help="seconds of silence added (to hear a tail)")
+    q.add_argument("--mono", action="store_true", help="a stereo effect: play it as a mono block")
     q = sub.add_parser("compare"); q.add_argument("effect"); q.add_argument("input"); q.add_argument("ref")
     q.add_argument("knobs", nargs="*"); q.add_argument("--fit", nargs="+", default=[], metavar="KNOB")
     q.add_argument("--seconds", type=float, default=20.0, help="compare (and fit on) the first N seconds")

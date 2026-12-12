@@ -333,23 +333,31 @@ int modfx_start(struct modfx *m, float fs)
     return 0;
 }
 
-int modfx_process(struct modfx *m, float *x, int n, int on, const float *kn, float k_ctl, float bpm)
+int modfx_process(struct modfx *m, float *x, float *y, int n, int on, const float *kn, float k_ctl, float bpm)
 {
     if (m->state != MODFX_READY || n < 1 || n > OSFX_MAX_BLOCK) return 0;
+    if (!(m->h.flags & OSFX_FLAG_STEREO)) y = 0;              /* (a mono module: always a mono block) */
     struct osfx_call *c = m->call;
     c->op = OSFX_OP_PROCESS;
     c->n = n;
     c->on = on;
     c->k_ctl = k_ctl;
     c->bpm = bpm;
+    c->chans = y ? 2 : 1;
     for (int i = 0; i < m->h.nknobs; i++) c->kn[i] = kn[i];
     for (int i = 0; i < n; i++) c->x[i] = x[i];
+    if (y) for (int i = 0; i < n; i++) c->y[i] = y[i];
     int why = call(m, modfx_limit_process);
     if (why) { off(m, why); return 0; }
     for (int i = 0; i < n; i++) {
         float v = c->x[i];
         if (!(v > -1.0e6f && v < 1.0e6f)) { off(m, MODFX_NAN); return 0; }
     }
+    if (y) for (int i = 0; i < n; i++) {
+        float v = c->y[i];
+        if (!(v > -1.0e6f && v < 1.0e6f)) { off(m, MODFX_NAN); return 0; }
+    }
     for (int i = 0; i < n; i++) x[i] = c->x[i];
+    if (y) for (int i = 0; i < n; i++) y[i] = c->y[i];
     return 1;
 }

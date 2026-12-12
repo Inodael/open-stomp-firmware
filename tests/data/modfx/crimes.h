@@ -8,7 +8,7 @@ static const char *const CRIMES[] = {"None", "Write", "Loop", "Udf", "Peek", "St
                                      "Own code", "Past RAM", "Svc"};
 
 struct Crimes : os::Effect<Crimes> {
-    static constexpr os::Info info{"Crimes", os::Kind::Other};
+    static constexpr os::Info info = os::Info{"Crimes", os::Kind::Other}.id("test.crimes").author("Tests");
     os::Knob crime{"Crime", CRIMES, 12, 0};
     bool nan = false;
 

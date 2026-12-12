@@ -150,6 +150,7 @@ static uint32_t hu(uint32_t h, uint32_t v) { for (int i = 0; i < 4; i++, v >>= 8
 static uint32_t hf(uint32_t h, float f) { union { float f; uint32_t u; } x = {f}; return hu(h, x.u); }
 #define H0 2166136261u
 
+const struct ui_param *ui_label_p;
 static void fmt_value(char *o, const struct ui_param *p, float v)
 {
     switch (p->fmt) {
@@ -164,6 +165,16 @@ static void fmt_value(char *o, const struct ui_param *p, float v)
         break;
     case UI_ONOFF: put(o, v > 0.5f ? "On" : "Off"); break;
     case UI_CENT:  o = put_u(o, (uint32_t)iround(v < 0 ? 0 : v)); put(o, " cents"); break;
+    case UI_SEMI:  o = put_i(o, iround(v)); put(o, " st"); break;
+    case UI_NUM: {                                         /* v77: 0.25, 2.50, 12.5, 440 */
+        float a = v < 0 ? -v : v;
+        int d = a < 9.995f ? 2 : a < 99.95f ? 1 : 0, sc = d == 2 ? 100 : d == 1 ? 10 : 1, t = iround(a * (float)sc);
+        if (v < 0 && t) *o++ = '-';
+        o = put_u(o, (uint32_t)(t / sc));
+        if (d) { *o++ = '.'; if (d == 2 && t % sc < 10) *o++ = '0'; o = put_u(o, (uint32_t)(t % sc)); }
+        *o = 0;
+        break;
+    }
     case UI_Q: {                                           /* 0.71, 1.4, 12.0 */
         int t = iround(v * 100.0f);
         if (t < 100) { *o++ = '0'; *o++ = '.'; two(o, t); }
@@ -175,6 +186,7 @@ static void fmt_value(char *o, const struct ui_param *p, float v)
         { struct ui_param q = *p; q.fmt = UI_HZ; fmt_value(o, &q, v); }
         break;
     case UI_LIST: {
+        ui_label_p = p;
         const char *l = p->label ? p->label(iround(v)) : "?";
         int i = 0;
         for (; l[i] && i < 31; i++) o[i] = l[i];
@@ -1273,7 +1285,7 @@ static const struct ui_param *pick_param;                  /* the setting; lsel 
 static int pick_ret;                                       /* the mode to go back to: 0 (block page) or Settings */
 static const struct ui_param *pick_p(void) { return pick_param; }
 static int pick_n(void) { return iround(pick_p()->max - pick_p()->min) + 1; }
-static int pick_empty(int i) { const char *l = pick_p()->label ? pick_p()->label(i) : "?"; return l[0] == 'N' && l[1] == 'o' && l[2] == 'n' && l[3] == 'e' && !l[4]; }
+static int pick_empty(int i) { ui_label_p = pick_p(); const char *l = pick_p()->label ? pick_p()->label(i) : "?"; return l[0] == 'N' && l[1] == 'o' && l[2] == 'n' && l[3] == 'e' && !l[4]; }
 static void pick_row(int i)
 {
     int r = i - ltop;
@@ -1283,6 +1295,7 @@ static void pick_row(int i)
     uint16_t bg = s ? SEL : BG;
     lcd_fill(0, y, LCD_W - 8, LROW_H - 2, BG);
     if (s) { rbox(3, y, LCD_W - 12, LROW_H - 2, 7, SEL, BG); row_mark(y, LROW_H - 2); }
+    ui_label_p = p;
     const char *l = p->label ? p->label(i + iround(p->min)) : "?";
     char num[4], buf[36];
     if (l[0] == 'U' && l[1] == 'S' && l[2] == 'B') put(num, "U");   /* the USB upload */

@@ -5,7 +5,8 @@
 #include "../os/osfx.h"
 
 struct AnalogDelay : os::Effect<AnalogDelay> {
-    static constexpr os::Info info = os::Info{"Analog Delay", os::Kind::Delay}.ring_out();
+    static constexpr os::Info info = os::Info{"Analog Delay", os::Kind::Delay}.id("sdk.analog-delay")
+                                         .author("Open Stomp").ring_out();
     os::Knob time{"Time", 20.0f, 2000.0f, 400.0f, os::Unit::ms, os::Taper::Log, os::Glide::None};
     os::Knob feedback{"Feedback", 0.0f, 1.05f, 0.4f, os::Unit::Percent};
     os::Knob mix{"Mix", 0.0f, 1.0f, 0.4f, os::Unit::Percent};

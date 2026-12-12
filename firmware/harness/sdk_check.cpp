@@ -247,6 +247,72 @@ static void hall_null()
     null_report("Hall", a, b, -120);
 }
 
+/* build 77, stereo: the Chorus (in a Slot, on / off) and the Hall, both sides alike in, against fxt's stereo (xr);
+ * then a stereo input (the sides differ) */
+static void stereo_null()
+{
+    std::vector<float> slot_mem(1u << 19);
+    alignas(16) static unsigned char obj[sizeof(Chorus)];
+    {
+        static const float lo[3] = {0.1f, 0, 0}, hi[3] = {5, 1, 1};
+        Moves mv{3, lo, hi, {}};
+        std::vector<float> mem(fxt::Mod::LEN);
+        static fxt::Mod m;
+        m = fxt::Mod();
+        m.init(mem.data(), FS);
+        os::Slot sl;
+        bool ok = sl.start(os_effect_Chorus, obj, slot_mem.data(), (uint32_t)slot_mem.size(), FS, N);
+        std::vector<float> al, ar, bl, br;
+        bool on = true;
+        for (int blk = 0; blk < SECONDS * 48000 / N; blk++) {
+            mv.step(blk);
+            if (blk % 700 == 350) on = !on;
+            float x[N], y[N], z[N], zr[N], kn[5] = {mv.k[0], mv.k[1], mv.k[2], 0, 0};
+            bool two = blk >= SECONDS * 48000 / N / 2;              /* (the second half: a stereo input) */
+            for (int i = 0; i < N; i++) {
+                z[i] = x[i] = sig(blk * N + i);
+                zr[i] = y[i] = two ? 0.7f * x[i] + 0.2f * sig(blk * N + i + 777) : x[i];
+            }
+            m.process(z, N, on, fxt::MOD_CHORUS, kn, KC, zr);
+            sl.process(x, y, N, on, mv.k, KC);
+            al.insert(al.end(), x, x + N); ar.insert(ar.end(), y, y + N);
+            bl.insert(bl.end(), z, z + N); br.insert(br.end(), zr, zr + N);
+        }
+        check(ok && Chorus::info.is_stereo(), "stereo: Chorus started, stereo", 0);
+        null_report("stereo: Slot: Chorus on / off, the left", al, bl, -130);
+        null_report("stereo: Slot: Chorus on / off, the right", ar, br, -130);
+    }
+    {
+        static const float lo[4] = {0, 0, 0, 0}, hi[4] = {1, 99, 1, 1};
+        Moves mv{4, lo, hi, {}};
+        static std::vector<float> mem(fxt::ARENA + 64);
+        static fxt::Rev rv;
+        rv = fxt::Rev();
+        rv.init(mem.data(), FS);
+        os::Host h = host();
+        os::Instance *e = Hall::make(slot, h);
+        std::vector<float> al, ar, bl, br;
+        for (int blk = 0; blk < SECONDS * 48000 / N; blk++) {
+            mv.step(blk);
+            float x[N], xr[N], y[N], yr[N], z[N], zr[N];
+            if (blk == 0) { rv.amt = 1.0f; rv.send = 1.0f; rv.mix = mv.k[3]; }
+            bool two = blk >= SECONDS * 48000 / N / 2;
+            for (int i = 0; i < N; i++) {
+                z[i] = x[i] = sig(blk * N + i);
+                zr[i] = xr[i] = two ? 0.7f * x[i] + 0.2f * sig(blk * N + i + 777) : x[i];
+            }
+            rv.process(z, N, true, fxt::REV_HALL, mv.k, KC, zr);
+            os::Frame f;
+            e->render2(x, xr, y, yr, N, mv.k, KC, f);
+            al.insert(al.end(), y, y + N); ar.insert(ar.end(), yr, yr + N);
+            bl.insert(bl.end(), z, z + N); br.insert(br.end(), zr, zr + N);
+        }
+        check(Hall::info.is_stereo(), "stereo: Hall is stereo", 0);
+        null_report("stereo: Hall, the left", al, bl, -120);
+        null_report("stereo: Hall, the right", ar, br, -120);
+    }
+}
+
 /* ---- os::Slot: on / off as the firmware's own blocks ---- */
 static void slot_null()
 {
@@ -592,6 +658,7 @@ int main()
     }
     reverse_null();
     hall_null();
+    stereo_null();
     slot_null();
     readme_check();
     printf("%s\n", fails ? "FAILED" : "all ok");

@@ -5,7 +5,10 @@
  *   - type changes on a steady tone: no discontinuity above -40 dB re the level (the 10 ms fade)
  *   - the reverb arena holds every type
  *   - the type-0 engines sound like the v33 ones: Chorus vs osfx::Chorus, Room vs osfx::Reverb, Digital vs a
- *     plain delay line with linear interpolation */
+ *     plain delay line with linear interpolation
+ *   - stereo (build 77, xr): with both sides alike in, every type's left is its mono output, sample for sample, knobs
+ *     moving, on and off; the wide ones' right differs (and their mix is near the mono one), the others' is the left;
+ *     every stereo type keeps a stereo input's sides */
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +27,10 @@ static std::vector<float> mod_mem(fxt::Mod::LEN), dly_mem(fxt::Delay::LEN), rev_
 static fxt::Mod mod;
 static fxt::Delay dly;
 static fxt::Rev rev;
+static std::vector<float> mod_mem2(fxt::Mod::LEN), dly_mem2(fxt::Delay::LEN), rev_mem2(fxt::ARENA + 64);
+static fxt::Mod mod2;                                      /* (6: the stereo side's copies) */
+static fxt::Delay dly2;
+static fxt::Rev rev2;
 static const float KC = 32.0f / (32.0f + 480.0f);
 
 /* a bass-ish test signal: plucks of 41..110 Hz with harmonics, then silence */
@@ -212,6 +219,66 @@ int main()
         check(dc < -30, "Chorus vs v33 chorus: difference re the effect, dB", dc);
         check(dr < -60, "Room vs v33 reverb: difference re the effect, dB", dr);
         check(dd < -60, "Digital vs v5 delay: difference re the effect, dB", dd);
+    }
+
+    /* 6: stereo: the left is the mono output; the right the stereo types' partner */
+    for (const Spec &s : specs) {
+        mod = fxt::Mod(); dly = fxt::Delay(); rev = fxt::Rev();   /* (both fresh: init keeps some of a past type's state) */
+        mod2 = fxt::Mod(); dly2 = fxt::Delay(); rev2 = fxt::Rev();
+        init_all();
+        mod2.init(mod_mem2.data(), FS); dly2.init(dly_mem2.data(), FS); rev2.init(rev_mem2.data(), FS);
+        bool same = true;
+        int first = -1;                                    /* (the first that differs) */
+        double dlr = 0, dmix = 0, e = 0;
+        for (int b = 0; b < 48000 * 4 / 32; b++) {         /* 2 s of plucks (on), 2 s off: tails */
+            float x[32], l[32], r[32], k[5];
+            for (int i = 0; i < 32; i++) x[i] = l[i] = r[i] = sig(b * 32 + i);
+            for (int j = 0; j < s.nk; j++) k[j] = s.mid[j] + (s.hi[j] - s.mid[j]) * 0.3f * (float)((b / 50) % 3);
+            bool on = b < 3000;
+            float ms = 250.0f + (float)((b / 100) % 2) * 60.0f;
+            run(s, x, 32, on, k, ms);
+            if (s.kind == MOD) mod2.process(l, 32, on, s.type, k, KC, r);
+            else if (s.kind == DLY) dly2.process(l, 32, on, s.type, ms, k, KC, r);
+            else rev2.process(l, 32, on, s.type, k, KC, r);
+            for (int i = 0; i < 32; i++) {
+                bool eq = l[i] == x[i] || (l[i] != l[i] && x[i] != x[i]);
+                if (!eq && same) { first = b * 32 + i; if (std::getenv("FX_DEBUG")) printf("  %.9g %.9g\n", l[i], x[i]); }
+                same = same && eq;
+                dlr = std::fmax(dlr, std::fabs(l[i] - r[i]));
+                double m = 0.5 * (l[i] + r[i]) - x[i];
+                dmix += m * m; e += (double)x[i] * x[i];
+            }
+        }
+        /* stereo: wide (a right of its own: Chorus, Rotary, Mod delay, the reverbs) or keeping a stereo input's sides
+         * (Tremolo, the other delays: their right is the left's when both are alike) */
+        bool two = s.kind != MOD || fxt::Mod::stereo(s.type);
+        bool wide = s.kind == REV || (s.kind == MOD && s.type != fxt::MOD_TREMOLO && two) || (s.kind == DLY && s.type == 3);
+        char what[96];
+        snprintf(what, sizeof what, "stereo %s: the left is the mono output, bit for bit", s.name);
+        check(same, what, first);
+        snprintf(what, sizeof what, wide ? "stereo %s: the right is its own (peak |L - R|)" : "stereo %s: the right is the left",
+                 s.name);
+        check(wide ? dlr > 1e-3 : dlr == 0, what, dlr);
+        if (wide) {
+            double mx = 10 * std::log10(dmix / e + 1e-30);
+            snprintf(what, sizeof what, "stereo %s: (L + R) / 2 near the mono output, dB re it", s.name);
+            check(mx < -6, what, mx);
+        }
+        if (!two) continue;
+        /* a stereo input's sides: only a side (R = -L) in: nothing in their mix, the sides pass as they are */
+        mod2 = fxt::Mod(); dly2 = fxt::Delay(); rev2 = fxt::Rev();
+        mod2.init(mod_mem2.data(), FS); dly2.init(dly_mem2.data(), FS); rev2.init(rev_mem2.data(), FS);
+        bool kept = true;
+        for (int b = 0; b < 48000 / 32; b++) {
+            float l[32], r[32];
+            for (int i = 0; i < 32; i++) { l[i] = sig(b * 32 + i); r[i] = -l[i]; }
+            if (s.kind == MOD) mod2.process(l, 32, true, s.type, s.mid, KC, r);
+            else if (s.kind == DLY) dly2.process(l, 32, true, s.type, 300.0f, s.mid, KC, r);
+            else rev2.process(l, 32, true, s.type, s.mid, KC, r);
+            for (int i = 0; i < 32; i++) kept = kept && r[i] == -l[i] && std::isfinite(l[i]);
+        }
+        snprintf(what, sizeof what, "stereo %s: a stereo input's sides kept (L, -L in: R = -L out)", s.name);
+        check(kept, what, 0);
     }
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;

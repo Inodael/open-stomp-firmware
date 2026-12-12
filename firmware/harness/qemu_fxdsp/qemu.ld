@@ -21,5 +21,6 @@ SECTIONS
     __stack_top = ORIGIN(RAM) + LENGTH(RAM);
     __modcode_start = 0x30000;
     __modcode_end = 0x40000;
-    fxpack = 0x60800000;
+    fxpack_z = 0x60800000;             /* (fxdsp_check loads the pack there as it is: "FXPK") */
+    fxpack_ram = 0;
 }

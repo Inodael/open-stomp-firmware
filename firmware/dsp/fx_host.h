@@ -20,13 +20,17 @@ enum { FXH_WHY_NONE, FXH_WHY_FAULT, FXH_WHY_TIME, FXH_WHY_NAN, FXH_WHY_REFUSED, 
 
 void fxh_init(float fs);                                  /* every slot empty; engines start at fs (dsp_init) */
 int fxh_state(int slot);                                  /* FXH_* */
-int fxh_type(int slot);                                   /* the type it holds (ready or failed) */
-/* make (again: from scratch) the engine of kind (fx_engine.h K_*) and type in the slot: FXH_LOADING until it runs */
-void fxh_want(int slot, int kind, int type);
+int32_t fxh_type(int slot);                                   /* the type it holds (ready or failed) */
+/* make (again: from scratch) the engine of kind (fx_engine.h K_*) and type in the slot: FXH_LOADING until it runs.
+ * type: the factory index (0, 1, ...) or an installed module's number (>= OSFX_NUM_BASE, v77) */
+void fxh_want(int slot, int kind, int32_t type);
 void fxh_drop(int slot);                                  /* nothing there (FXH_EMPTY) */
 void fxh_tick(void);                                      /* the start of every block (dsp_process) */
-/* a block through it (fx_engine.h process): 1 if it ran; 0 if it isn't ready, or failed now (x as it came) */
-int fxh_process(int slot, float *x, int n, int on, const float *k, float k_ctl, unsigned flags);
+/* build 77: 1 if the slot's engine is ready and plays stereo (OSFX_FLAG_STEREO: it takes y) */
+int fxh_stereo(int slot);
+/* a block through it (fx_engine.h process): 1 if it ran; 0 if it isn't ready, or failed now (x, y as they came).
+ * y: NULL, a mono block (x alone: the module's chans 1); else the right side (chans 2: only where fxh_stereo) */
+int fxh_process(int slot, float *x, float *y, int n, int on, const float *k, float k_ctl, unsigned flags);
 
 #ifdef __cplusplus
 }

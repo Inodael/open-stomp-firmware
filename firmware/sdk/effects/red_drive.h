@@ -6,7 +6,7 @@
 #include "../os/osfx.h"
 
 struct RedDrive : os::Effect<RedDrive> {
-    static constexpr os::Info info{"Red Drive", os::Kind::Drive};
+    static constexpr os::Info info = os::Info{"Red Drive", os::Kind::Drive}.id("sdk.red-drive").author("Open Stomp");
     os::Knob drive{"Drive", 0.0f, 1.0f, 0.5f};
     os::Knob tone{"Tone", 0.0f, 1.0f, 0.5f};
     os::Knob level{"Level", 0.0f, 1.0f, 0.5f};

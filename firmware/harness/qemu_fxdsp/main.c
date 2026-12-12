@@ -5,7 +5,10 @@
  *   -DBUILTIN: the same engines compiled in (dsp/fx_host_builtin.cpp).
  * A scripted session (every type of every block, on / off, knobs moving, the extra instances in a free chain, a
  * preset change's cut, instances leaving the chain) through both; tests/fxdsp_check.py compares the outputs, which
- * each writes to out.f32 (semihosting), and reads what the run reports on the UART. */
+ * each writes to out.f32 and outr.f32 (the right side; semihosting), and reads what the run reports on the UART.
+ * -DSTEREO: the session with the stereo output (dsp_params.out_stereo; build 77).
+ * Build 80, -DMODULES: then a module hidden and shown again (fxstore_del, fxstore_restore): only the slots playing it
+ * load again (fxmods_reload); "reload ok" on the UART, else "FAIL reload ...". */
 #include <stdint.h>
 #include "rt.h"
 #include "os_dsp.h"
@@ -13,6 +16,37 @@
 #ifdef MODULES
 #include "../../drivers/fxmods.h"
 #include "../../drivers/modfx.h"
+#include "../../drivers/fxstore.h"
+#include "../../drivers/flash.h"
+/* v77: no flash here: the store reads as empty (the registry: the pack alone). Build 80: its first sector (place 0:
+ * the hidden list) in RAM, so a factory module can be hidden and shown again; the rest reads erased */
+static uint8_t fl0[4096];
+static int fl0_set;
+static uint8_t *fl0_at(uint32_t off, uint32_t len)
+{
+    if (!fl0_set) { for (uint32_t i = 0; i < sizeof fl0; i++) fl0[i] = 0xFFu; fl0_set = 1; }
+    return off >= FXSTORE_BASE && off + len <= FXSTORE_BASE + sizeof fl0 ? fl0 + (off - FXSTORE_BASE) : 0;
+}
+int flash_read(uint32_t off, void *buf, uint32_t len)
+{
+    const uint8_t *f = fl0_at(off, len);
+    for (uint32_t i = 0; i < len; i++) ((uint8_t *)buf)[i] = f ? f[i] : 0xFFu;
+    return 0;
+}
+int flash_erase_4k(uint32_t off)
+{
+    uint8_t *f = fl0_at(off, 4096u);
+    if (f) for (uint32_t i = 0; i < 4096u; i++) f[i] = 0xFFu;
+    return 0;
+}
+int flash_program(uint32_t off, const void *data, uint32_t len)
+{
+    uint8_t *f = fl0_at(off, len);
+    if (!f) return -1;
+    for (uint32_t i = 0; i < len; i++) f[i] &= ((const uint8_t *)data)[i];
+    return 0;
+}
+
 #endif
 
 extern uint32_t __stack_top, __data_start, __data_end, __data_load, __bss_start, __bss_end;
@@ -91,7 +125,7 @@ __attribute__((naked)) void SysTick_Handler(void)
 #define SEG 300                                            /* blocks a segment (0.2 s) */
 #define NSEG 16
 #define NB (SEG * NSEG)
-static float out[NB * 32];
+static float out[NB * 32], outr[NB * 32];
 static struct dsp_params P;
 static volatile uint32_t blk, done;
 static uint32_t rs = 1u;
@@ -119,6 +153,9 @@ static void base(struct dsp_params *p)
     p->mod_type = 0; p->mod_k[0] = 1.2f; p->mod_k[1] = 0.6f; p->mod_k[2] = 0.5f; p->mod_k[3] = 0.5f; p->mod_k[4] = 0.5f;
     p->delay_type = 1; p->delay_k[0] = 0.45f; p->delay_k[1] = 0.4f; p->delay_k[2] = 0.5f; p->delay_k[3] = 0.5f;
     p->rev_type = 1; p->rev_k[0] = 0.5f; p->rev_k[1] = 15.0f; p->rev_k[2] = 0.6f; p->rev_k[3] = 0.35f;
+#ifdef STEREO
+    p->out_stereo = 1.0f;
+#endif
 }
 static void extras(struct dsp_params *p, int alt)
 {
@@ -156,6 +193,7 @@ void dsp_irq(void)
     float x[32];
     uint32_t b = blk;
     input(b, x);
+    P.out_r = &outr[b * 32u];
     dsp_process(x, &out[b * 32u], 32, &P);
     done = b + 1u;
 }
@@ -173,12 +211,50 @@ static void mpu_like_the_pedal(void)
     __asm volatile("dsb\n isb");
 }
 
+#ifdef MODULES
+/* build 80: hide the module slot s plays, then show it again; after each, only the slots playing it load again */
+static int same_str(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
+static void reload_check(void)
+{
+    struct fxmods_info fi, before[FXH_SLOTS];
+    int s0 = -1;
+    for (int s = 0; s < FXH_SLOTS; s++) { fxmods_slot(s, &before[s]); if (s0 < 0 && before[s].state == FXH_READY) s0 = s; }
+    if (s0 < 0) { out_s("FAIL reload: no slot playing\n"); return; }
+    uint32_t num = 0;
+    for (int i = 0; i < fxreg_count(); i++)
+        if (same_str(fxreg_at(i)->name, before[s0].name) && fxreg_at(i)->where == FXR_FACTORY) num = fxreg_at(i)->num;
+    fxmods_reload();                                       /* nothing changed: nothing loads */
+    int n = 0;
+    while (fxmods_poll()) n++;
+    if (n) { out_s("FAIL reload: nothing changed, "); out_u((uint32_t)n); out_s(" loaded\n"); return; }
+    for (int step = 0; step < 2; step++) {
+        const char *e = step ? fxstore_restore(num) : fxstore_del(num);
+        if (!num || e) { out_s("FAIL reload: "); out_s(step ? "restore " : "del "); out_s(e ? e : "no number"); out_s("\n"); return; }
+        fxmods_reload();
+        while (fxmods_poll()) { }
+        for (int s = 0; s < FXH_SLOTS; s++) {
+            fxmods_slot(s, &fi);
+            int its = before[s].state == FXH_READY && same_str(before[s].name, before[s0].name);
+            int want = !its ? before[s].state : step ? FXH_READY : FXH_FAILED;
+            uint32_t loads = before[s].loads + (its ? (uint32_t)step : 0u);   /* (hidden: Missing, no load) */
+            if (fi.state != want || fi.loads != loads || (its && !step && fi.why != FXH_WHY_MISSING)) {
+                out_s("FAIL reload: step "); out_u((uint32_t)step); out_s(" slot "); out_u((uint32_t)s);
+                out_s(" state "); out_u((uint32_t)fi.state); out_s(" loads "); out_u(fi.loads); out_s("\n");
+                return;
+            }
+        }
+    }
+    out_s("reload ok ("); out_s(before[s0].name); out_s(")\n");
+}
+#endif
+
 int main(void)
 {
     UART_BAUD = 16u; UART_CTRL = 1u;
     mpu_like_the_pedal();
 #ifdef MODULES
     out_s("fxdsp: modules\n");
+    fxreg_build();                                         /* (as main() does) */
     if (fxmods_init()) { out_s("FAIL sandbox_init\n"); qemu_exit(0); }
 #else
     out_s("fxdsp: built in\n");
@@ -209,14 +285,17 @@ int main(void)
         out_s("slot "); out_u((uint32_t)s); out_s(" state "); out_u((uint32_t)fi.state); out_s(" why "); out_u((uint32_t)fi.why);
         out_s(" loads "); out_u(fi.loads); out_s(" "); out_s(fi.name); out_s("\n");
     }
+    reload_check();
 #endif
-    static const char name[] = "out.f32";
-    uint32_t a[3] = {(uint32_t)name, 5u, sizeof name - 1u};   /* SYS_OPEN "wb" */
-    int fd = sh(0x01, a);
-    if (fd < 0) { out_s("FAIL open\n"); qemu_exit(0); }
-    uint32_t w[3] = {(uint32_t)fd, (uint32_t)out, sizeof out};
-    if (sh(0x05, w) != 0) { out_s("FAIL write\n"); qemu_exit(0); }
-    sh(0x02, &fd);
+    static const char *const name[2] = {"out.f32", "outr.f32"};
+    for (int f = 0; f < 2; f++) {
+        uint32_t a[3] = {(uint32_t)name[f], 5u, f ? 8u : 7u};   /* SYS_OPEN "wb" */
+        int fd = sh(0x01, a);
+        if (fd < 0) { out_s("FAIL open\n"); qemu_exit(0); }
+        uint32_t w[3] = {(uint32_t)fd, (uint32_t)(f ? outr : out), sizeof out};
+        if (sh(0x05, w) != 0) { out_s("FAIL write\n"); qemu_exit(0); }
+        sh(0x02, &fd);
+    }
     out_s("done\n");
     qemu_exit(1);
 }

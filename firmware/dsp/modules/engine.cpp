@@ -1,7 +1,8 @@
 /* One effect type's engine (dsp/fx_engine.h) as a module (sdk/os/osfx_abi.h): tools/fxmods.py compiles this once per
  * type with -DENG_KIND=fxe::K_* -DENG_TYPE=n and packs the modules into the firmware's resource area. Unlike an SDK
  * effect's module (sdk/module/entry.cpp), no os::Slot: the engine does On / Off and glides itself, as the block
- * always did, so a module sounds exactly as the built-in block did. */
+ * always did, so a module sounds exactly as the built-in block did. A STEREO engine's module is OSFX_FLAG_STEREO
+ * (tools/fxmods.py). */
 #include "fx_engine.h"
 #include "../../sdk/os/osfx_abi.h"
 #include <new>
@@ -20,7 +21,8 @@ extern "C" __attribute__((section(".text.osfx_entry"), used)) void osfx_entry(os
         c->result = e->start(c->arena, c->fs) ? 1 : 0;
     } else if (c->op == OSFX_OP_PROCESS) {
         int n = c->n > OSFX_MAX_BLOCK ? OSFX_MAX_BLOCK : c->n;
-        reinterpret_cast<E *>(obj)->process(c->x, n, c->on != 0, c->kn, c->k_ctl, c->flags);
+        float *y = E::STEREO && c->chans == 2 ? c->y : nullptr;     /* (chans 1: x alone, as a mono block) */
+        reinterpret_cast<E *>(obj)->process(c->x, y, n, c->on != 0, c->kn, c->k_ctl, c->flags);
         c->result = 1;
     }
 }

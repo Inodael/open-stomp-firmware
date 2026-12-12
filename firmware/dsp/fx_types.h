@@ -10,6 +10,11 @@
  *          lines), 2 Plate (Dattorro 1997, scaled to 48 kHz), 3 Spring (dispersive chirp allpasses into two
  *          feedback loops), 4 Shimmer (the plate with an octave-up pitch shifter in its tank)
  *
+ * Stereo (build 77; xr: the right side, nullptr: a mono block, exactly as before): Chorus (the right side's taps on
+ * an LFO a quarter turn on), Rotary (the right mic: the horn and drum's far side), Tremolo (both sides alike); every
+ * delay (in from the two sides' mix, the repeats to both; Mod's right repeats on the opposite swing); every reverb (in
+ * from the mix, its own right output). The left side is always what the mono block makes.
+ *
  * Each block's knobs arrive per type in natural units (kn[]), smoothed here per block. A type change fades the
  * effect out (10 ms), switches (states cleared; a delay keeps its line, a reverb starts empty), and fades back in.
  * Off: Mod fades to dry; Delay and Reverb stop being fed and ring out. All float, no allocation, no libm.
@@ -34,6 +39,8 @@ inline float sat(float x)                                                /* tanh
 }
 inline float tanf_(float x) { return osm::sin(x) / osm::cos(x); }
 inline float onepole(float fc, float fs) { float w = TWO_PI * fc / fs; return w / (1.0f + w); }   /* lp coefficient */
+
+template <bool B> struct Flag { static constexpr bool value = B; };
 
 /* a ring of 2^b floats: push the newest; read d >= 1 samples back (fractional: linear) */
 struct Ring {
@@ -113,7 +120,8 @@ template <int ONLY = -1> struct ModT {
     float horn_hz = 0.8f, drum_hz = 0.67f, xo = 0;          /* rotary */
     float env = 0, ic1 = 0, ic2 = 0;                        /* envelope filter */
     float pu = 0, pd = 0;                                   /* detune phases */
-    float y[64];
+    float y[64], yr[64];                                    /* (yr: the right side, stereo types) */
+    osfx::HighPass hp2;                                     /* chorus: the right side's */
 
     void init(float *mem, float f) { fs = f; r.init(mem, LEN); type = -1; amt = 0.0f; }
     __attribute__((cold)) void reset(int t, const float *kn)
@@ -123,6 +131,7 @@ template <int ONLY = -1> struct ModT {
         for (int i = 0; i < MOD_K; i++) kk[i] = kn[i];
         l1 = Lfo(); l2 = Lfo(); l3 = Lfo(); l2.ph = 0.25f;
         hp.init(120.0f, fs);
+        hp2.init(120.0f, fs);
         for (auto &s : st) s = AP1();
         last = 0; cell = 0; xo = 0; env = 0; ic1 = ic2 = 0; pu = pd = 0;
         horn_hz = kn[0] > 0.5f ? 6.7f : 0.8f; drum_hz = kn[0] > 0.5f ? 5.8f : 0.67f;
@@ -130,7 +139,10 @@ template <int ONLY = -1> struct ModT {
         warm = (int)(0.025f * fs / 32.0f) + 1;              /* 25 ms: longer than any of its delays (detune: 21 ms) */
     }
     void run(const float *x, int n);
-    void process(float *x, int n, bool on, int t, const float *kn, float k)
+    void run2(const float *x, const float *xr, int n);     /* stereo: y and yr */
+    static constexpr bool stereo(int t) { return t == MOD_CHORUS || t == MOD_ROTARY || t == MOD_TREMOLO; }
+    /* xr: the right side (a stereo type, stereo block), in place like x; nullptr: mono */
+    void process(float *x, int n, bool on, int t, const float *kn, float k, float *xr = nullptr)
     {
         if (t < 0 || t >= MOD_TYPES) t = MOD_CHORUS;
         if (type < 0) reset(t, kn);
@@ -145,10 +157,12 @@ template <int ONLY = -1> struct ModT {
         float a0 = amt, a1 = amt < target ? (amt + step > target ? target : amt + step) : (amt - step < target ? target : amt - step);
         if (t == type) for (int i = 0; i < MOD_K; i++) kk[i] += (kn[i] - kk[i]) * k;   /* (fading out: its own knobs, frozen) */
         if (n > 64) n = 64;
-        run(x, n);
+        if (xr) run2(x, xr, n);
+        else run(x, n);
         if (a0 == 0.0f && a1 == 0.0f) { if (t != type) reset(t, kn); return; }
         float inv = 1.0f / (float)n;
         for (int i = 0; i < n; i++) x[i] += (y[i] - x[i]) * (a0 + (a1 - a0) * (float)(i + 1) * inv);
+        if (xr) for (int i = 0; i < n; i++) xr[i] += (yr[i] - xr[i]) * (a0 + (a1 - a0) * (float)(i + 1) * inv);
         amt = a1;
         if (amt == 0.0f && t != type) reset(t, kn);
     }
@@ -293,6 +307,65 @@ template <int ONLY> inline void ModT<ONLY>::run(const float *x, int n)
     }
 }
 
+/* stereo: the left side as run() makes it (in from the two sides' mix: exactly x when they are the same), the right
+ * its partner; a type without one: both sides the left */
+template <int ONLY> inline void ModT<ONLY>::run2(const float *x, const float *xr, int n)
+{
+    switch (ONLY >= 0 ? ONLY : type) {
+    case MOD_CHORUS: {                                       /* the right: its taps on an LFO a quarter turn on (l2) */
+        float q = l1.ph + 0.25f;                             /* (from the left's phase: however long it ran mono) */
+        l2.ph = q >= 1.0f ? q - 1.0f : q;
+        l1.block(clampf(kk[0], 0.05f, 10.0f), n, fs);
+        l2.block(clampf(kk[0], 0.05f, 10.0f), n, fs);
+        float base = 0.008f * fs, range = 0.004f * fs * clampf(kk[1], 0.0f, 1.0f), mix = clampf(kk[2], 0.0f, 1.0f);
+        for (int i = 0; i < n; i++) {
+            r.push(0.5f * (x[i] + xr[i]));
+            float s = l1.at(i), wet = hp.tick(0.5f * (r.read(base + range * s) + r.read(base - range * s)));
+            float c = l2.at(i), wr = hp2.tick(0.5f * (r.read(base + range * c) + r.read(base - range * c)));
+            y[i] = x[i] + wet * mix;
+            yr[i] = xr[i] + wr * mix;
+        }
+        break;
+    }
+    case MOD_TREMOLO: {                                      /* both sides alike */
+        l1.block(clampf(kk[0], 0.2f, 20.0f), n, fs);
+        float dep = clampf(kk[1], 0.0f, 1.0f), a = 12.0f * clampf(kk[2], 0.0f, 1.0f);
+        for (int i = 0; i < n; i++) {
+            float s = l1.at(i), q = s * (1.0f + a) / (1.0f + a * (s < 0 ? -s : s)), g = 1.0f - dep * (0.5f + 0.5f * q);
+            y[i] = x[i] * g;
+            yr[i] = xr[i] * g;
+        }
+        break;
+    }
+    case MOD_ROTARY: {                                       /* the right mic: the horn and drum's far side */
+        bool fast = kk[0] > 0.5f;
+        float blk = (float)n / fs;
+        horn_hz += ((fast ? 6.7f : 0.8f) - horn_hz) * blk / (blk + 0.6f);
+        drum_hz += ((fast ? 5.8f : 0.67f) - drum_hz) * blk / (blk + 2.5f);
+        l1.block(horn_hz, n, fs); l2.block(horn_hz, n, fs); l3.block(drum_hz, n, fs);
+        float dep = clampf(kk[1], 0.0f, 1.0f), mix = clampf(kk[2], 0.0f, 1.0f), c = onepole(800.0f, fs);
+        float hd = 0.0012f * fs, hr = 0.0006f * fs * dep;
+        for (int i = 0; i < n; i++) {
+            float m = 0.5f * (x[i] + xr[i]);
+            xo += c * (m - xo);
+            float lo = xo, hi = m - xo;
+            r.push(hi);
+            float s = l1.at(i), co = l2.at(i), d = l3.at(i);
+            float horn = r.read(hd + hr * s) * (1.0f - 0.45f * dep * (0.5f + 0.5f * co));
+            float drum = lo * (1.0f - 0.3f * dep * (0.5f + 0.5f * d));
+            float horn_r = r.read(hd - hr * s) * (1.0f - 0.45f * dep * (0.5f - 0.5f * co));
+            float drum_r = lo * (1.0f - 0.3f * dep * (0.5f - 0.5f * d));
+            y[i] = x[i] * (1.0f - mix) + (horn + drum) * mix;
+            yr[i] = xr[i] * (1.0f - mix) + (horn_r + drum_r) * mix;
+        }
+        break;
+    }
+    default:
+        run(x, n);
+        for (int i = 0; i < n; i++) yr[i] = y[i];
+    }
+}
+
 /* ====================================== Delay ====================================== */
 enum { DLY_DIGITAL, DLY_ANALOG, DLY_TAPE, DLY_MOD, DLY_REVERSE, DLY_TYPES };
 constexpr int DLY_K = 4;
@@ -314,8 +387,9 @@ template <int ONLY = -1> struct DelayT {
         for (int i = 0; i < DLY_K; i++) kk[i] = kn[i];
         l1 = Lfo(); l2 = Lfo(); lp = hpz = hpx = 0; ph = 0;
     }
-    /* on: feed it (off: the repeats ring out); ms: delay time; kn: feedback, mix, then the type's own */
-    void process(float *x, int n, bool on, int t, float ms, const float *kn, float k)
+    /* on: feed it (off: the repeats ring out); ms: delay time; kn: feedback, mix, then the type's own; xr: the right
+     * side (stereo: fed from both sides' mix, the repeats to both), nullptr: mono */
+    void process(float *x, int n, bool on, int t, float ms, const float *kn, float k, float *xr = nullptr)
     {
         if (t < 0 || t >= DLY_TYPES) t = DLY_DIGITAL;
         if (type < 0) reset(t, kn);
@@ -347,53 +421,66 @@ template <int ONLY = -1> struct DelayT {
         }
         if (ty == DLY_MOD) l1.block(clampf(kk[2], 0.05f, 5.0f), n, fs);
         float mdep = ty == DLY_MOD ? 0.003f * fs * clampf(kk[3], 0.0f, 1.0f) : 0.0f;
-        for (int i = 0; i < n; i++) {
-            float f = (float)(i + 1) * inv, in = x[i] * (s0 + (s1 - s0) * f), g = f0 + (f1 - f0) * f;
-            d += (td - d) * kt;
-            float wet;
-            switch (ty) {
-            case DLY_ANALOG: {
-                float e = r.read(d + 0.0004f * fs * (1.0f + l1.at(i)) + 1.0f);
-                lp += c_lp * (e - lp);
-                float hpo = lp - hpz; hpz += c_hp * hpo;        /* (a gentle high-pass keeps the loop clean) */
-                r.push(sat(in + g * hpo));
-                wet = lp;
-                break;
+        auto body = [&](auto st) {                           /* (twice: mono exactly as before, and stereo) */
+            constexpr bool ST = decltype(st)::value;
+            for (int i = 0; i < n; i++) {
+                float f = (float)(i + 1) * inv, g = f0 + (f1 - f0) * f;
+                float in = (ST ? 0.5f * (x[i] + xr[i]) : x[i]) * (s0 + (s1 - s0) * f);
+                d += (td - d) * kt;
+                float wet, wr = 0.0f;
+                switch (ty) {
+                case DLY_ANALOG: {
+                    float e = r.read(d + 0.0004f * fs * (1.0f + l1.at(i)) + 1.0f);
+                    lp += c_lp * (e - lp);
+                    float hpo = lp - hpz; hpz += c_hp * hpo;        /* (a gentle high-pass keeps the loop clean) */
+                    r.push(sat(in + g * hpo));
+                    wet = lp;
+                    break;
+                }
+                case DLY_TAPE: {
+                    float e = r.read(d + wow * (1.0f + l1.at(i)) + flt * (1.0f + l2.at(i)) + 1.0f);
+                    lp += c_lp * (e - lp);
+                    float hpo = lp - hpz; hpz += c_hp * hpo;
+                    r.push(sat((in + g * hpo) * gdrive) / gdrive);
+                    wet = lp;
+                    break;
+                }
+                case DLY_MOD: {
+                    float e = r.read(d + mdep * (1.0f + l1.at(i)) + 1.0f);
+                    if (ST) wr = r.read(d + mdep * (1.0f - l1.at(i)) + 1.0f);   /* (the right: the opposite swing) */
+                    r.push(in + g * e);
+                    wet = e;
+                    break;
+                }
+                case DLY_REVERSE: {                              /* two heads reading backwards, crossfaded */
+                    ph += 1.0f / (d > 64.0f ? d : 64.0f);
+                    if (ph >= 1.0f) ph -= 1.0f;
+                    float p2 = ph + 0.5f >= 1.0f ? ph - 0.5f : ph + 0.5f;
+                    float w1 = 1.0f - (2.0f * ph - 1.0f < 0 ? 1.0f - 2.0f * ph : 2.0f * ph - 1.0f), w2 = 1.0f - w1;
+                    float e = r.read(2.0f + 2.0f * d * ph) * w1 + r.read(2.0f + 2.0f * d * p2) * w2;
+                    r.push(in + g * e);
+                    wet = e;
+                    break;
+                }
+                default: {
+                    float e = r.read(d);
+                    r.push(in + g * e);
+                    wet = e;
+                }
+                }
+                x[i] += wet * (m0 + (m1 - m0) * f) * (a0 + (a1 - a0) * f);
+                float aw = wet < 0.0f ? -wet : wet;
+                if (ST) {
+                    if (ty != DLY_MOD) wr = wet;
+                    xr[i] += wr * (m0 + (m1 - m0) * f) * (a0 + (a1 - a0) * f);
+                    float ar = wr < 0.0f ? -wr : wr;
+                    aw = ar > aw ? ar : aw;
+                }
+                quiet = still && aw < 1e-5f ? quiet + 1u : 0u;
             }
-            case DLY_TAPE: {
-                float e = r.read(d + wow * (1.0f + l1.at(i)) + flt * (1.0f + l2.at(i)) + 1.0f);
-                lp += c_lp * (e - lp);
-                float hpo = lp - hpz; hpz += c_hp * hpo;
-                r.push(sat((in + g * hpo) * gdrive) / gdrive);
-                wet = lp;
-                break;
-            }
-            case DLY_MOD: {
-                float e = r.read(d + mdep * (1.0f + l1.at(i)) + 1.0f);
-                r.push(in + g * e);
-                wet = e;
-                break;
-            }
-            case DLY_REVERSE: {                              /* two heads reading backwards, crossfaded */
-                ph += 1.0f / (d > 64.0f ? d : 64.0f);
-                if (ph >= 1.0f) ph -= 1.0f;
-                float p2 = ph + 0.5f >= 1.0f ? ph - 0.5f : ph + 0.5f;
-                float w1 = 1.0f - (2.0f * ph - 1.0f < 0 ? 1.0f - 2.0f * ph : 2.0f * ph - 1.0f), w2 = 1.0f - w1;
-                float e = r.read(2.0f + 2.0f * d * ph) * w1 + r.read(2.0f + 2.0f * d * p2) * w2;
-                r.push(in + g * e);
-                wet = e;
-                break;
-            }
-            default: {
-                float e = r.read(d);
-                r.push(in + g * e);
-                wet = e;
-            }
-            }
-            x[i] += wet * (m0 + (m1 - m0) * f) * (a0 + (a1 - a0) * f);
-            float aw = wet < 0.0f ? -wet : wet;
-            quiet = still && aw < 1e-5f ? quiet + 1u : 0u;
-        }
+        };
+        if (xr) body(Flag<true>());
+        else body(Flag<false>());
         if (a0 != 1.0f || a1 != 1.0f) {                     /* switching: what went into the line dips too, so the */
             for (int i = 0; i < n; i++) {                    /* change of writer comes back as a soft dip, not a step */
                 float g = a0 + (a1 - a0) * (float)(i + 1) * inv;
@@ -412,9 +499,9 @@ constexpr int REV_K = 4;
 constexpr float S48 = 48000.0f / 29761.0f;                    /* Dattorro's lengths are for 29.761 kHz */
 inline int sc(int n) { return (int)((float)n * S48 + 0.5f); }
 
-struct Room {                                               /* the v13 Freeverb (mono), wet only */
-    static constexpr int NC = 8, NA = 4;
-    DL c[NC], a[NA];
+struct Room {                                               /* the v13 Freeverb, wet only */
+    static constexpr int NC = 8, NA = 4, SPREAD = 23;      /* (the right: Freeverb's stereo spread) */
+    DL c[NC], a[NA], a2[NA];
     float store[NC] = {0}, fb = 0.84f, damp = 0.2f;
     osfx::HighPass hp;
     void init(float *&m, float fs)
@@ -422,20 +509,23 @@ struct Room {                                               /* the v13 Freeverb 
         static const int cl[NC] = {1215, 1293, 1390, 1476, 1548, 1623, 1695, 1760}, al[NA] = {605, 480, 371, 245};
         for (int i = 0; i < NC; i++) { c[i].init(m, cl[i]); store[i] = 0; }
         for (int i = 0; i < NA; i++) a[i].init(m, al[i]);
+        for (int i = 0; i < NA; i++) a2[i].init(m, al[i] + SPREAD);
         fb = 0.84f; damp = 0.2f; hp.init(150.0f, fs);
     }
-    void run(const float *in, float *out, int n, const float *k, float kc)   /* decay, tone */
+    /* decay, tone; ST: the right side too (outr): the combs summed with alternating signs, through its own all-passes */
+    template <bool ST = false> void run(const float *in, float *out, int n, const float *k, float kc, float *outr = nullptr)
     {
         fb += (0.70f + 0.28f * clampf(k[0], 0.0f, 1.0f) - fb) * kc;
         damp += ((1.0f - clampf(k[1], 0.0f, 1.0f)) * 0.45f - damp) * kc;
         float d1 = 1.0f - damp;
         for (int i = 0; i < n; i++) {
-            float x = hp.tick(in[i]) * 0.015f, acc = 0;
+            float x = hp.tick(in[i]) * 0.015f, acc = 0, accr = 0;
             for (int j = 0; j < NC; j++) {
                 float o = c[j].out();
                 store[j] = o * d1 + store[j] * damp;
                 c[j].in(x + store[j] * fb);
                 acc += o;
+                if (ST) accr += j & 1 ? -o : o;
             }
             for (int j = 0; j < NA; j++) {
                 float bo = a[j].out();
@@ -443,6 +533,14 @@ struct Room {                                               /* the v13 Freeverb 
                 acc = bo - acc;
             }
             out[i] = acc * 3.0f;
+            if (ST) {
+                for (int j = 0; j < NA; j++) {
+                    float bo = a2[j].out();
+                    a2[j].in(accr + bo * 0.5f);
+                    accr = bo - accr;
+                }
+                outr[i] = accr * 3.0f;
+            }
         }
     }
 };
@@ -462,7 +560,8 @@ struct Hall {                                               /* 8-line FDN: diffu
         for (int i = 0; i < N; i++) { l[i].init(m, L[i] + MODX); len[i] = L[i]; lpz[i] = 0; }
         rt = -1; m1 = Lfo(); m2 = Lfo(); m2.ph = 0.37f;
     }
-    void run(const float *in, float *out, int n, const float *k, float kc)   /* decay, pre-delay ms, tone */
+    /* decay, pre-delay ms, tone; ST: the right side too (outr: the lines in another orthogonal mix) */
+    template <bool ST = false> void run(const float *in, float *out, int n, const float *k, float kc, float *outr = nullptr)
     {
         float t60 = 0.8f * osm::pow10(clampf(k[0], 0.0f, 1.0f));               /* 0.8 .. 8 s */
         if (rt < 0) rt = t60;
@@ -489,6 +588,7 @@ struct Hall {                                               /* 8-line FDN: diffu
                     for (int q = j; q < j + s; q++) { float a = o[q], b = o[q + s]; o[q] = a + b; o[q + s] = a - b; }
             for (int j = 0; j < N; j++) l[j].in(x + o[j] * 0.35355339f);
             out[i] = (lpz[0] - lpz[1] + lpz[2] - lpz[3] + lpz[4] - lpz[5] + lpz[6] - lpz[7]) * 0.45f;
+            if (ST) outr[i] = (lpz[0] + lpz[1] - lpz[2] - lpz[3] + lpz[4] + lpz[5] - lpz[6] - lpz[7]) * 0.45f;
         }
     }
 };
@@ -517,7 +617,9 @@ struct Plate {                                              /* Dattorro's plate;
         d.in(v);
         return z + g * v;
     }
-    void run(const float *in, float *out, int n, const float *k, float kc)  /* plate: decay, pre, tone; shimmer: decay, amount, tone */
+    /* plate: decay, pre, tone; shimmer: decay, amount, tone. ST: the right side too (outr: Dattorro's two outputs'
+     * difference, where the left is their sum) */
+    template <bool ST = false> void run(const float *in, float *out, int n, const float *k, float kc, float *outr = nullptr)
     {
         float tdec = shimmer ? 0.3f + 0.55f * clampf(k[0], 0.0f, 1.0f) : 0.3f + 0.67f * clampf(k[0], 0.0f, 1.0f);
         float tone = clampf(k[2], 0.0f, 1.0f), shim = shimmer ? 0.55f * clampf(k[1], 0.0f, 1.0f) : 0.0f;
@@ -559,6 +661,7 @@ struct Plate {                                              /* Dattorro's plate;
             float yr = t1.tap(sc(353)) + t1.tap(sc(3627)) - a1.tap(sc(1228)) + t2.tap(sc(2673)) - t3.tap(sc(2111))
                      - a2.tap(sc(335)) - t4.tap(sc(121));
             out[i] = (yl + yr) * 0.3f;
+            if (ST) outr[i] = (yl - yr) * 0.3f;
         }
     }
 };
@@ -578,7 +681,8 @@ struct Spring {                                             /* chirp allpasses i
         l1.init(m, 2017 + 16); l2.init(m, 1531);
         drip = Lfo();
     }
-    void run(const float *in, float *out, int n, const float *k, float kc)   /* decay, tone */
+    /* decay, tone; ST: the right side too (outr: the two loops the other way round, one inverted) */
+    template <bool ST = false> void run(const float *in, float *out, int n, const float *k, float kc, float *outr = nullptr)
     {
         (void)kc;
         float g = 0.55f + 0.4f * clampf(k[0], 0.0f, 1.0f), c = onepole(1800.0f * osm::exp2(2.0f * clampf(k[1], 0.0f, 1.0f)), fs);
@@ -599,6 +703,7 @@ struct Spring {                                             /* chirp allpasses i
             l1.in(x + g * lp2);
             l2.in(x * 0.7f + g * lp1);
             out[i] = (lp1 + 0.6f * lp2) * 0.45f + x * 0.15f;
+            if (ST) outr[i] = (lp2 - 0.6f * lp1) * 0.45f + x * 0.15f;
         }
     }
 };
@@ -611,7 +716,7 @@ template <int ONLY = -1> struct RevT {
     float fs = 48000.0f, amt = 0.0f, send = 0.0f, mix = 0.0f, kk[REV_K] = {0};
     int type = -1, idle = 0, clr = -1;                     /* clr >= 0: clearing the arena before starting type */
     Room room; Hall hall; Plate plate; Spring spring;
-    float in[64], wet[64];
+    float in[64], wet[64], wetr[64];
     /* (at start-up, outside the audio interrupt: the whole arena at once) */
     void init(float *m, float f, int n = ARENA) { arena = m; fs = f; type = -1; amt = 0; send = mix = 0; idle = 0; clr = -1; for (int i = 0; i < n; i++) m[i] = 0.0f; }
     int used = 0;                                           /* arena floats the current type uses */
@@ -641,8 +746,9 @@ template <int ONLY = -1> struct RevT {
         }
         used = (int)(m - arena);
     }
-    /* on: feed it (off: the tail rings out); kn: the type's knobs, the last one its mix */
-    void process(float *x, int n, bool on, int t, const float *kn, float k)
+    /* on: feed it (off: the tail rings out); kn: the type's knobs, the last one its mix; xr: the right side (stereo:
+     * fed from both sides' mix, each side its own output), nullptr: mono */
+    void process(float *x, int n, bool on, int t, const float *kn, float k, float *xr = nullptr)
     {
         if (t < 0 || t >= REV_TYPES) t = REV_ROOM;
         if (type < 0) reset(t, kn);                         /* (the arena is zero from init) */
@@ -661,6 +767,7 @@ template <int ONLY = -1> struct RevT {
         if (s0 == 0.0f && s1 == 0.0f && idle > 1500) return;   /* off and the tail is gone (~1 s): skip */
         if (n > 64) n = 64;
         float inv = 1.0f / (float)n;
+        if (xr) { stereo(x, xr, n, ty, kv, k, m0, m1, a0, a1, s0, s1); return; }
         for (int i = 0; i < n; i++) in[i] = x[i] * (s0 + (s1 - s0) * (float)(i + 1) * inv);
         switch (ty) {
         case REV_HALL: hall.run(in, wet, n, kk, k); break;
@@ -673,6 +780,29 @@ template <int ONLY = -1> struct RevT {
             float f = (float)(i + 1) * inv;
             x[i] += wet[i] * (m0 + (m1 - m0) * f) * (a0 + (a1 - a0) * f);
             float a = wet[i] < 0 ? -wet[i] : wet[i];
+            peak = a > peak ? a : peak;
+        }
+        idle = s0 == 0.0f && s1 == 0.0f && peak < 1e-6f ? idle + 1 : 0;
+    }
+    /* process's stereo half (its glides worked out) */
+    void stereo(float *x, float *xr, int n, int ty, const float *kv, float k, float m0, float m1, float a0, float a1,
+                float s0, float s1)
+    {
+        float inv = 1.0f / (float)n;
+        for (int i = 0; i < n; i++) in[i] = 0.5f * (x[i] + xr[i]) * (s0 + (s1 - s0) * (float)(i + 1) * inv);
+        switch (ty) {
+        case REV_HALL: hall.run<true>(in, wet, n, kk, k, wetr); break;
+        case REV_PLATE: case REV_SHIMMER: plate.run<true>(in, wet, n, kk, k, wetr); break;
+        case REV_SPRING: spring.run<true>(in, wet, n, kk, k, wetr); break;
+        default: room.run<true>(in, wet, n, kv, k, wetr);
+        }
+        float peak = 0;
+        for (int i = 0; i < n; i++) {
+            float f = (float)(i + 1) * inv;
+            x[i] += wet[i] * (m0 + (m1 - m0) * f) * (a0 + (a1 - a0) * f);   /* (as the mono loop: its roundings) */
+            xr[i] += wetr[i] * (m0 + (m1 - m0) * f) * (a0 + (a1 - a0) * f);
+            float a = wet[i] < 0 ? -wet[i] : wet[i];          /* (the left's, as mono: the right's tail ends with it,
+                                                                    below -120 dB) */
             peak = a > peak ? a : peak;
         }
         idle = s0 == 0.0f && s1 == 0.0f && peak < 1e-6f ? idle + 1 : 0;

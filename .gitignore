@@ -21,6 +21,7 @@ _from-manager-repo/fw/scripts/cksum
 firmware/build/
 firmware/build[0-9]*/
 firmware/build-sim/
+firmware/build-dev/
 firmware/flake.lock.bak
 firmware/harness/build/
 # raw audio captures from hardware tests (tens of MB each): kept on disk only

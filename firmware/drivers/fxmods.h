@@ -18,6 +18,7 @@
 
 int fxmods_init(void);                                     /* the sandbox (the MPU set up first): 0 if it worked */
 int fxmods_poll(void);                                     /* the main loop: 1 if it loaded something */
+void fxmods_reload(void);                                  /* v77: the modules changed: what plays loads again */
 
 struct fxmods_info {
     int state, type, why;                                  /* fx_host.h FXH_*, FXH_WHY_* */
@@ -27,5 +28,6 @@ struct fxmods_info {
 void fxmods_slot(int slot, struct fxmods_info *o);
 const char *fxmods_why(int why);
 uint32_t fxmods_code_free(void), fxmods_code_size(void);
-extern volatile uint32_t fxmods_fails;                     /* counts failures (the UI shows the newest) */
+extern volatile uint32_t fxmods_fails;
+extern volatile float fxmods_bpm;                          /* v77: the tempo the modules get (beats per minute) */                     /* counts failures (the UI shows the newest) */
 extern volatile int fxmods_fail_slot;

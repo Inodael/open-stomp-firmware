@@ -4,7 +4,8 @@
 #include "../os/osfx.h"
 
 struct ReverseDelay : os::Effect<ReverseDelay> {
-    static constexpr os::Info info = os::Info{"Reverse Delay", os::Kind::Delay}.ring_out();
+    static constexpr os::Info info = os::Info{"Reverse Delay", os::Kind::Delay}.id("sdk.reverse-delay")
+                                         .author("Open Stomp").ring_out();
     os::Knob time{"Time", 20.0f, 2000.0f, 400.0f, os::Unit::ms, os::Taper::Log, os::Glide::None};
     os::Knob feedback{"Feedback", 0.0f, 0.95f, 0.3f, os::Unit::Percent};
     os::Knob mix{"Mix", 0.0f, 1.0f, 0.5f, os::Unit::Percent};

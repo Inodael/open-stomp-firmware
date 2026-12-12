@@ -4,7 +4,7 @@
 #include "../os/osfx.h"
 
 struct Phaser : os::Effect<Phaser> {
-    static constexpr os::Info info{"Phaser", os::Kind::Mod};
+    static constexpr os::Info info = os::Info{"Phaser", os::Kind::Mod}.id("sdk.phaser").author("Open Stomp");
     os::Knob rate{"Rate", 0.05f, 5.0f, 0.5f, os::Unit::Hz, os::Taper::Log};
     os::Knob depth{"Depth", 0.0f, 1.0f, 0.8f, os::Unit::Percent};
     os::Knob feedback{"Feedback", 0.0f, 0.9f, 0.4f, os::Unit::Percent};

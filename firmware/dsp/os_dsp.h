@@ -1,11 +1,20 @@
 /* Open Stomp DSP chain: hardware-independent, shared by the firmware and the desktop harness.
- * Mono in, mono out, float samples in -1..1, any block size up to DSP_MAX_BLOCK
+ * Mono in; out mono, or stereo (build 77, out_stereo); float samples in -1..1, any block size up to DSP_MAX_BLOCK
  * (the cab only runs on multiples of 32).
  *
  * Chain: DC block -> the eight blocks in `order` (default Gate, Drive, Amp, Cab, EQ, Mod, Delay, Reverb)
  *        -> Output level -> global EQ -> safety limiter. The app loads the NAM model (nam_load) before audio starts.
  * Every field is read once per block and smoothed inside, so the UI may write them at any time.
- * On/off flags are floats (0 = off, 1 = on) so the UI treats every control the same way. */
+ * On/off flags are floats (0 = off, 1 = on) so the UI treats every control the same way.
+ *
+ * Stereo (out_stereo 1), as Helix does it: the chain starts mono (the input); an effect that plays stereo (a module
+ * with OSFX_FLAG_STEREO, fxh_stereo) makes it stereo from there on; a mono block after that plays the two sides' mix
+ * ((L + R) / 2) and its output goes to both (the chain is mono again). Mono blocks: the amp, the cab, the wah, the
+ * OD/FX types, every mono module; the gate detects on the mix and gates both sides alike. Both sides: the EQs, the
+ * output level, the duck, the global EQ; the limiter is linked. Where a block turns from stereo to mono or back (a
+ * type change, a module loading) the sides glide (10 ms). A change of out_stereo switches at the bottom of the
+ * chain's duck (as a new order; the first block after dsp_init takes it as it is). Mono (out_stereo 0) is the chain as
+ * before, sample for sample. */
 #pragma once
 #include <stdint.h>
 #ifdef __cplusplus
@@ -93,6 +102,16 @@ struct dsp_params {
     /* v73: the amp's engine: 0 Native (the NAM model), 1 Light (dsp/nam_light.h: falls back to passing through when
      * none is loaded, so the app sends 1 only with one loaded). A change crossfades over 20 ms. */
     float amp_light;
+    /* build 77: the output, 0 Mono (as before: out_r, tap_r copies of out, tap) or 1 Stereo (above); out_r: the right
+     * output (NULL: none: out alone); tap_r: the tap's right side (NULL: none). Appended: older callers' zero-filled
+     * params are mono, as before. */
+    float out_stereo;
+    float *out_r;
+    float *tap_r;
+    /* build 77: an installed module's knobs on the four main blocks (natural units, its own order: OSFX_MAX_KNOBS):
+     * 0 OD/FX, 1 Mod, 2 Delay, 3 Reverb, used instead of od_k / mod_k / delay_k / rev_k while the block's type is a
+     * module's number (>= OSFX_NUM_BASE). The copies (x[i]) take theirs in x[i].k. */
+    float mk[4][8];
 };
 
 void dsp_init(float fs);
@@ -100,6 +119,7 @@ void dsp_init(float fs);
  * the smoothed controls from silence, keeping the chain order: the next blocks fade in from nothing. Only while
  * dsp_process is not running (the tuner calls it while the chain is idle). */
 void dsp_reset(void);
+/* n samples of in through the chain: out (the left, in stereo) and, if p->out_r, the right */
 void dsp_process(const float *in, float *out, int n, const struct dsp_params *p);
 /* v59e: the dearest block since the last reset: its cycles (returned) and each instance's (each[0..DSP_INST); each[DSP_INST]:
  * the rest of dsp_process). Zero on the desktop. */

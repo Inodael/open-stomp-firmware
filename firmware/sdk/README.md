@@ -10,7 +10,7 @@ next.
 #include "os/osfx.h"
 
 struct Tremolo : os::Effect<Tremolo> {
-    static constexpr os::Info info{"Tremolo", os::Kind::Mod};
+    static constexpr os::Info info = os::Info{"Tremolo", os::Kind::Mod}.id("jane.tremolo").author("Jane");
     os::Knob rate{"Rate", 0.5f, 15, 5, os::Unit::Hz, os::Taper::Log};
     os::Knob depth{"Depth", 0, 1, 0.6f, os::Unit::Percent};
     os::Lfo lfo;
@@ -27,7 +27,8 @@ OS_EFFECT(Tremolo)
 `g++`, Python with numpy and soundfile, and for `bench` the firmware's toolchain (`nix develop` in `firmware/`).
 
 ```sh
-tools/osfx.py new "Fuzz Box" --kind drive          # fuzz_box.h, a starting point (drive, mod, delay or reverb)
+tools/osfx.py new "Fuzz Box" --kind drive --author Jane   # fuzz_box.h, a starting point (drive, mod, delay or
+                                                   # reverb; its id: jane.fuzz-box)
 tools/osfx.py info fuzz_box.h                      # its knobs, size and memory
 tools/osfx.py run fuzz_box.h di.wav out.wav gain=0.8 tone=30%
 tools/osfx.py run fuzz_box.h di.wav out.wav gain=0:1    # sweeps Gain across the file
@@ -37,18 +38,21 @@ tools/osfx.py build fuzz_box.h                     # fuzz_box.osfx: the module f
 ```
 
 - **run** plays a 48 kHz recording through the effect, switched on and settled, with the pedal's knob glide.
-  `--tail 3` adds three seconds of silence to hear a delay or reverb ring out.
+  `--tail 3` adds three seconds of silence to hear a delay or reverb ring out. A stereo effect writes a stereo
+  file (the recording on both sides); `--mono` plays it as a mono block instead.
 - **compare** plays the same recording and measures how far the result is from `REF`: say, a real pedal recorded
   playing that recording. It lines up the timing and level first, then gives what's left in dB and the difference
   by octave. `--fit` searches the named knobs for the settings that come closest.
 - **bench** builds the effect with the firmware's flags and runs it in the emulator of the pedal's processor. It
   gives instructions per block, code size and memory, with a rough share of the pedal's DSP. That share is only a
   guide: the firmware's own effects, measured on the pedal, take between 1,650 and 3,750 instructions per 1 %, so
-  the true figure can be up to twice or half of it.
+  the true figure can be up to twice or half of it. A stereo effect is measured both ways: as a mono block, and
+  stereo.
 
 - **build** compiles the effect for the pedal and writes the module file (below). It then loads the finished file
   in the emulator, with only the module's own code and memory present. If the effect touches anything else, runs
-  away or produces NaN, the build fails. The same run measures its cost and stack, which go into the file.
+  away or produces NaN, the build fails (a stereo effect: as a mono block and stereo). The same run measures its
+  cost (as a mono block) and stack, which go into the file, with its id, author and version.
 
 Knobs go by name, ignoring case and spaces. Percent knobs take `30%` or `0.3`; list knobs take a label
 (`mode=vibrato`).
@@ -62,6 +66,8 @@ Knobs go by name, ignoring case and spaces. Percent knobs take `30%` or `0.3`; l
 | `void block()` | At every block's start (LFOs, per-block values) |
 | `float sample(float x)` | Per sample. Or instead: |
 | `void run(const float *x, float *y, int n)` | The whole block (n ≤ 64, `y` may be `x`). Use it for oversampling or hand-tuned loops |
+| `void sample(float &l, float &r)` | A stereo effect (below), per sample: both sides in place. Or instead: |
+| `void run(const float *xl, const float *xr, float *yl, float *yr, int n)` | A stereo effect, the whole block |
 | `void reset()` | When switched on again: back to silence, keeping what `init()` worked out. Without it the host makes the effect afresh, `init()` included. Write it when `init()` does heavy work, such as a diode table |
 
 - **Knobs.** Declare them in the order the pedal shows them, up to 8. Each has a name, range, default and unit, a
@@ -70,10 +76,17 @@ Knobs go by name, ignoring case and spaces. Percent knobs take `30%` or `0.3`; l
   - A knob reads as a float: the value glided once per block toward where the knob is.
   - `ramp(knob)` slides from the last block's value to this one's across the samples, for gains that must not
     step.
-- **Info.** The name and kind (Drive, Mod, Delay, Reverb), plus options chained on:
+- **Info.** The name and kind (Drive, Mod, Delay, Reverb), plus options chained on
+  (`os::Info{"Fuzz Box", os::Kind::Drive}.id("jane.fuzz-box").author("Jane")`):
+  - `.id("jane.fuzz-box")`: what the pedal and presets know the effect by. `[a-z0-9]` then `[a-z0-9._-]`, at most
+    24 bytes; start it with your name. Keep it once the effect is out: installing the same id again replaces it.
+    `build` refuses an effect without one. A preset stores the id's number (`osfx_number`, `os/osfx_abi.h`).
+  - `.author("Jane")`: at most 15 characters, plain ASCII.
+  - `.version(2)`: 1 unless given; a newer version replaces an older one.
   - `.ring_out()`: the effect returns only its wet part. When switched off it stops being fed, and what it holds
     rings out (delays, reverbs).
   - `.warm(ms)`: after a restart, run this long silently before fading in, while the delay lines fill.
+  - `.stereo()`: the effect plays left and right (below).
 - **The host does the rest** (`os/slot.h`): On / Off fades, the restart, a tail ringing out, skipping an effect
   that is off. It does these the same way the firmware's own blocks do, folded into the effect's loop.
 - **Rules.**
@@ -82,6 +95,30 @@ Knobs go by name, ignoring case and spaces. Percent knobs take `30%` or `0.3`; l
   - Memory beyond the struct comes from `Host::alloc`.
 - **Speed.** Inside `sample()`, take ramps and other per-sample values before writing a delay line: after a write,
   the compiler re-reads the effect's members from memory.
+
+### Stereo
+
+The pedal's chain starts mono (the guitar). With Settings > Audio > Output on Stereo (the default since build 81), a stereo effect makes it
+stereo from there on, and a mono block after it plays the two sides' mix, `(L + R) / 2`, to both sides. With
+Output on Mono, every effect runs as a mono block.
+
+A stereo effect says `.stereo()` in its Info and writes `sample(float &l, float &r)` (or the stereo `run`). It gets:
+
+- both sides alike where the chain is still mono there (the host copies the left into the right);
+- the two sides as they are after another stereo effect.
+
+It may also write the mono `sample(float x)` or `run`: a mono block uses that and the right side's work is skipped.
+Without one, a mono block runs the stereo one with `r = l` and keeps the left.
+
+Make the left side the effect's mono sound and the right its partner, so that the mix still sounds right. The
+firmware's stereo effects keep their left side bit for bit what they play as a mono block. Feed a delay or reverb
+the mix of what comes in, and keep a stereo input's two sides apart in the dry path. `effects/chorus.h` (a second
+LFO a quarter turn on) and `effects/hall.h` (a second orthogonal mix of the same lines) are examples; `tools/osfx.py
+new --kind reverb` starts from one.
+
+The module call (`os/osfx_abi.h`, ABI 2): `chans` 1 is a mono block (`x` in and out; a stereo effect may leave the
+right side alone), `chans` 2 stereo (`x` left, `y` right, in place). Only a module flagged `OSFX_FLAG_STEREO` gets
+`chans` 2.
 
 ## Building blocks
 
@@ -109,7 +146,7 @@ works in an effect too: include `os/daisy.h` and use its parts as members, next 
 #include "os/daisy.h"
 
 struct AutoWah : os::Effect<AutoWah> {
-    static constexpr os::Info info{"Auto Wah", os::Kind::Drive};
+    static constexpr os::Info info = os::Info{"Auto Wah", os::Kind::Drive}.id("sdk.auto-wah").author("Open Stomp");
     os::Knob wah_amount{"Wah", 0.0f, 1.0f, 0.6f};
     daisysp::Autowah wah;
 
@@ -137,8 +174,9 @@ out its footswitch and LED code: the pedal switches the block on and off, with f
 ## Modules: effects the pedal loads
 
 A module file (`.osfx`, laid out in `os/osfx_abi.h`) holds an effect's compiled code, its knob list, its data and
-a list of the words to adjust for where it is loaded. It also records the memory, stack and cost it needs, with a
-CRC over the whole file. `os::Slot` is built into the module (`module/entry.cpp`), so a module does On / Off,
+a list of the words to adjust for where it is loaded. It also records the memory, stack and cost it needs, its id,
+author and version, and whether it is stereo, with a CRC over the whole file. Format 2 (build 77: a 128-byte header,
+ABI 2's `chans` and right side); the pedal refuses any other format or ABI. `os::Slot` is built into the module (`module/entry.cpp`), so a module does On / Off,
 tails and restarts the way built-in blocks do.
 
 On the pedal (`drivers/modfx.c`), the loader checks a file (format, CRC, every relocation) before writing
@@ -183,7 +221,18 @@ effect not in the chain takes no RAM, no code space and no CPU time.
   milliseconds, so a block plays dry for that long after a type change or a preset load. A new OD/FX engine first
   settles for 25 ms, unheard, so it comes in without a click.
 - **Build** (`tools/fxmods.py`, run by `make`): 29 modules from `dsp/modules/engine.cpp`, each checked in the
-  desktop emulator. They go in one pack (141 KB) in the resource area. Each module is 1.5 to 9.4 KB.
+  desktop emulator. They go in one pack (159 KB) in the resource area. Each module is 2 to 9.3 KB. Their ids are
+  `os.<name>` (`os.chorus`, `os.red-comp`, ...), their author Open Stomp.
+- **Stereo** (build 77, Output on Stereo): the left side of each is its mono sound, bit for bit; the right:
+  - Chorus: a second LFO a quarter turn on. Rotary: the horn and drum as heard from the other side (the horn's
+    delay swing and its level swing turned over, the drum's too).
+  - Mod Delay: the right's repeats modulated the other way.
+  - Room: Freeverb's right side (allpasses 23 samples longer, the combs' mix turned over in alternate lines).
+    Hall: a second orthogonal mix of its eight lines. Plate and Shimmer: the difference of the plate's two outputs
+    (the left: their sum). Spring: its two springs mixed the other way round.
+  - Tremolo, Digital, Analog, Tape and Reverse Delay: their repeats (the delays, fed the mix) or their swing (the
+    tremolo) go to both sides; a stereo input's two sides pass through apart.
+  - The rest (every OD/FX type, Vibrato, Flanger, Phaser, Uni-Vibe, Env Filter, Detune) are mono blocks.
 - **Memory**: the code pool is the ITCM after the firmware (77 KB; all 11 slots at their largest need about 60 KB).
   The modules' RAM is 4 MB of SDRAM from 0x80300000 (MPU region 15), which pushes the looper to 0x80700000.
 - **When one fails**: the block plays dry and the screen names the effect and why. The `mods` USB command lists
@@ -191,7 +240,8 @@ effect not in the chain takes no RAM, no code space and no CPU time.
 - **Tested** by `tests/fxdsp_check.py`. It runs the pedal's DSP chain on QEMU's Cortex-M7 twice, with the pedal's
   MPU and interrupt layout: once with every engine a module from the pack, once with them compiled in. The session
   covers every type of every block, On / Off, moving knobs, a free chain's extra instances, a preset change and
-  instances leaving the chain. The two runs match sample for sample.
+  instances leaving the chain. The two runs match sample for sample, both sides, with the output Mono and Stereo;
+  Mono gives what build 76 gave, bit for bit.
 
 ## Status
 
@@ -209,14 +259,16 @@ one per block. Two checks compare them with the firmware's own code, and both ar
   |---|---|---|---|
   | OD/FX | Red Drive | 31,668 | 30,566 (-3.5 %) |
   | OD/FX | Red Comp | 3,963 | 3,857 (-2.7 %) |
-  | Mod | Chorus | 3,072 | 2,859 (-6.9 %) |
-  | Mod | Phaser | 3,612 | 3,651 (+1.1 %) |
-  | Mod | Detune | 5,353 | 5,542 (+3.5 %) |
-  | Delay | Analog Delay | 3,471 | 3,619 (+4.3 %) |
-  | Delay | Reverse Delay | 3,832 | 3,919 (+2.3 %) |
-  | Reverb | Hall | 23,880 | 24,097 (+0.9 %) |
+  | Mod | Chorus | 3,072 | 2,855 (-7.1 %) |
+  | Mod | Phaser | 3,612 | 3,644 (+0.9 %) |
+  | Mod | Detune | 5,353 | 5,535 (+3.4 %) |
+  | Delay | Analog Delay | 3,451 | 3,614 (+4.7 %) |
+  | Delay | Reverse Delay | 3,864 | 3,914 (+1.3 %) |
+  | Reverb | Hall | 23,710 | 24,092 (+1.6 %) |
 
-  The check fails above +5 %. Each effect compiles to 1.2 to 4.5 KB of code.
+  The check fails above +5 %. Since build 77 the Analog Delay with its knobs moving is over: +5.3 % (it was +4.9 %),
+  as the firmware's own got 20 instructions cheaper (the same code; the compiler lays it out differently now that
+  it has a stereo loop beside it). Each effect compiles to 1.2 to 4.5 KB of code.
 
 Besides the rewrites, `effects/rodent.h` is an example written from a circuit instead: the classic LM308
 op-amp distortion, built part by part. That means a gain stage whose two RC legs and gain-bandwidth set the tone,

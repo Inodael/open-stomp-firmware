@@ -47,6 +47,7 @@
 #include "looper.h"
 #include "drums.h"
 #include "fxmods.h"                                        /* v75: every effect type a module */
+#include "fxstore.h"                                       /* v77: installed modules, the registry */
 #include "modfx.h"
 #include "fx_host.h"
 #define NAM_TARGET_LOUDNESS -18.0f                     /* level matching target (metadata loudness) */
@@ -114,7 +115,8 @@ static volatile float rev_kv[5][4] = {{0.5f, 0.6f, 0.3f}, {0.5f, 20, 0.5f, 0.35f
  * USB upload of that kind (RAM, until power-off). A slot image (tools/nam2os.py slot_image) is
  * received into rx_buf, verified completely, then copied to the picker's usb_image. */
 #define SLOT_HDR 72u
-#define UPLOAD_MAX 16512u                                 /* the largest image: an IR of IR_MAX samples */
+#define UPLOAD_MAX FXSTORE_FILE_MAX                        /* the largest image: an installed module (v77; an IR of
+                                                              IR_MAX samples: 16512) */
 #define NAM_IMAGE_MAX 12288u
 #define IR_IMAGE_MAX (SLOT_HDR + 16u + 4u * IR_MAX)
 #define M_SLOT0  0
@@ -124,7 +126,7 @@ static volatile float rev_kv[5][4] = {{0.5f, 0.6f, 0.3f}, {0.5f, 20, 0.5f, 0.35f
 static uint8_t rx_buf[UPLOAD_MAX] OCRAM_BUF;             /* uploads; also slot loads */
 static uint8_t usb_nam_image[NAM_IMAGE_MAX] OCRAM_BUF;
 static uint8_t usb_ir_image[IR_IMAGE_MAX] OCRAM_BUF;
-static struct { int active; uint32_t len, got, crc, last_ms; int ble; uint32_t dw; } up;   /* ble: the data comes through the tunnel (v48); dw: v67 datawrite, its offset + 1 */
+static struct { int active; uint32_t len, got, crc, last_ms; int ble; uint32_t dw; int fx; } up;   /* fx: v77 fxput */   /* ble: the data comes through the tunnel (v48); dw: v67 datawrite, its offset + 1 */
 static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static int data_restored;                                 /* v67: after a datawrite: settings are no longer saved (restart) */
 static int out_ble;                                         /* v48: the command running came through the tunnel */
@@ -406,6 +408,8 @@ static const char *const chain_name[NINST] = {"gate", "drive", "amp", "cab", "eq
 /* v58: the extra copies' values (DSP_XKIND: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb): on, type, and that type's
  * controls in the main block's order (chain.h xslot; a delay: k[4] its time, k[5] its tap note) */
 static volatile float x_on[DSP_NX], x_type[DSP_NX], xk[DSP_NX][DSP_XK];
+static volatile float mk[4][OSFX_MAX_KNOBS];             /* v77: an installed module's knobs on the main OD/FX, Mod,
+                                                              Delay, Reverb (its own units) */
 static volatile float s_ovl_guard = 1;                      /* Settings > Chain > Overload guard */
 static volatile float s_def_amp = 0, s_def_cab = 0;         /* v73: Settings > Amp and Cab: new blocks' Mode / Length */
 static volatile float s_ovl_grace = 1;                      /* v59g: Settings > Chain > Overload: wait after a switch */
@@ -419,11 +423,18 @@ static volatile int preset_cut;                             /* v59e: a preset ch
 static volatile int ovl_veto, ovl_veto_pct;                 /* interrupt -> main loop: 1 + the block it kept off */
 static volatile float *const ITCM_RO base_on[DSP_BLOCKS] = {   /* (ovl_guard: the audio interrupt) */
     &gate_on, &drive_on, &amp_on, &cab_on, &eq_on, &mod_on, &delay_on, &rev_on};
+#define FX_TYPE_VIEWS                                      /* v77: the effect blocks' Type rows (fxtypes.h) */
+static const struct ui_param *od_variant(uint8_t *n), *mod_variant(uint8_t *n), *dly_variant(uint8_t *n),
+                             *rev_variant(uint8_t *n);
 #include "blocks.h"
 
 /* DSP interrupt, one block: the chain to both sides; USB: the chain before the master level goes to the computer
- * (mono on both channels, like stock), the computer's playback is mixed in, scaled by the master level. */
+ * (mono on both channels, like stock), the computer's playback is mixed in, scaled by the master level.
+ * Build 77: Settings > Audio > Output: Stereo (out_st): the chain's left and right to the outputs (dsp_params
+ * out_stereo, os_dsp.h), USB's Processed too (rec_tap, rec_tap_r); Both: their mix left, dry right. The looper
+ * records the mix and plays to both. Mono: as before. */
 static float rec_tap[AUDIO_BLOCK_MAX], usb_l[AUDIO_BLOCK_MAX], usb_r[AUDIO_BLOCK_MAX];
+static float rec_tap_r[AUDIO_BLOCK_MAX];
 static float tin[AUDIO_BLOCK_MAX], rec_l[AUDIO_BLOCK_MAX], rec_r[AUDIO_BLOCK_MAX];
 static float usb_level, bt_level;
 /* The module's line level: a -20 dB tone at full volume arrives at -28 dB, so +6 dB brings a phone near USB's level */
@@ -431,6 +442,7 @@ static float usb_level, bt_level;
 static volatile int bt_audio;                              /* v48c: Bluetooth audio mixed in (module ready, setting on) */
 static volatile float in_gain, rec_gain, play_gain, monitor;   /* Settings (prefs_apply) */
 static volatile int rec_src;
+static volatile int out_st;                                /* build 77: the output is stereo (prefs_apply) */
 static volatile float s_play_knob, s_wrap;
 /* ---- tuner (v39): both footswitches. The outputs crossfade (TUN_FADE_S) from the chain to the dry input at the master
  * level (or to silence: Settings > Tuner > Output), while the chain's input fades out; once there, the chain rests
@@ -538,7 +550,7 @@ __attribute__((noipa)) static void ovl_guard(int cn)       /* (the audio interru
 
 static void proc(const float *in, float *out_l, float *out_r, int n)
 {
-    int loop_pre = s_loop_pos > 0.5f;
+    int loop_pre = s_loop_pos > 0.5f, two = out_st;
     const float *dry = in;                                 /* the input as it arrives (USB: Record dry) */
     float x0 = s_tun, st = (float)n / (48000.0f * TUN_FADE_S), x1 = tun_req ? x0 + st : x0 - st;
     x1 = x1 < 0.0f ? 0.0f : x1 > 1.0f ? 1.0f : x1;
@@ -550,6 +562,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
     if (x0 >= 1.0f && x1 >= 1.0f) {                        /* the tuner alone: the chain rests */
         tun_idle = 1;
         for (int i = 0; i < n; i++) { out_l[i] = dry[i] * (g0 + (g1 - g0) * (float)(i + 1) * inv); rec_tap[i] = dry[i] * tg; }
+        if (two) for (int i = 0; i < n; i++) { out_r[i] = out_l[i]; rec_tap_r[i] = rec_tap[i]; }
         if (loop_pre) looper_process(&LP, dry, loop_out, n);   /* (its time runs on; the chain rests: not heard) */
     } else {
         tun_idle = 0;
@@ -569,7 +582,10 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
                                eq_on, {0, 0, 0, 0}, mod_on, 0, 0, 0,
                                rev_on, 0, 0, 0, {0}, rec_tap, od_type, {0, 0, 0, 0},
                                0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0},     /* (EQ, global EQ, mod / delay / reverb: below) */
-                               cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run};
+                               cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run,
+                               two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}};   /* (mk: below) */
+        for (int b = 0; b < 4; b++)                        /* v77: installed modules' knobs on the main blocks */
+            for (int j = 0; j < OSFX_MAX_KNOBS; j++) p.mk[b][j] = mk[b][j];
         if (preset_cut) { p.cut = 1; preset_cut = 0; }     /* v59e: the first block after a preset change */
         for (int k = 0; k < DSP_BLOCKS; k++) p.order[k] = (int8_t)k;
         int cn = chain_len;                                /* v58: the chain as a list (fixed: the eight) */
@@ -590,6 +606,9 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
         int mt = (int)(mod_type + 0.5f), dt = (int)(delay_type + 0.5f), rt = (int)(rev_type + 0.5f);
         mt = mt < 0 || mt > 8 ? 0 : mt; dt = dt < 0 || dt > 4 ? 0 : dt; rt = rt < 0 || rt > 4 ? 0 : rt;
         p.mod_type = (float)mt; p.delay_type = (float)dt; p.rev_type = (float)rt;
+        if (mod_type >= (float)OSFX_NUM_BASE) p.mod_type = mod_type;    /* v77: an installed module (its number) */
+        if (delay_type >= (float)OSFX_NUM_BASE) p.delay_type = delay_type;
+        if (rev_type >= (float)OSFX_NUM_BASE) p.rev_type = rev_type;
         for (int k = 0; k < 5; k++) p.mod_k[k] = mod_kv[mt][k];
         for (int k = 0; k < 4; k++) { p.delay_k[k] = dly_kv[dt][k]; p.rev_k[k] = rev_kv[rt][k]; }
         dsp_process(in, out_l, n, &p);
@@ -598,19 +617,28 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
                 float x = x0 + (x1 - x0) * (float)(i + 1) * inv, g = g0 + (g1 - g0) * (float)(i + 1) * inv;
                 out_l[i] = out_l[i] * (1.0f - x) + dry[i] * g * x;
                 rec_tap[i] = rec_tap[i] * (1.0f - x) + dry[i] * tg * x;
+                if (two) {
+                    out_r[i] = out_r[i] * (1.0f - x) + dry[i] * g * x;
+                    rec_tap_r[i] = rec_tap_r[i] * (1.0f - x) + dry[i] * tg * x;
+                }
             }
     }
-    if (!loop_pre) {                                       /* the looper after the chain */
+    if (!loop_pre) {                                       /* the looper after the chain (stereo: records the mix) */
         float k = kn > 0.05f ? kn : 0.05f, ik = 1.0f / k, lg = loop_gain * kn;
-        for (int i = 0; i < n; i++) loop_in[i] = out_l[i] * ik;
+        if (two) for (int i = 0; i < n; i++) loop_in[i] = 0.5f * (out_l[i] + out_r[i]) * ik;
+        else for (int i = 0; i < n; i++) loop_in[i] = out_l[i] * ik;
         looper_process(&LP, loop_in, loop_out, n);
         for (int i = 0; i < n; i++) out_l[i] += loop_out[i] * lg;
+        if (two) for (int i = 0; i < n; i++) out_r[i] += loop_out[i] * lg;
     }
     DR.level = dr_gain * g1;                               /* v51 (g1: the master knob; 0 while tuning muted) */
     drums_process(&DR, dr_out, n);
     const float *rl = rec_src == 1 ? dry : rec_tap, *rr = rec_src == 0 ? rec_tap : dry;   /* processed / dry / both */
     float rg = rec_gain;
+    if (two && rec_src == 0) rr = rec_tap_r;               /* stereo: Processed is both sides */
     for (int i = 0; i < n; i++) { rec_l[i] = rl[i] * rg; rec_r[i] = rr[i] * rg; }
+    if (two && rec_src == 2)                               /* stereo, Both: their mix left, dry right */
+        for (int i = 0; i < n; i++) rec_l[i] = 0.5f * (rec_tap[i] + rec_tap_r[i]) * rg;
     usb_audio_record(rec_l, rec_r, n);
     usb_audio_play(usb_l, usb_r, n);
     float u0 = usb_level, u1 = (s_play_knob > 0.5f ? kn : 1.0f) * play_gain, du = (u1 - u0) / (float)n, mon = monitor;
@@ -619,8 +647,9 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
     audio_aux(&bl, &br);
     for (int i = 0; i < n; i++) {
         float g = u0 + du * (float)(i + 1), gb = b0 + db * (float)(i + 1), x = out_l[i] * mon + dr_out[i];
+        float xr = two ? out_r[i] * mon + dr_out[i] : x;
         out_l[i] = x + usb_l[i] * g + bl[i] * gb;
-        out_r[i] = x + usb_r[i] * g + br[i] * gb;
+        out_r[i] = xr + usb_r[i] * g + br[i] * gb;
     }
     usb_level = u1;
     bt_level = b1;
@@ -741,9 +770,37 @@ static char *fmt_fix(char *o, int32_t v, int dec)
     *o = 0;
     return o;
 }
+/* a key's value in thousandths; from a million on (colours, v77 installed modules' numbers: past int32 in
+ * thousandths) whole, ".000" */
+static char *fmt_val(char *o, float v)
+{
+    if (v >= 1e6f || v <= -1e6f) {                          /* (from 2^23 on a float is whole: + 0.5 would round up) */
+        if (v < 0) { *o++ = '-'; v = -v; }
+        return put(fmt_u(o, (uint32_t)(v < 8388608.0f ? v + 0.5f : v)), ".000");
+    }
+    return fmt_fix(o, (int32_t)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f)), 3);
+}
 static char *fmt_hex(char *o, uint32_t v)
 {
     for (int i = 7; i >= 0; i--) { uint32_t n = (v >> (4 * i)) & 0xF; *o++ = (char)(n < 10 ? '0' + n : 'a' + n - 10); }
+    *o = 0;
+    return o;
+}
+static const char *parse_u(const char *s, uint32_t *out)   /* v77: decimal digits (all of a u32) -> past them */
+{
+    uint32_t v = 0;
+    for (; *s >= '0' && *s <= '9'; s++) v = v * 10u + (uint32_t)(*s - '0');
+    *out = v;
+    return s;
+}
+static char *put_pct(char *o, const char *s)              /* v77: s, any byte outside A-Za-z0-9._- as %XX */
+{
+    for (; *s; s++) {
+        char ch = *s;
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' ||
+            ch == '-') *o++ = ch;
+        else { *o++ = '%'; *o++ = "0123456789ABCDEF"[(uint8_t)ch >> 4]; *o++ = "0123456789ABCDEF"[ch & 15]; }
+    }
     *o = 0;
     return o;
 }
@@ -866,7 +923,32 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     {"fuzz_gain", &od_k[8][0], 0, 1, 8}, {"fuzz_tone", &od_k[8][1], 0, 1, 8}, {"fuzz_output", &od_k[8][2], 0, 1, 8},
     {"stdrive_volume", &od_k[9][0], 0, 1, 9}, {"stdrive_gain", &od_k[9][1], 0, 1, 9}, {"stdrive_filter", &od_k[9][2], 0, 1, 9},
     {"cab_lcut", &cab_lcut, EQ_LCUT_OFF, 1000, 0}, {"cab_hcut", &cab_hcut, 1000, EQ_HCUT_OFF, 0},   /* v39 (older presets: off) */
+    /* v77: an installed module's knobs (od 90..93: shown while that block plays one); the copies' last four */
+#define MK(p, b) {p "_m0", &mk[b][0], -1e6f, 1e6f, 90 + b}, {p "_m1", &mk[b][1], -1e6f, 1e6f, 90 + b}, \
+    {p "_m2", &mk[b][2], -1e6f, 1e6f, 90 + b}, {p "_m3", &mk[b][3], -1e6f, 1e6f, 90 + b}, \
+    {p "_m4", &mk[b][4], -1e6f, 1e6f, 90 + b}, {p "_m5", &mk[b][5], -1e6f, 1e6f, 90 + b}, \
+    {p "_m6", &mk[b][6], -1e6f, 1e6f, 90 + b}, {p "_m7", &mk[b][7], -1e6f, 1e6f, 90 + b}
+    MK("od", 0), MK("mod", 1), MK("dly", 2), MK("rev", 3),
+    XKEY("drive2", 0, 4), XKEY("drive2", 0, 5), XKEY("drive2", 0, 6), XKEY("drive2", 0, 7),
+    XKEY("drive3", 1, 4), XKEY("drive3", 1, 5), XKEY("drive3", 1, 6), XKEY("drive3", 1, 7),
+    XKEY("mod2", 4, 5), XKEY("mod2", 4, 6), XKEY("mod2", 4, 7), XKEY("mod3", 5, 5), XKEY("mod3", 5, 6), XKEY("mod3", 5, 7),
+    XKEY("delay2", 6, 6), XKEY("delay2", 6, 7), XKEY("delay3", 7, 6), XKEY("delay3", 7, 7),
+    XKEY("rev2", 8, 4), XKEY("rev2", 8, 5), XKEY("rev2", 8, 6), XKEY("rev2", 8, 7),
 };
+/* v77: a block's type: a factory index (as the key's range says) or an installed module's number (exact in a float) */
+static int type_key(unsigned k)
+{
+    volatile float *v = keys[k].v;
+    return v == &od_type || v == &mod_type || v == &delay_type || v == &rev_type ||
+           (v >= &x_type[0] && v < &x_type[DSP_NX] && v != &x_type[2] && v != &x_type[3] && v != &x_type[DSP_WAH]);
+}
+static float key_clamp(unsigned k, float v)               /* (NaN: its low end) */
+{
+    if (type_key(k) && v >= (float)OSFX_NUM_BASE && v < 16777216.0f) return (float)(int32_t)v;
+    if (!(v >= keys[k].lo)) v = keys[k].lo;
+    if (v > keys[k].hi) v = keys[k].hi;
+    return v;
+}
 #define NKEYS (sizeof keys / sizeof keys[0])
 /* (v58: more keys than a preset holds: a preset stores the values that differ from the defaults, p_save_named) */
 #define SDRAM_KEYS __attribute__((section(".tuner.keys"), aligned(4)))   /* (v58: DTCM is full; not zeroed: set at start) */
@@ -1015,10 +1097,7 @@ static int p_load_(int i, int record)                     /* record: remember it
     for (uint32_t j = 0; j < pbuf.n; j++)
         for (unsigned k = 0; k < NKEYS; k++)
             if (keyeq(pbuf.e[j].key, keys[k].key)) {
-                float v = pbuf.e[j].v;
-                if (!(v >= keys[k].lo)) v = keys[k].lo;       /* also NaN */
-                if (v > keys[k].hi) v = keys[k].hi;
-                *keys[k].v = v;
+                *keys[k].v = key_clamp(k, pbuf.e[j].v);       /* (also NaN) */
             }
     scenes_reset();                                        /* scene 1 = the above; 2..4: it, plus their own values */
     for (uint32_t j = 0; j < pbuf.n; j++) {
@@ -1027,10 +1106,7 @@ static int p_load_(int i, int record)                     /* record: remember it
         if (c < 1 || c >= SCENES) continue;
         for (unsigned k = 0; k < NKEYS; k++)
             if (key_scened(k) && keyeq(key + 1, keys[k].key)) {
-                float v = pbuf.e[j].v;
-                if (!(v >= keys[k].lo)) v = keys[k].lo;
-                if (v > keys[k].hi) v = keys[k].hi;
-                sc_saved[c][k] = sc_live[c][k] = v;
+                sc_saved[c][k] = sc_live[c][k] = key_clamp(k, pbuf.e[j].v);
                 scene_vals++;
             }
     }
@@ -1145,6 +1221,9 @@ __attribute__((noipa)) static int p_create(int i, int fr)   /* noipa: tests call
 }
 static const struct ui_presets ui_p = {PRESET_COUNT, p_name, p_current, p_edited, p_gen, p_load, p_save, p_create};
 static int ctl_key_of(volatile float *v);
+static const struct ui_param *kind_rows(int kind, int t, uint8_t *n);   /* (chain.h) */
+static int xslot(int kind, const volatile float *v);
+#include "fxtypes.h"                                       /* v77: Type rows from the registry */
 #include "chain.h"                                         /* v58: the free chain */
 
 /* ---- pedal settings (SYS page): not part of presets; saved by name in their own flash sector -------
@@ -1190,6 +1269,8 @@ static volatile float s_list_hold = 0;
 static volatile float s_show_scn = 0;
 /* Audio */
 static volatile float s_in_trim = 0, s_ovl = 1, s_monitor = 1;
+static volatile float s_out_stereo = 1;                    /* build 77: Settings > Audio > Output: 0 Mono, 1 Stereo
+                                                              (Stereo by default since build 81) */
 /* display speed (v35, analysis/ui-speed.md; USB only): the SDRAM's memory types (mem.h: 0 Device as the boot program
  * leaves it, 1 uncached, 2 write-through, 3 write-back) for the framebuffer and the delay line, the panel's DMA,
  * sending only changed pixels */
@@ -1222,6 +1303,7 @@ LABELS(lab_list_load, "On press", "As you turn")
 LABELS(lab_module, "Open the page", "Switch on/off")
 LABELS(lab_boot, "Last used", "First saved", "None")
 LABELS(lab_rec, "Processed", "Dry (DI)", "Both (L/R)")
+LABELS(lab_out, "Mono", "Stereo")                          /* build 77 */
 LABELS(lab_low_bat, "Off", "5%", "10%", "20%")
 LABELS(lab_tun_out, "Dry signal (DI)", "Mute")
 LABELS(lab_fs_mode, "Presets", "Scenes", "Stomp", "Looper")
@@ -1398,6 +1480,7 @@ static const struct ui_param g_audio[] = {
     {"Input trim", &s_in_trim, -12, 12, 1, UI_DB, 0, 0},
     {"Overload protection", &s_ovl, 0, 1, 1, UI_ONOFF, 0, 0},
     {"Pedal sound to outputs", &s_monitor, 0, 1, 1, UI_ONOFF, 0, 0},
+    {"Output", &s_out_stereo, 0, 1, 1, UI_LIST, 0, lab_out},   /* build 77 */
 };
 static const struct ui_param g_usb[] = {
     {"Record", &s_rec_src, 0, 2, 1, UI_LIST, 0, lab_rec},
@@ -1600,6 +1683,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"show_scenes", &s_show_scn, 0, 1}, {"fs_wrap", &s_wrap, 0, 1},
     {"fs_lights", &s_fs_lights, 0, 1}, {"boot_preset", &s_boot_preset, 0, 2},
     {"in_trim", &s_in_trim, -12, 12}, {"ovl_auto", &s_ovl, 0, 1}, {"monitor", &s_monitor, 0, 1},
+    {"out_stereo", &s_out_stereo, 0, 1},                   /* build 77 */
     {"rec_src", &s_rec_src, 0, 2}, {"rec_db", &s_rec_db, -12, 12}, {"play_level", &s_play, 0, 1},
     {"play_knob", &s_play_knob, 0, 1}, {"low_bat", &s_low_bat, 0, 3},
     {"tuner_out", &s_tun_out, 0, 1}, {"tuner_ref", &s_tun_ref, 430, 450},
@@ -1719,6 +1803,7 @@ static const char *act_reset(int run)
 /* settings the audio interrupt uses, worked out in the main loop */
 static volatile float in_gain = 1, rec_gain = 1, play_gain = 1, monitor = 1;
 static volatile int rec_src = 0;
+static volatile int out_st = 0;
 static float db_gain(float db)                             /* whole dB (no libm) */
 {
     int n = (int)(db < 0 ? -db + 0.5f : db + 0.5f);
@@ -1772,6 +1857,7 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
     float bpm = follow && tap_beat ? 60000.0f / (float)tap_beat : s_dr_bpm;
     DR.bpm = bpm < 40.0f ? 40.0f : bpm > 240.0f ? 240.0f : bpm;   /* (as the setting: what plays is what shows) */
     rec_src = sidx(&s_rec_src);
+    out_st = s_out_stereo > 0.5f;
     monitor = s_monitor > 0.5f ? 1.0f : 0.0f;
     play_gain = s_play;
 }
@@ -1913,8 +1999,7 @@ static int ctl_key_of(volatile float *v)                   /* keys[] index of a 
 static void ctl_set(int k, float v, int src)               /* preset key k, clamped (NaN: its low end) */
 {
     if (k < 0 || k >= (int)NKEYS) return;
-    if (!(v >= keys[k].lo)) v = keys[k].lo;
-    if (v > keys[k].hi) v = keys[k].hi;
+    v = key_clamp((unsigned)k, v);
     if (*keys[k].v != v) { *keys[k].v = v; ctl_src_k[k] = (uint8_t)src; }
 }
 /* load preset i (0-based) and show it like a footswitch does; returns i, or -1 (empty, no flash, not read) */
@@ -2001,12 +2086,12 @@ static void midi_send(uint8_t st, uint8_t d1, uint8_t d2)  /* a channel message 
 
 static SDRAM_KEYS float ctl_last[NKEYS];
 static int ctl_last_preset = -2, ctl_last_tuner = -1, ctl_last_scene, ctl_started;
-static void ctl_event(const char *k, int32_t v1000, int src)
+static void ctl_event(const char *k, float v, int src)
 {
     if (!ctl_events || src == SRC_USB) return;
     char b[48], *o = put(b, "ev ");
     o = put(o, k); *o++ = '=';
-    o = fmt_fix(o, v1000, 3);
+    o = fmt_val(o, v);
     put(o, src == SRC_MIDI ? " midi\r\n" : "\r\n");
     usb_write(b);
     ble_text(b);                                           /* v48: the Manager over Bluetooth too, when there */
@@ -2023,7 +2108,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
     int preset = preset_cur != ctl_last_preset;
     if (preset) {                                          /* one event for the lot, not one per key */
         ctl_last_preset = preset_cur;
-        ctl_event("preset", (int32_t)(preset_cur + 1) * 1000, ctl_src_preset);
+        ctl_event("preset", (float)(preset_cur + 1), ctl_src_preset);
         if (s_jump_scn > 0.5f && sidx(&s_fs_mode) == 0 && preset_cur >= 0 && fs_mode_ok(1)) {   /* v43 */
             s_fs_mode = 1;
         }
@@ -2034,7 +2119,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
     if (scene) {
         ctl_last_scene = scene_cur;
         if (!preset) {
-            ctl_event("scene", (int32_t)(scene_cur + 1) * 1000, ctl_src_scene);
+            ctl_event("scene", (float)(scene_cur + 1), ctl_src_scene);
             if (ctl_src_scene != SRC_MIDI) midi_send(0xB0, MIDI_CC_SCENE, (uint8_t)scene_cur);
         }
     }
@@ -2045,7 +2130,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
         if (v != ctl_last[k]) {
             ctl_last[k] = v;
             if (!preset) {
-                ctl_event(keys[k].key, (int32_t)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f)), ctl_src_k[k]);
+                ctl_event(keys[k].key, v, ctl_src_k[k]);
                 if (ctl_src_k[k] != SRC_MIDI) cc_send_key((int)k, v);   /* v55: its CCs */
                 if (ctl_src_k[k] != SRC_MIDI)
                     for (unsigned b = 0; b < NBLOCKS; b++)
@@ -2056,7 +2141,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
     }
     if (tun_on != ctl_last_tuner) {
         ctl_last_tuner = tun_on;
-        ctl_event("tuner", tun_on * 1000, ctl_src_tuner);
+        ctl_event("tuner", (float)tun_on, ctl_src_tuner);
         if (ctl_src_tuner != SRC_MIDI) midi_send(0xB0, MIDI_CC_TUNER, tun_on ? 127 : 0);
     }
     ctl_src_tuner = SRC_PEDAL;
@@ -2187,10 +2272,7 @@ __attribute__((noinline)) static void command(const char *c)
         for (unsigned i = 0; i < NSKEYS; i++) {
             ROOM();
             o = put(o, i ? " " : "settings "); o = put(o, skeys[i].key); *o++ = '=';
-            float v = *skeys[i].v;                         /* (v57b: colours, up to 16777215: whole, not past int32 in
-                                                              thousandths) */
-            if (v >= 1e6f || v <= -1e6f) { if (v < 0) { *o++ = '-'; v = -v; } o = put(fmt_u(o, (uint32_t)(v + 0.5f)), ".000"); }
-            else o = fmt_fix(o, (int32_t)(v * 1000.0f), 3);
+            o = fmt_val(o, *skeys[i].v);                   /* (v57b: colours, up to 16777215: whole) */
             o = put(o, *skeys[i].v == set_saved[i] ? "" : " (not saved yet)");
         }
         goto done;
@@ -2382,7 +2464,7 @@ __attribute__((noinline)) static void command(const char *c)
         uint32_t len = (uint32_t)fl, a = (uint32_t)fo;
         if (dw ? (out_ble || !flash_ok || (a | len) & 0xFFFu || !len || len > 0x4000u || !flash_writable(a, len))
                : (len < SLOT_HDR || len > UPLOAD_MAX)) { o = put(o, dw ? "err datawrite range" : "err upload size"); goto done; }
-        up.active = 1; up.ble = out_ble; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = dw ? a + 1 : 0;
+        up.active = 1; up.ble = out_ble; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = dw ? a + 1 : 0; up.fx = 0;
         o = put(o, "ready");
         goto done;
     }
@@ -2430,6 +2512,66 @@ __attribute__((noinline)) static void command(const char *c)
                 o = put(o, ",addr="); o = fmt_hex(o, fi.addr);
             }
         }
+        goto done;
+    }
+    if (word(c, "fxlist")) {                               /* v77: the modules the pedal knows (fxinfo: each one) */
+        o = put(o, "fxlist n="); o = fmt_u(o, (uint32_t)fxreg_count());
+        o = put(o, " store="); o = fmt_u(o, (uint32_t)fxstore_used()); *o++ = '/'; o = fmt_u(o, FXSTORE_PLACES);
+        o = put(o, " max="); o = fmt_u(o, FXSTORE_FILE_MAX);
+        o = put(o, " format="); o = fmt_u(o, OSFX_FORMAT); o = put(o, " abi="); o = fmt_u(o, OSFX_ABI);
+        goto done;
+    }
+    if ((r = word(c, "fxinfo"))) {
+        uint32_t i = 0;
+        const char *q = r;
+        while (*q == ' ') q++;
+        const struct fxreg *g = *q >= '0' && *q <= '9' ? (q = parse_u(q, &i), fxreg_at((int)i)) : 0;
+        if (!g) { o = put(o, "err fxinfo <i>"); goto done; }
+        static const char *const ITCM_RO wh[4] = {"factory", "installed", "hidden", "replaced"};
+        o = put(o, "fxinfo i="); o = fmt_u(o, i);
+        o = put(o, " num="); o = fmt_u(o, g->num); o = put(o, " val="); o = fmt_u(o, (uint32_t)g->val);
+        o = put(o, " kind="); o = fmt_u(o, g->kind); o = put(o, " flags="); o = fmt_u(o, g->flags);
+        o = put(o, " ver="); o = fmt_u(o, g->version); o = put(o, " where="); o = put(o, wh[g->where & 3]);
+        o = put(o, " size="); o = fmt_u(o, g->size); o = put(o, " cost="); o = fmt_u(o, g->cost);
+        o = put(o, " id="); o = put_pct(o, g->id); o = put(o, " name="); o = put_pct(o, g->name);
+        o = put(o, " author="); o = put_pct(o, g->author);
+        o = put(o, " knobs="); o = fmt_u(o, g->nknobs);
+        for (int k = 0; k < g->nknobs; k++) {
+            const struct osfx_knob *kn = &g->knob[k];
+            ROOM();
+            o = put(o, " k"); o = fmt_u(o, (uint32_t)k); *o++ = '='; o = put_pct(o, kn->name);
+            *o++ = ','; o = fmt_val(o, kn->lo); *o++ = ','; o = fmt_val(o, kn->hi);
+            *o++ = ','; o = fmt_val(o, kn->def);
+            *o++ = ','; o = fmt_u(o, kn->unit); *o++ = ','; o = fmt_u(o, kn->taper); *o++ = ',';
+            for (int j = 0; j < kn->nlabels; j++) { ROOM(); if (j) *o++ = ';'; o = put_pct(o, fxreg_knob_label(g, k, j)); }
+        }
+        goto done;
+    }
+    if ((r = word(c, "fxput"))) {                          /* v77: install a module: fxput <len> <crc32>, then the file */
+        uint32_t len = 0, crc = 0;
+        const char *q = r;
+        while (*q == ' ') q++;
+        q = parse_u(q, &len);
+        while (*q == ' ') q++;
+        if (!(*q >= '0' && *q <= '9')) { o = put(o, "err fxput <len> <crc32>"); goto done; }
+        parse_u(q, &crc);
+        if (out_ble || !flash_ok || len < sizeof(struct osfx_header) || len > FXSTORE_FILE_MAX) { o = put(o, "err fxput size"); goto done; }
+        up.active = 1; up.ble = 0; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = 0; up.fx = 1;
+        o = put(o, "ready");
+        goto done;
+    }
+    if ((r = word(c, "fxdel")) || (r = word(c, "fxrestore"))) {   /* v77: delete one (a factory one: hidden); show one
+                                                                         hidden factory one again, or (no number) all */
+        uint32_t num = 0;
+        const char *q = r;
+        while (*q == ' ') q++;
+        int del = c[2] == 'd';
+        if (del && !(*q >= '0' && *q <= '9')) { o = put(o, "err fxdel <num>"); goto done; }
+        if (*q >= '0' && *q <= '9') parse_u(q, &num);
+        const char *e = !flash_ok ? "no flash" : del ? fxstore_del(num) : fxstore_restore(num);
+        fxmods_reload();
+        o = put(o, e ? "err " : "ok "); o = put(o, del ? "fxdel" : "fxrestore");
+        if (e) { *o++ = ' '; o = put(o, e); }
         goto done;
     }
     if (word(c, "prof")) {                                 /* v59e: the dearest DSP block since the last 'prof', by block */
@@ -2678,6 +2820,20 @@ __attribute__((noinline)) static const char *accept_datawrite(void)
     }
     pk_nam.slot_gen++;                                    /* v73: (Light data, tools/oslink.py light: reload the model) */
     return 0;
+}
+
+/* v77: install a received module (fxput); the reply into b, returns its end */
+__attribute__((noinline)) static char *accept_fxput(char *b)
+{
+    if (crc32_image(rx_buf, up.len, CRC_NO_SKIP) != up.crc) return put(b, "err fxput crc");
+    const struct fxreg *g = 0;
+    const char *e = fxstore_put(rx_buf, up.len, &g);
+    if (e || !g) { char *o = put(b, "err fxput "); return put(o, e ? e : "flash"); }
+    fxmods_reload();                                       /* (one that plays it: the new one) */
+    ui_message("Effect installed", g->name);
+    char *o = put(b, "ok fxput num="); o = fmt_u(o, g->num);
+    o = put(o, " val="); o = fmt_u(o, (uint32_t)g->val);
+    o = put(o, " id="); return put_pct(o, g->id);
 }
 
 /* Check a received slot image; on success copy it to its picker's USB entry. Returns 0 or an error reply. */
@@ -2973,7 +3129,9 @@ static void tempo_set(uint32_t beat, int show)             /* a beat in ms (100.
     static const float note[5] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f};
     float t = (float)tap_beat * note[sidx(&delay_note) % 5];
     delay_time = t < 20.0f ? 20.0f : t > 2000.0f ? 2000.0f : (float)(int)(t + 0.5f);
+    fxmods_bpm = 60000.0f / (float)tap_beat;               /* v77: the modules' tempo */
     for (int i = 6; i < 8; i++) {                          /* v58: the delay copies, by their own Tap note */
+        if (x_type[i] >= (float)OSFX_NUM_BASE) continue;   /* (v77: an installed module's knobs are its own) */
         int nt = (int)(xk[i][5] + 0.5f);
         float u = (float)tap_beat * note[nt < 0 || nt > 4 ? 1 : nt];
         xk[i][4] = u < 20.0f ? 20.0f : u > 2000.0f ? 2000.0f : (float)(int)(u + 0.5f);
@@ -3294,6 +3452,7 @@ int main(void)
     int adc_err = adc_init(!tiny);                          /* (the Tiny Stomp: its pins are set, tiny_setup) */
     dsp_init(48000.0f);
     flash_ok = flash_init() == 0;
+    fxreg_build();                                          /* v77: the modules the pedal knows (factory, installed) */
     scan_slots(&pk_nam);                                    /* the main loop loads the first saved ones */
     scan_slots(&pk_ir);
     amp_model = cab_ir = 0;
@@ -3369,9 +3528,15 @@ int main(void)
             fx_fails_seen = fxmods_fails;
             struct fxmods_info fi;
             fxmods_slot(fxmods_fail_slot, &fi);
-            char m[48], *q = put(m, fi.name[0] ? fi.name : "Effect");
-            put(q, fi.state == FXH_FAILED && fi.why <= FXH_WHY_REFUSED ? " stopped" : " can't load");
-            ui_message(m, fxmods_why(fi.why));
+            static const char *const ITCM_RO bk[FXH_SLOTS] = {"OD/FX", "OD/FX", "OD/FX", "Mod", "Mod", "Mod", "Delay",
+                                                              "Delay", "Delay", "Reverb", "Reverb"};
+            char m[48], *q = put(m, fi.name[0] ? fi.name : fxmods_fail_slot >= 0 && fxmods_fail_slot < FXH_SLOTS ?
+                                                          bk[fxmods_fail_slot] : "Effect");
+            if (fi.why == FXH_WHY_MISSING) { put(q, ": effect not installed"); ui_message(m, "Install it, or pick another type"); }
+            else {
+                put(q, fi.state == FXH_FAILED && fi.why <= FXH_WHY_REFUSED ? " stopped" : " can't load");
+                ui_message(m, fxmods_why(fi.why));
+            }
         }
         uint32_t now = DWT_CYCCNT, d = (now - t_prev) / CYCLES_PER_MS;
         ms += d; t_prev += d * CYCLES_PER_MS;
@@ -3382,9 +3547,13 @@ int main(void)
             if (n > 0) { up.got += (uint32_t)n; up.last_ms = ms; }
             else if (!up.last_ms) up.last_ms = ms;
             if (up.got == up.len) {
-                const char *err = up.dw ? accept_datawrite() : accept_upload();
-                char b[64], *o = put(b, err ? err : up.dw ? "ok datawrite" : "ok upload ");
-                if (!err && !up.dw) o = put(o, last_upload->usb_label + 5);
+                char b[128], *o;
+                if (up.fx) o = accept_fxput(b);
+                else {
+                    const char *err = up.dw ? accept_datawrite() : accept_upload();
+                    o = put(b, err ? err : up.dw ? "ok datawrite" : "ok upload ");
+                    if (!err && !up.dw) o = put(o, last_upload->usb_label + 5);
+                }
                 put(o, "\r\n");
                 out_ble = up.ble; out_write(b); out_ble = 0;
                 up.active = 0;
@@ -3517,6 +3686,7 @@ int main(void)
         amp_sync();                                        /* v73: the Engine and Length (presets, scenes, USB, UI) */
         if (preset_hold) { preset_hold = 0; audio_dsp_pause(0); }   /* v76: a preset load: the model / IR are in */
         cab_len_rows();
+        tv_poll();                                         /* v77: the effect blocks' Type rows (fxtypes.h) */
         pk_rows_out(&pk_nam); pk_rows_out(&pk_ir);
         if (preset_settle && !up.active) {                 /* the pickers have followed the preset */
             preset_settled();
@@ -3657,9 +3827,10 @@ int main(void)
             for (unsigned i = 0; i < NKEYS; i++) {
                 int g = keys[i].od, grp = g >= 70 ? 4 : g >= 50 ? 3 : g >= 30 ? 2 : g >= 20 ? 1 : 0;
                 if (g >= 100) { if (!inst_in(DSP_BLOCKS + g - 100)) continue; }   /* v58: a copy out of the chain */
+                else if (g >= 90) { if (*tv_type[g - 90] < (float)OSFX_NUM_BASE) continue; }   /* v77 */
                 else if (g && g - tbase[grp] != tsel[grp]) continue;     /* other types' knobs */
                 *o++ = ' '; o = put(o, keys[i].key); *o++ = '=';
-                o = fmt_fix(o, (int32_t)(*keys[i].v * 1000.0f), 3);
+                o = fmt_val(o, *keys[i].v);                /* (v77: a module's number, whole) */
             }
             o = put(o, " level="); o = fmt_fix(o, (int32_t)(level * 1000.0f), 3);
             o = put(o, " in="); { int dd = db10(pk_in); o = dd <= -999 ? put(o, "-inf") : fmt_fix(o, dd, 1); }

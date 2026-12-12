@@ -2,7 +2,9 @@
  *   - an invalid order (all zero) runs the default chain, bit for bit
  *   - switching the order mid-stream: the duck reaches silence and the level is back within 20 ms;
  *     with blocks that have no tails, the switch adds no click and then sounds exactly like the new order
- *   - every rotation of the chain runs without NaN/inf */
+ *   - every rotation of the chain runs without NaN/inf
+ *   - build 77, the output: Mono as before, its right the left; Stereo: nothing wide in the chain, both sides the mono
+ *     output; a stereo effect, two sides; a mono block after one plays their mix to both; switching ducks */
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +24,27 @@ static dsp_params base()
     p.mod_on = 1; p.mod_k[0] = 0.8f; p.mod_k[1] = 0.5f; p.mod_k[2] = 0.5f;
     p.rev_on = 1; p.rev_k[0] = 0.5f; p.rev_k[1] = 0.6f; p.rev_k[2] = 0.3f;
     return p;
+}
+
+/* the output's two sides (and the tap's): out_stereo st, switched to sw from sample at (if at) */
+struct Two { std::vector<float> l, r, tl, tr; };
+static Two run2(const std::vector<float> &in, dsp_params p, float st, float sw = 0, size_t at = 0)
+{
+    dsp_init(48000.0f);
+    Two o{std::vector<float>(in.size()), std::vector<float>(in.size()), std::vector<float>(in.size()),
+          std::vector<float>(in.size())};
+    for (size_t i = 0; i + 32 <= in.size(); i += 32) {
+        p.out_stereo = at && i >= at ? sw : st;
+        p.out_r = &o.r[i]; p.tap = &o.tl[i]; p.tap_r = &o.tr[i];
+        dsp_process(&in[i], &o.l[i], 32, &p);
+    }
+    return o;
+}
+static double maxdiff(const std::vector<float> &a, const std::vector<float> &b)
+{
+    double d = 0;
+    for (size_t i = 0; i < a.size(); i++) d = std::fmax(d, std::fabs((double)a[i] - b[i]));
+    return d;
 }
 
 static std::vector<float> run(const std::vector<float> &in, dsp_params p, const int8_t *switch_to, size_t at)
@@ -346,6 +369,64 @@ int main()
         for (size_t i = 24000 + 4800; i < N; i++) d = std::fmax(d, std::fabs(y1[i] - y0[i]));
         check("wah swept fast: finite, below 0 dBFS", fin, 0);
         check("wah switched off: after its fade, as if never on", d < 1e-6, d);
+    }
+
+    /* build 77: the output, Mono / Stereo */
+    {
+        dsp_params q = base();
+        memcpy(q.order, def, 8);
+        std::vector<float> tap(in.size());
+        {
+            dsp_params t = q;
+            dsp_init(48000.0f);
+            std::vector<float> o(in.size());
+            for (size_t i = 0; i + 32 <= in.size(); i += 32) { t.tap = &tap[i]; dsp_process(&in[i], &o[i], 32, &t); }
+        }
+        Two m = run2(in, q, 0);
+        check("Mono: as before (no right side asked for), bit for bit", memcmp(m.l.data(), a.data(), a.size() * 4) == 0, 0);
+        check("Mono: the right is the left, the tap's too, bit for bit",
+              m.l == m.r && m.tl == m.tr && memcmp(m.tl.data(), tap.data(), tap.size() * 4) == 0, 0);
+        /* nothing wide (Vibrato, the Digital delay, the reverb off: they keep both sides alike): both sides the mono
+           output */
+        dsp_params v = q;
+        v.mod_type = 1; v.mod_k[0] = 4; v.mod_k[1] = 0.4f; v.rev_on = 0;
+        Two mv = run2(in, v, 0), sv = run2(in, v, 1);
+        double d = std::fmax(maxdiff(sv.l, mv.l), maxdiff(sv.r, mv.l));
+        check("Stereo, nothing wide: both sides the mono output", d < 1e-6, d);
+        /* the Chorus: two sides; finite, below 0 dBFS; the tap stereo too */
+        Two sc = run2(in, q, 1);
+        bool fin = true;
+        for (size_t i = 0; i < in.size(); i++)
+            fin &= std::isfinite(sc.l[i]) && std::isfinite(sc.r[i]) && std::fabs(sc.l[i]) < 1 && std::fabs(sc.r[i]) < 1;
+        double w = maxdiff(sc.l, sc.r), wt = maxdiff(sc.tl, sc.tr);
+        check("Stereo, the Chorus: two sides (peak |L - R|), the tap's too", w > 0.01 && wt > 0.01, w);
+        check("Stereo: finite, below 0 dBFS", fin, 0);
+        /* a mono block after a stereo one: their mix, to both sides (free chains: Chorus, then OD/FX off; and
+           OD/FX first) */
+        dsp_params c = q;
+        c.level = 0.25f; c.drive_on = 0; c.gate_on = 0;
+        const int8_t after[2] = {5, 1}, before[2] = {1, 5};
+        c.chain_n = 2; memcpy(c.chain, after, 2);
+        Two A = run2(in, c, 1);
+        memcpy(c.chain, before, 2);
+        Two B = run2(in, c, 1);
+        std::vector<float> mix(in.size());
+        for (size_t i = 0; i < in.size(); i++) mix[i] = 0.5f * (B.l[i] + B.r[i]);
+        double dm = maxdiff(A.l, mix);
+        check("Stereo: a mono block after a stereo one plays their mix, to both sides",
+              A.l == A.r && dm < 1e-5 && maxdiff(B.l, B.r) > 0.01, dm);
+        /* switching: at the bottom of the chain's duck */
+        size_t at2 = 24000;
+        Two s = run2(in, q, 0, 1, at2);
+        double quiet = 1e9;
+        for (size_t i = at2; i < at2 + 960; i += 32) {
+            double e = 0;
+            for (int k = 0; k < 32; k++) e = std::fmax(e, std::fmax(std::fabs(s.l[i + k]), std::fabs(s.r[i + k])));
+            quiet = std::fmin(quiet, e);
+        }
+        double late = 0;
+        for (size_t i = at2 + 9600; i < in.size(); i++) late = std::fmax(late, std::fabs(s.l[i] - s.r[i]));
+        check("Mono to Stereo: ducks to silence (< -80 dBFS), then two sides", quiet < 1e-4 && late > 0.01, quiet);
     }
     return fails ? 1 : 0;
 }

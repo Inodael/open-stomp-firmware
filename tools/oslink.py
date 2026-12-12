@@ -22,6 +22,10 @@ the pedal's own, from build 70; 1209:0001 before).
     oslink.py slots [ir]             list the 100 NAM (or IR) slots
     oslink.py delete SLOT [ir]       empty a slot
     oslink.py flash [OFFSET]         read-only: chip id, guard counter, 16 bytes at OFFSET
+    oslink.py fx                     the effect modules on the pedal (v77): factory and installed
+    oslink.py fx install FILE.osfx   install a module (tools/osfx.py build makes one); the same id again replaces it
+    oslink.py fx delete NUM|ID       delete an installed module; a factory one is hidden (fx restore shows it again)
+    oslink.py fx restore             show every factory module again
 
 No dependencies: finds the port through sysfs, sets raw mode with termios.
 """
@@ -118,6 +122,35 @@ class Link:
         r = self.read(5, ("ok upload", "err"))
         if not r or not r[-1].startswith("ok"):
             raise RuntimeError(r[-1] if r else "no reply after the upload")
+        return r[-1]
+
+    def fx_list(self):
+        """v77: every module the pedal knows: a list of dicts (fxinfo's fields, strings decoded)"""
+        from urllib.parse import unquote
+        r = self.command("fxlist", ("fxlist", "err", "? fxlist"), 6)
+        if not r or not r[-1].startswith("fxlist"):           # (a long status burst at the port's opening: once more)
+            r = self.command("fxlist", ("fxlist", "err", "? fxlist"), 6)
+        if not r or not r[-1].startswith("fxlist"):
+            raise RuntimeError("the pedal doesn't know fxlist (firmware before build 77?)")
+        n = int(dict(t.split("=", 1) for t in r[-1].split()[1:] if "=" in t)["n"])
+        out = []
+        for i in range(n):
+            r = self.command(f"fxinfo {i}", ("fxinfo", "err"), 3)
+            d = {k: unquote(v) for k, v in (t.split("=", 1) for t in r[-1].split()[1:] if "=" in t)} if r else {}
+            out.append(d)
+        return out
+
+    def fx_install(self, data):
+        import zlib
+        crc = zlib.crc32(data) & 0xFFFFFFFF
+        r = self.command(f"fxput {len(data)} {crc}", ("ready", "err"), 2)
+        if not r or not r[-1].startswith("ready"):
+            raise RuntimeError(r[-1] if r else "no reply to fxput")
+        for i in range(0, len(data), 512):
+            os.write(self.fd, data[i:i + 512])
+        r = self.read(10, ("ok fxput", "err"))
+        if not r or not r[-1].startswith("ok"):
+            raise RuntimeError(r[-1] if r else "no reply after the module")
         return r[-1]
 
     def save(self, slot):
@@ -454,6 +487,32 @@ def main():
                 sys.exit(f"{sys.argv[3]} was made for another model than the one in slot {slot} "
                          f"(make it from the slot: tools/namlight.py --slot {slot} OUT.oslt)")
             print(link.datawrite(nam_slot_offset(slot - 1) + LIGHT_OFF, data + b"\xff" * (LIGHT_MAX - len(data))))
+        except RuntimeError as e:
+            sys.exit(str(e))
+        return
+    elif cmd == "fx":
+        os.close(fd)
+        link = Link()
+        sub = sys.argv[2] if len(sys.argv) > 2 else "list"
+        kinds = {"1": "OD/FX", "5": "Mod", "6": "Delay", "7": "Reverb"}
+        try:
+            if sub == "install":
+                print(link.fx_install(Path(sys.argv[3]).read_bytes()))
+            elif sub in ("delete", "restore"):
+                arg = sys.argv[3] if sub == "delete" else ""
+                if sub == "delete" and not arg.isdigit():
+                    hit = [m for m in link.fx_list() if m.get("id") == arg and m.get("where") in ("installed", "factory")]
+                    if not hit:
+                        sys.exit(f"no module {arg!r} on the pedal")
+                    arg = hit[-1]["num"]
+                r = link.command(f"fx{'del ' + arg if sub == 'delete' else 'restore'}", ("ok", "err"), 10)
+                print(r[-1] if r else "no reply")
+            else:
+                for m in link.fx_list():
+                    st = " stereo" if int(m.get("flags", 0)) & 2 else ""
+                    print(f"{kinds.get(m.get('kind'), m.get('kind')):7s} {m.get('name', ''):24s} {m.get('where', ''):9s} "
+                          f"v{m.get('ver', '?'):3s} {m.get('id', ''):24s} num {m.get('num', ''):>8s} val {m.get('val', ''):>8s} "
+                          f"{int(m.get('size', 0)):6,} B{st}")
         except RuntimeError as e:
             sys.exit(str(e))
         return

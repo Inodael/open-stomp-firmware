@@ -1,11 +1,12 @@
 /* Hall, on the SDK: the firmware's Hall (Reverb type 1, dsp/fx_types.h), rewritten. A pre-delay, four all-pass
  * diffusers, then an 8-line feedback delay network (Hadamard mixing, damped, two lines wobbling slowly), decaying
- * in 0.8 .. 8 s. */
+ * in 0.8 .. 8 s. Stereo: the right side another orthogonal mix of the lines (a mono block: the left alone). */
 #pragma once
 #include "../os/osfx.h"
 
 struct Hall : os::Effect<Hall> {
-    static constexpr os::Info info = os::Info{"Hall", os::Kind::Reverb}.ring_out();
+    static constexpr os::Info info = os::Info{"Hall", os::Kind::Reverb}.id("sdk.hall").author("Open Stomp").ring_out()
+                                         .stereo();
     os::Knob decay{"Decay", 0.0f, 1.0f, 0.5f};
     os::Knob predelay{"Pre-delay", 0.0f, 99.0f, 20.0f, os::Unit::ms};
     os::Knob tone{"Tone", 0.0f, 1.0f, 0.5f};
@@ -42,6 +43,20 @@ struct Hall : os::Effect<Hall> {
     float sample(float in)
     {
         float level = ramp(mix);
+        tick(in);
+        const float *z = fdn.z;
+        return (z[0] - z[1] + z[2] - z[3] + z[4] - z[5] + z[6] - z[7]) * 0.45f * level;
+    }
+    void sample(float &l, float &r)                            /* stereo: in from both, each side its own mix */
+    {
+        float level = ramp(mix);
+        tick(0.5f * (l + r));
+        const float *z = fdn.z;
+        l = (z[0] - z[1] + z[2] - z[3] + z[4] - z[5] + z[6] - z[7]) * 0.45f * level;
+        r = (z[0] + z[1] - z[2] - z[3] + z[4] + z[5] - z[6] - z[7]) * 0.45f * level;
+    }
+    void tick(float in)
+    {
         pre.in(in);
         float x = pre.tap(pd) * 0.35f;
         x = os::allpass(diff[0], x, 0.7f); x = os::allpass(diff[1], x, 0.7f);
@@ -50,8 +65,6 @@ struct Hall : os::Effect<Hall> {
         mod[0] = 8.0f * wob1.next();
         mod[5] = 8.0f * wob2.next();
         fdn.tick(x, mod);
-        const float *z = fdn.z;
-        return (z[0] - z[1] + z[2] - z[3] + z[4] - z[5] + z[6] - z[7]) * 0.45f * level;
     }
 };
 OS_EFFECT(Hall)

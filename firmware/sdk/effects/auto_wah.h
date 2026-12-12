@@ -5,7 +5,7 @@
 #include "../os/daisy.h"
 
 struct AutoWah : os::Effect<AutoWah> {
-    static constexpr os::Info info{"Auto Wah", os::Kind::Drive};
+    static constexpr os::Info info = os::Info{"Auto Wah", os::Kind::Drive}.id("sdk.auto-wah").author("Open Stomp");
     os::Knob wah_amount{"Wah", 0.0f, 1.0f, 0.6f};
     os::Knob mix{"Mix", 0.0f, 1.0f, 1.0f, os::Unit::Percent};
     os::Knob level{"Level", 0.0f, 1.0f, 0.5f};

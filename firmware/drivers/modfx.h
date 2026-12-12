@@ -41,8 +41,8 @@ struct modfx {
 int modfx_sandbox_init(int code_region, int ram_region, uint32_t ram_base, int ram_log2, uint32_t ram_srd,
                        uint32_t dsp_prio);
 
-/* file[0..size): check it (format, CRC, layout) and place it: code at code_at (8-aligned, code_room bytes, in
- * the code region's ITCM), RAM at ram_at (64-aligned, ram_room bytes, in the module RAM). 0 or MODFX_E_*.
+/* file[0..size): check it (format and ABI: OSFX_FORMAT / OSFX_ABI only, else MODFX_E_FORMAT; CRC; layout) and
+ * place it: code at code_at (8-aligned, code_room bytes, in the code region's ITCM), RAM at ram_at (64-aligned, ram_room bytes, in the module RAM). 0 or MODFX_E_*.
  * From the main loop, with m not in use by the DSP (m->state is MODFX_EMPTY while it loads). */
 int modfx_load(struct modfx *m, const uint8_t *file, uint32_t size, uint8_t *code_at, uint32_t code_room,
                uint8_t *ram_at, uint32_t ram_room);
@@ -51,9 +51,11 @@ uint32_t modfx_ram_need(const struct osfx_header *h);   /* bytes of module RAM i
 /* Make the effect (its init()): from the main loop. MODFX_READY when it worked. */
 int modfx_start(struct modfx *m, float fs);
 
-/* One block, in place (n <= OSFX_MAX_BLOCK, kn: h.nknobs values): from the DSP. 1 if the module ran; 0 if it
- * isn't ready or was switched off now (x is then left as it came in: the dry signal). */
-int modfx_process(struct modfx *m, float *x, int n, int on, const float *kn, float k_ctl, float bpm);
+/* One block, in place (n <= OSFX_MAX_BLOCK, kn: h.nknobs values): from the DSP. y: 0, a mono block (chans 1: x
+ * alone); else the right side, x the left (chans 2; a module without OSFX_FLAG_STEREO gets a mono block anyway, y
+ * untouched). 1 if the module ran; 0 if it isn't ready or was switched off now (x, y are then left as they came in:
+ * the dry signal). */
+int modfx_process(struct modfx *m, float *x, float *y, int n, int on, const float *kn, float k_ctl, float bpm);
 
 /* time limits, in modfx_tick calls (6 kHz on the pedal: 6 = 1 ms) */
 extern uint32_t modfx_limit_process, modfx_limit_start;

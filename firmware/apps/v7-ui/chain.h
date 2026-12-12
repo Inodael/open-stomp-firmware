@@ -66,6 +66,7 @@ static SDRAM_KEYS struct ui_param xrows[DSP_NX][20];   /* (DTCM is full) */
 static const struct ui_param *x_rows(int i, uint8_t *n)
 {
     int kind = DSP_XKIND(i), r = 0;
+    if (kind == 1 || (kind >= 5 && kind <= 7)) return tv_page(tv_of_x(i), n);   /* v77: (fxtypes.h) */
     uint8_t m;
     const struct ui_param *src = kind_rows(kind, x_t(i), &m);
     xrows[i][r] = src[0];
@@ -111,6 +112,8 @@ static int keys_ready;                                     /* key_default holds 
 static void x_defaults(int i)
 {
     int kind = DSP_XKIND(i);
+    int tv = tv_of_x(i);
+    if (tv >= 0 && tv_val(tv) >= (int32_t)OSFX_NUM_BASE) { tv_defaults(tv); return; }   /* v77: an installed module */
     uint8_t m;
     const struct ui_param *src = kind_rows(kind, x_t(i), &m);
     for (int j = 1; j < m; j++) {
@@ -119,7 +122,8 @@ static void x_defaults(int i)
     }
 }
 static float x_seen[DSP_NX];
-static void x_sync(void) { for (int i = 0; i < DSP_NX; i++) x_seen[i] = x_type[i]; }
+static void x_sync(void) { for (int i = 0; i < DSP_NX; i++) x_seen[i] = x_type[i]; tv_knobs_sync(); }   /* (v77: the main
+                                                              blocks' too) */
 __attribute__((noipa)) static void x_init(void)            /* at start-up, before key_default is taken */
 {
     for (int i = 0; i < DSP_NX; i++) {
@@ -132,6 +136,7 @@ __attribute__((noipa)) static void x_init(void)            /* at start-up, befor
 }
 __attribute__((noipa)) static void x_poll(void)            /* a copy's type changed here (not by a load): its defaults */
 {
+    tv_knobs_poll();                                       /* v77: (a main block's: an installed module's) */
     for (int i = 0; i < DSP_NX; i++)
         if (x_type[i] != x_seen[i]) { x_seen[i] = x_type[i]; if (i != DSP_WAH) x_defaults(i); }   /* (the Wah's controls
                                                               are its own, whatever the model) */

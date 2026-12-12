@@ -42,7 +42,9 @@ static const struct ui_param *od_rows(int t, uint8_t *n)   /* type t's rows (v58
     *n = count[t];
     return pages[t];
 }
+#ifndef FX_TYPE_VIEWS                                      /* (v77: main.c has them from the registry: fxtypes.h) */
 static const struct ui_param *od_variant(uint8_t *n) { return od_rows((int)(od_type + 0.5f), n); }
+#endif
 static const struct ui_param amp_params[] = {
     {"Model", &amp_model, 0, M_COUNT - 1, 1, UI_LIST, 0, model_label},  /* saved slots, USB upload */
     {"Engine", &amp_mode, 0, 1, 1, UI_LIST, 0, amp_mode_label},       /* v73: Native / Fitted Filter (dsp/nam_light.h);
@@ -278,7 +280,9 @@ static const struct ui_param *mod_rows(int t, uint8_t *n)
     *n = cnt[t];
     return pg[t];
 }
+#ifndef FX_TYPE_VIEWS
 static const struct ui_param *mod_variant(uint8_t *n) { return mod_rows((int)(mod_type + 0.5f), n); }
+#endif
 LABELS2(dly_label, "Digital", "Analog", "Tape", "Mod", "Reverse")
 LABELS2(note_label, "1/4", "Dotted 1/8", "1/8", "1/8 triplet", "1/16")
 #define DLY_TYPE {"Type", &delay_type, 0, 4, 1, UI_LIST, 0, dly_label}
@@ -300,7 +304,9 @@ static const struct ui_param *dly_rows(int t, uint8_t *n)
     *n = cnt[t];
     return pg[t];
 }
+#ifndef FX_TYPE_VIEWS
 static const struct ui_param *dly_variant(uint8_t *n) { return dly_rows((int)(delay_type + 0.5f), n); }
+#endif
 LABELS2(rev_label, "Room", "Hall", "Plate", "Spring", "Shimmer")
 #define REV_TYPE {"Type", &rev_type, 0, 4, 1, UI_LIST, 0, rev_label}
 #define PRE(t) {"Pre-delay", &rev_kv[t][1], 0, 99, 2, UI_MS, 0, 0}
@@ -318,7 +324,9 @@ static const struct ui_param *rev_rows(int t, uint8_t *n)
     *n = cnt[t];
     return pg[t];
 }
+#ifndef FX_TYPE_VIEWS
 static const struct ui_param *rev_variant(uint8_t *n) { return rev_rows((int)(rev_type + 0.5f), n); }
+#endif
 #define NBLOCKS 8                 /* the pedal's eight module buttons, in chain order */
 static const struct ui_block blocks[NBLOCKS] = {
     {"Gate", &gate_on, gate_params, 1, RGB565(64, 200, 180), 0, 0, 0, 0, 0},

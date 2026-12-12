@@ -348,7 +348,8 @@ def check(name, cond, detail=""):
 BUF, BUF2 = 0x20230000, 0x20238000
 LO, HI = 0x00EE0000, 0x01000000
 LO2, HI2 = 0x00200000, 0x00690000                       # v33: slots 11-50, presets 21-100; v38: slots 51-100 (flash.h)
-inside = lambda i: LO <= i < HI or LO2 <= i < HI2
+LO3, HI3 = 0x00700000, 0x00900000                       # v77: installed effect modules (flash.h, fxstore.h)
+inside = lambda i: LO <= i < HI or LO2 <= i < HI2 or LO3 <= i < HI3
 
 # 1. init
 r = call("flash_init")
@@ -453,6 +454,7 @@ check("nothing outside the writable ranges changed", all(inside(i) for i in diff
 if "command" in sym and "accept_upload" in sym:
     call("flash_init")
     wr(sym["flash_ok"], 1)
+    call("fxreg_build")                                    # (v77: as main() does at power-on: the effect types' lists)
     o2 = __import__("json").loads(Path(TEST_NAM).read_text())
     blob2, name2, loud2, _ = nam2os.build_blob(o2, "App Path Test")
     img2 = nam2os.slot_image(nam2os.SLOT_KIND_NAM, blob2, name2, loud2)
@@ -585,7 +587,7 @@ if "command" in sym and "accept_upload" in sym:
     setf = lambda k, v: mu.mem_write(keyaddr[k], struct.pack("<f", v))
     check("app: keys[] found (v33's 96 + Mod type and 29 knobs, Delay type, note and 13, Reverb type and 15; v39 cab cuts; "
           "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len)",
-          len(keyaddr) == 258 and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
+          len(keyaddr) == 258 + 54 and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
           and "cab_lcut" in keyaddr and "cab_hcut" in keyaddr and "shim_mix" in keyaddr and "env_mode" in keyaddr and "tape_age" in keyaddr and "rev_mix" in keyaddr and "stdrive_filter" in keyaddr and "eq10_level" in keyaddr
           and "eq_bass" in keyaddr and "eq_mid_hz" in keyaddr, f"({len(keyaddr)})")
     # power-on defaults, as main() records them (v58: after the copies get their types' defaults; then their UI table)
@@ -960,6 +962,17 @@ if "command" in sym and "accept_upload" in sym:
     wr(sv, 0)
     call("settings_load")
     check("app: nothing saved: the default stays", fl(sv) == 0.0, str(fl(sv)))
+    so = sym["s_out_stereo"]                               # build 77: Settings > Audio > Output (0 Mono, 1 Stereo)
+    default_st = fl(so)                                    # (Stereo by default since build 81)
+    wf(so, 0.0)
+    call("settings_save")
+    saved = b"out_stereo" in flash[SET:SET + 0x1000]
+    wf(so, 1.0)
+    call("settings_load")
+    back = fl(so)
+    wf(so, 0.0)
+    check("app: Output (out_stereo): Stereo by default; Mono saved and loaded back", default_st == 1.0 and saved
+          and back == 0.0, f"{default_st} {saved} {back}")
     # 8a. crash record: the code in ITCM is compared with the app's copy in flash (0x40000: custom only, v32)
     app = Path(elf_path).with_suffix(".bin").read_bytes()
     flash[0x40000:0x40000 + len(app)] = app
@@ -1020,7 +1033,7 @@ if "command" in sym and "accept_upload" in sym:
         mu.ctl_remove_cache(a0, a0 + 4)        # (code translated before the hook was added wouldn't see it)
         return hd
     def grab_dsp(uc):                                  # the input's first sample, and the dsp_params it got
-        seen["params"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R3), 348))
+        seen["params"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R3), 1240))   # (sizeof (struct dsp_params))
         return rf(uc.reg_read(UC_ARM_REG_R0))
     hk = [stub("dsp_process", grab_dsp), stub("usb_audio_record"), stub("usb_audio_play")]
     IN, OL, OR = 0x2023C000, 0x2023C100, 0x2023C200
@@ -1033,12 +1046,17 @@ if "command" in sym and "accept_upload" in sym:
         fill(OL, 0.5); fill(OR, 0.0)
         wr(sym["rec_src"], src); wf(sym["in_gain"], ig); wf(sym["rec_gain"], rg); wf(sym["monitor"], mon)
         call("proc_fn", IN, OL, OR, 32)
-        return rd32(sym["rec_l"])[5], rd32(sym["rec_r"])[5], rd32(OL)[5], seen.get("dsp_process")
+        return rd32(sym["rec_l"])[5], rd32(sym["rec_r"])[5], rd32(OL)[5], seen.get("dsp_process"), rd32(OR)[5]
     r0 = run(0, 1.0, 1.0, 1.0); r1 = run(1, 1.0, 2.0, 1.0); r2 = run(2, 2.0, 1.0, 0.0)
+    pm = seen["params"]
+    wr(sym["out_st"], 1); fill(sym["rec_tap_r"], 0.3)       # build 77: stereo (the chain stubbed: it writes no side)
+    r3 = run(0, 1.0, 1.0, 1.0); ps = seen["params"]; r4 = run(2, 1.0, 1.0, 1.0)
+    wr(sym["out_st"], 0)
+    st_par = struct.pack("<fII", 1.0, OR, sym["rec_tap_r"]) in ps and struct.pack("<I", OR) not in pm
     wf(sym["eq_type"], 1.0); wf(sym["eq_g6"] + 3 * 4, 5.0); wf(sym["eq_g6"] + 6 * 4, -2.0)
     wf(sym["geq_on"], 1.0); wf(sym["geq"] + 6 * 4, 3.0)
     run(0, 1.0, 1.0, 1.0)
-    pv = struct.unpack("<87f", seen["params"])                     # dsp_params: eq_type at float 37, eq_k 38.., geq 54, 55..
+    pv = struct.unpack_from("<87f", seen["params"])                   # dsp_params: eq_type at float 37, eq_k 38.., geq 54, 55..
     wf(sym["eq_type"], 0.0); wf(sym["eq_g6"] + 3 * 4, 0.0); wf(sym["eq_g6"] + 6 * 4, 0.0)
     wf(sym["geq_on"], 0.0); wf(sym["geq"] + 6 * 4, 0.0)
     check("app: the DSP gets the EQ type and that type's knobs (Graphic 6: 1.2 kHz +5, level -2), and the global EQ",
@@ -1051,7 +1069,11 @@ if "command" in sym and "accept_upload" in sym:
     check("app: USB Record: processed on both sides (default)", close(r0[:3], (0.1, 0.1, 0.5)), str(r0))
     check("app: USB Record: dry (the input as it arrives) at +6 dB record level", close(r1[:2], (0.5, 0.5)), str(r1))
     check("app: Input trim feeds the chain (dry stays untrimmed); Both = processed L, dry R; outputs off = silence",
-          close(r2, (0.1, 0.25, 0.0, 0.5)), str(r2))
+          close(r2[:4], (0.1, 0.25, 0.0, 0.5)), str(r2))
+    check("app: Mono: the right output is the left", close((r0[2], r0[4]), (0.5, 0.5)), str(r0))
+    check("app: Stereo: the DSP gets out_stereo, the right output and tap; Processed records both sides, Both their "
+          "mix and dry; the right output its own", st_par and close((r3[0], r3[1], r3[2], r3[4]), (0.1, 0.3, 0.5, 0.0))
+          and close(r4[:2], (0.2, 0.25)), f"{st_par} {r3} {r4}")
 
     # 8e. The tuner (v39). Footswitches (fs_input, every 10 ms): both within the chord window open it; a single press
     # does its own job after FS_CHORD_MS (80 ms) or on release; in the tuner any press leaves; the chord's presses are
@@ -1138,7 +1160,7 @@ if "command" in sym and "accept_upload" in sym:
     run(0, 1.0, 1.0, 1.0)
     for h in hk:
         mu.hook_del(h)
-    pv = struct.unpack("<87f", seen["params"])
+    pv = struct.unpack_from("<87f", seen["params"])
     check("app: the DSP gets the Mod / Delay / Reverb type and that type's knobs (Env filter Q, Tape wow, Shimmer)",
           pv[71] == 7 and abs(pv[72 + 2] - 0.9) < 1e-6 and pv[77] == 2 and abs(pv[78 + 2] - 0.8) < 1e-6 and pv[82] == 4
           and abs(pv[83 + 1] - 0.7) < 1e-6, f"{pv[71:87]}")
@@ -1225,6 +1247,10 @@ if "command" in sym and "accept_upload" in sym:
     setf("gate_thresh", -40); l4 = lines(None)                 # (as the UI does: in place)
     check("app: control: a key set over USB isn't echoed; the same key changed on the pedal is (-40.000)",
           l3 == ["ok gate_thresh"] and l4 == ["ev gate_thresh=-40.000"], f"{l3} {l4}")
+    mt0 = getf("mod_type")
+    setf("mod_type", 11307957.0); l4b = lines(None); setf("mod_type", mt0); lines(None)
+    check("app (v77): an installed module's number in an event is whole (no thousandths overflow)",
+          l4b == ["ev mod_type=11307957.000"], f"{l4b}")
     cmd("preset 1"); lines(None)                              # (USB loads a preset that is already loaded)
     pc0 = rb("preset_cur")
     wr(sym["preset_cur"], 41); setf("gate_thresh", -60); setf("amp", 1.0); l5 = lines(None)
@@ -2664,6 +2690,150 @@ if "command" in sym and "accept_upload" in sym:
     check(f"display (v35): after each of {panel['checks']} UI calls the panel equals the framebuffer (only changes "
           f"sent, by DMA: {panel['dma'][0]} transfers, {panel['dma'][1]} pixels)", panel["checks"] > 100 and not panel["bad"],
           "; ".join(panel["bad"]))
+    # 8h. v77: installed effect modules (drivers/fxstore.c, apps/v7-ui/fxtypes.h): fxput / fxlist / fxinfo / fxdel /
+    # fxrestore in the store's own flash range; a block's type holds an installed module's number (presets, scenes,
+    # USB); the Type row lists it after the factory types; a module that isn't there shows as Missing
+    HDR1, HDR2 = "<IHHIIIIIIIIIIIBBBB24s", "<IHHIIIIIIIIIIIBBBB24s24s16sHHI"
+    def osfx2(f, id_, name=None, ver=1, fmt=2, abi=2):    # a module file in format 2, from a factory one (1 or 2)
+        h = list(struct.unpack_from(HDR1, f))
+        body = f[80:] if h[1] == 1 else f[128:]
+        if name: h[18] = name.encode()[:23]
+        h[1], h[2] = fmt, abi
+        out = bytearray(struct.pack(HDR2, *h, id_.encode(), b"Test", ver, 0, 0) + body)
+        struct.pack_into("<II", out, 8, len(out), 0)
+        struct.pack_into("<I", out, 12, zlib.crc32(out) & 0xFFFFFFFF)
+        return bytes(out)
+    fxdir = Path(elf_path).parent / "fxmods"
+    UP = sym["up"]                                         # {int active; u32 len, got, crc, last_ms; int ble; u32 dw; int fx}
+    def fxput(f, crc=None):
+        mu.mem_write(sym["rx_buf"], f)
+        wr(UP + 4, len(f)); wr(UP + 8, len(f)); wr(UP + 12, zlib.crc32(f) & 0xFFFFFFFF if crc is None else crc); wr(UP + 28, 1)
+        e = call("accept_fxput", BUF)
+        return bytes(mu.mem_read(BUF, e - BUF)).decode()
+    fxraw = bytearray()
+    def grab_fx(uc):
+        a_, b = uc.reg_read(UC_ARM_REG_R0), b""
+        while b"\0" not in b:
+            b += bytes(uc.mem_read(a_ + len(b), 64))
+        fxraw.extend(b.split(b"\0")[0])
+    def fxcmd(c_):
+        fxraw.clear()
+        hk_ = stub("usb_write", grab_fx)
+        cmd(c_)
+        mu.hook_del(hk_)
+        return bytes(fxraw).decode().strip()
+    def fxinfo(i):
+        return dict(t.split("=", 1) for t in fxcmd(f"fxinfo {i}").split()[1:] if "=" in t)
+    def fnv(id_):
+        h = 2166136261
+        for ch in id_.encode(): h = ((h ^ ch) * 16777619) & 0xFFFFFFFF
+        return 0x800000 | (h & 0x7FFFFF)
+    wr(sym["flash_ok"], 1)
+    for a_ in range(LO3, HI3, 0x1000): flash[a_:a_ + 0x1000] = b"\xff" * 0x1000   # (the stock image's old data: as if
+    call("fxreg_build")                                                             # erased... the store reads its records)
+    n0 = call("fxreg_count")
+    l0 = fxcmd("fxlist")
+    check("app (v77): fxlist: the factory modules, an empty store", n0 == 29 and l0.startswith("fxlist n=29 store=0/63 "), l0)
+    raw_ = open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "fxpack.bin"), "rb").read()
+    check("app (v77): the compressed factory pack unpacks (into SDRAM) to the pack, byte for byte",
+          bytes(mu.mem_read(sym["fxpack_ram"], len(raw_))) == raw_, len(raw_))
+    i10 = fxinfo(10)                                       # (after the ten OD/FX types)
+    check("app (v77): fxinfo: a factory module (Chorus: Mod, type 0)", i10.get("where") == "factory" and i10.get("kind") == "5"
+          and i10.get("val") == "0" and i10.get("name") == "Chorus", str(i10)[:160])
+    chorus = (fxdir / "mod-0.osfx").read_bytes()
+    m2 = osfx2(chorus, "test.chorus-two", "Chorus Two")
+    st["ops"].clear()
+    r_ = fxput(m2)
+    num = fnv("test.chorus-two")
+    check("app (v77): fxput installs a module in the first place (0x708000: its record, then the file)",
+          r_ == f"ok fxput num={num} val={num} id=test.chorus-two" and bytes(flash[0x708040:0x708040 + len(m2)]) == m2
+          and flash[0x708000:0x708004] == b"FXST" and all(LO3 <= a and a + n <= HI3 for _, a, n, _w in st["ops"]), r_)
+    l1 = fxcmd("fxlist"); i29 = fxinfo(29)
+    check("app (v77): fxlist / fxinfo show it (installed, its number, id, name, author, version)",
+          l1.startswith("fxlist n=30 store=1/63 ") and i29.get("where") == "installed" and i29.get("num") == str(num)
+          and i29.get("id") == "test.chorus-two" and i29.get("name") == "Chorus%20Two" and i29.get("author") == "Test"
+          and i29.get("ver") == "1" and i29.get("kind") == "5", str(i29)[:200])
+    bad = bytearray(m2); bad[-1] ^= 1
+    outs = [fxput(bytes(bad)), fxput(m2, crc=1), fxput(osfx2(chorus, "Bad Id")), fxput(osfx2(chorus, "x.y", fmt=1, abi=1)),
+            fxput(osfx2(chorus, "x.y", fmt=3)), fxput(m2[:200])]
+    check("app (v77): refused: a damaged file, a bad transfer, a bad id, older / newer formats, a cut-off file",
+          outs == ["err fxput damaged", "err fxput crc", "err fxput bad id", "err fxput made for older firmware",
+                   "err fxput made for newer firmware", "err fxput length"], str(outs))
+    clash = fxput(osfx2((fxdir / "dly-0.osfx").read_bytes(), "test.chorus-two"))
+    check("app (v77): an id already used by another kind is refused", clash == "err fxput id taken by another kind", clash)
+    m3 = osfx2(chorus, "test.chorus-two", "Chorus Two", ver=2)
+    r_ = fxput(m3)
+    check("app (v77): installing the same id again replaces it (a new place, the old one erased)",
+          r_.startswith("ok fxput") and flash[0x708000:0x708004] == b"\xff\xff\xff\xff" and
+          bytes(flash[0x710040:0x710040 + len(m3)]) == m3 and fxinfo(29).get("ver") == "2" and call("fxreg_count") == 30, r_)
+    # the Type row, the knobs, the DSP
+    tvu = sym["tv_ui"]
+    cmd(f"mod_type {num}"); call("tv_poll"); call("x_poll")
+    mk1 = struct.unpack("<8f", mu.mem_read(sym["mk"] + 32, 32))
+    chorus_def = struct.unpack_from("<f", m3, 128 + 32 * 0 + 24)[0]
+    check("app (v77): 'mod_type <num>' picks it: the Type row's last place, its knobs at their defaults",
+          getf("mod_type") == num and fl(tvu + 4) == 9.0 and mk1[0] == chorus_def, f"{getf('mod_type')} {fl(tvu + 4)} {mk1}")
+    setf("mod_m0", 0.77)
+    cmd("preset_save 9 Module Preset")
+    setf("mod_type", 2); setf("mod_m0", 0.0); call("tv_poll")
+    check("app (v77): the row follows the type (Flanger: place 2)", fl(tvu + 4) == 2.0, str(fl(tvu + 4)))
+    cmd("preset 9"); call("tv_poll"); call("x_poll")
+    check("app (v77): a preset keeps the module's number and its knobs", getf("mod_type") == num and abs(getf("mod_m0") - 0.77) < 1e-6
+          and fl(tvu + 4) == 9.0, f"{getf('mod_type')} {getf('mod_m0')}")
+    seen.clear()
+    hk = [stub("dsp_process", grab_dsp), stub("usb_audio_record"), stub("usb_audio_play")]
+    run(0, 1.0, 1.0, 1.0)
+    for h in hk:
+        mu.hook_del(h)
+    pv = struct.unpack_from("<87f", seen["params"])
+    check("app (v77): the DSP gets the module's number as the Mod type", pv[71] == num, str(pv[71]))
+    st["ops"].clear()
+    d_ = fxcmd(f"fxdel {num}"); call("tv_poll")
+    check("app (v77): fxdel erases its record; a preset's block shows Missing (an extra last place)",
+          d_ == "ok fxdel" and flash[0x710000:0x710004] == b"\xff\xff\xff\xff" and call("fxreg_count") == 29
+          and fl(tvu + 4) == 9.0 and getf("mod_type") == num and bytes(mu.mem_read(sym["tv_mname"] + 32, 8)).startswith(b"Missing"),
+          f"{d_} {fl(tvu + 4)}")
+    check("app (v77): fxdel of a number the pedal doesn't know", fxcmd("fxdel 12345") == "err fxdel no such module")
+    fid = fxinfo(10).get("id", "")
+    if fid:                                                # (the factory pack in format 2: ids)
+        h_ = fxcmd(f"fxdel {fnv(fid)}"); call("tv_poll")
+        hid = fxinfo(10).get("where")
+        setf("mod_type", 0); call("tv_poll")
+        miss = bytes(mu.mem_read(sym["tv_mname"] + 32, 24)).split(b"\0")[0].decode()
+        rs = fxcmd("fxrestore"); call("tv_poll")
+        check("app (v77): a factory module: fxdel hides it (a block of it: '<name> (deleted)'), fxrestore shows it again",
+              h_ == "ok fxdel" and hid == "hidden" and miss == "Chorus (deleted)" and rs == "ok fxrestore" and
+              fxinfo(10).get("where") == "factory" and fl(tvu + 4) == 0.0, f"{h_} {hid} {miss!r} {rs}")
+        vid = fxinfo(11).get("id", "")
+        a_, b_ = fxcmd(f"fxdel {fnv(fid)}"), fxcmd(f"fxdel {fnv(vid)}")
+        one = fxcmd(f"fxrestore {fnv(fid)}")
+        w1 = (fxinfo(10).get("where"), fxinfo(11).get("where"))
+        bad = fxcmd(f"fxrestore {fnv(fid)}")               # (not hidden now)
+        all_ = fxcmd("fxrestore")
+        check("app (v78): fxrestore <num> shows one hidden factory module again, the others stay hidden",
+              (a_, b_, one) == ("ok fxdel",) * 2 + ("ok fxrestore",) and w1 == ("factory", "hidden") and
+              bad == "err fxrestore no such module" and all_ == "ok fxrestore" and fxinfo(11).get("where") == "factory",
+              f"{a_} {b_} {one} {w1} {bad} {all_}")
+        # replacing one: an installed module with a factory id stands in for it (same type value, presets unchanged)
+        r_ = fxput(osfx2(chorus, fid, "Better Chorus", ver=5))
+        ib = call("fxreg_count") - 1; inf = fxinfo(ib)
+        out_ = struct.pack("<II", 0, 0)
+        mu.mem_write(BUF2, out_)
+        g_ = call("fxreg_play", 5, 0, BUF2, BUF2 + 4)
+        fo_ = struct.unpack("<II", bytes(mu.mem_read(BUF2, 8)))
+        check("app (v77): installing a factory module's id replaces it: the same type value (0) plays the installed one",
+              r_.startswith("ok fxput") and "val=0 " in r_ and fxinfo(10).get("where") == "replaced" and
+              inf.get("val") == "0" and inf.get("name") == "Better%20Chorus" and g_ and fo_[0] == 0 and
+              LO3 <= fo_[1] < HI3, f"{r_} {fxinfo(10).get('where')} {inf.get('val')} {fo_}")
+        d_ = fxcmd(f"fxdel {fnv(fid)}")
+        check("app (v77): deleting the replacement brings the factory one back", d_ == "ok fxdel" and
+              fxinfo(10).get("where") == "factory" and call("fxreg_count") == 29, d_)
+    else:
+        print("SKIP  app (v77): hiding a factory module (the pack has no ids yet: format 1)")
+    setf("mod_type", 0); setf("mod_m0", 0.0); call("tv_poll")
+    diff = [i for i in range(0, 0x1000000, 0x1000) if flash[i:i + 0x1000] != FLASH0[i:i + 0x1000]]
+    check("app (v77): still nothing outside the writable ranges changed", all(inside(i) for i in diff))
+
     # v74: the interrupt code (the audio processor with every block on, the input tick, the overload guard) reads
     # nothing from the resource area (the app's read-only data in flash: unreadable while a flash command runs).
     # (Only while they run: a read hook on the whole run changes the emulator's timing.) Statically: res_check.py.

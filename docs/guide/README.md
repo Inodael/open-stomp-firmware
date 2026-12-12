@@ -52,6 +52,7 @@ Each has been tested on one unit. One update file fits all three. Have a differe
 9. [Settings](settings.md): every setting, and the switches back to the old way
 10. [DSP load and overloads](dsp-load.md)
 11. [Your own amp models and IRs](amp-models-and-irs.md)
+12. [Effect modules](effect-modules.md): installing effects anyone can write, replacing the factory ones
 
 The pictures of the screen are drawn by the firmware's own screen code (`tools/guide_screens.py`), so they match the
 current release. The presets, models and IRs in them are examples.

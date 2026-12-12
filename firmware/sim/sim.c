@@ -174,6 +174,7 @@ void audio_set_watch(void (*fn)(const uint32_t *frame, uint32_t exc_return)) { (
 #include "modfx.h"
 #include "fx_host.h"
 volatile uint32_t fxmods_fails;
+volatile float fxmods_bpm = 120.0f;
 volatile int fxmods_fail_slot;
 int fxmods_init(void) { return 1; }                        /* (no sandbox: the app never polls) */
 int fxmods_poll(void) { return 0; }
@@ -185,6 +186,22 @@ void fxmods_slot(int slot, struct fxmods_info *o)
 const char *fxmods_why(int why) { (void)why; return ""; }
 uint32_t fxmods_code_free(void) { return 0; }
 uint32_t fxmods_code_size(void) { return 0; }
+void fxmods_reload(void) {}
+uint32_t fxmods_ram_room(int kind) { (void)kind; return 0; }
+/* v77: no module store here: the registry is empty (the Type rows list the factory types: apps/v7-ui/fxtypes.h) */
+#include "fxstore.h"
+int fxreg_build(void) { return 0; }
+int fxreg_count(void) { return 0; }
+const struct fxreg *fxreg_at(int i) { (void)i; return 0; }
+uint32_t fxreg_gen(void) { return 1; }
+const struct fxreg *fxreg_play(int kind, int32_t val, const uint8_t **file, uint32_t *flash_off)
+{ (void)kind; (void)val; *file = 0; *flash_off = 0; return 0; }
+const struct fxreg *fxreg_find(int kind, int32_t val) { (void)kind; (void)val; return 0; }
+const char *fxreg_knob_label(const struct fxreg *r, int knob, int i) { (void)r; (void)knob; (void)i; return "?"; }
+const char *fxstore_put(const uint8_t *f, uint32_t len, const struct fxreg **got) { (void)f; (void)len; *got = 0; return "not here"; }
+const char *fxstore_del(uint32_t num) { (void)num; return "not here"; }
+const char *fxstore_restore(uint32_t num) { (void)num; return 0; }
+int fxstore_used(void) { return 0; }
 void modfx_tick(uint32_t *frame, uint32_t exc_return) { (void)frame; (void)exc_return; }
 void audio_monitor(int ch) { (void)ch; }
 void audio_set_gain(float g) { (void)g; }

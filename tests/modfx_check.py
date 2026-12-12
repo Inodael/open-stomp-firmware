@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, f in (("chorus", files[0]), ("rodent", files[1]), ("wah", files[5])):
         _, _, h, _ = osfx.load(f, osfx.MOD_CODE, osfx.MOD_RAM)
         nk = f[53]                                        # (struct osfx_header: nknobs)
-        defaults = [struct.unpack_from("<f", f, 80 + 32 * i + 24)[0] for i in range(nk)]
+        defaults = [struct.unpack_from("<f", f, 128 + 32 * i + 24)[0] for i in range(nk)]
         outs = []
         osfx.try_module(f, blocks=64, knobs=defaults, x=x, outputs=outs)
         want[name] = fnv(outs)

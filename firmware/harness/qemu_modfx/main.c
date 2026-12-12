@@ -92,7 +92,7 @@ void dsp_irq(void)
 {
     float x[32];
     for (int i = 0; i < 32; i++) x[i] = noise();
-    for (int k = 0; k < 2; k++) if (chain[k]) modfx_process(chain[k], x, 32, 1, knobs[k], 0.0625f, 120.0f);
+    for (int k = 0; k < 2; k++) if (chain[k]) modfx_process(chain[k], x, 0, 32, 1, knobs[k], 0.0625f, 120.0f);
     const uint8_t *b = (const uint8_t *)x;
     uint32_t h = hash;
     for (int i = 0; i < 128; i++) { h ^= b[i]; h *= 16777619u; }
@@ -245,6 +245,15 @@ int main(void)
             copy[0] ^= 0xFFu;
             check(modfx_load(&B, copy, n, CODE_B, 0x8000u, RAM_B, 0x80000u) == MODFX_E_FORMAT, "not a module", 0);
             copy[0] ^= 0xFFu;
+            for (int w = 0; w < 2; w++) {                          /* format 1 (build 75 / 76's), ABI 1: refused */
+                uint16_t *v = (uint16_t *)(copy + 4 + 2 * w), keep16 = *v;
+                *v = 1u;
+                *(uint32_t *)(copy + 12) = 0; *(uint32_t *)(copy + 12) = crc32_image(copy, n, 12);
+                check(modfx_load(&B, copy, n, CODE_B, 0x8000u, RAM_B, 0x80000u) == MODFX_E_FORMAT && B.state == MODFX_EMPTY,
+                      w ? "ABI 1: refused" : "format 1: refused", 0);
+                *v = keep16;
+                *(uint32_t *)(copy + 12) = 0; *(uint32_t *)(copy + 12) = crc32_image(copy, n, 12);
+            }
             check(modfx_load(&B, copy, n, CODE_B, 0x8000u, RAM_B, 0x80000u) == 0, "the same file, repaired, loads", 0);
         }
     }
