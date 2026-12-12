@@ -4,7 +4,9 @@
  *     with blocks that have no tails, the switch adds no click and then sounds exactly like the new order
  *   - every rotation of the chain runs without NaN/inf
  *   - build 77, the output: Mono as before, its right the left; Stereo: nothing wide in the chain, both sides the mono
- *     output; a stereo effect, two sides; a mono block after one plays their mix to both; switching ducks */
+ *     output; a stereo effect, two sides; a mono block after one plays their mix to both; switching ducks
+ *   - build 83, the Split: empty rows change nothing (Mono, bit for bit); a delay per row, one per side; Mono output
+ *     their mix; off passes the signal; a stereo effect switched to Mono plays one sound on both sides */
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -427,6 +429,70 @@ int main()
         double late = 0;
         for (size_t i = at2 + 9600; i < in.size(); i++) late = std::fmax(late, std::fabs(s.l[i] - s.r[i]));
         check("Mono to Stereo: ducks to silence (< -80 dBFS), then two sides", quiet < 1e-4 && late > 0.01, quiet);
+    }
+    {   /* build 83: the Split (DSP_SPLIT): its rows are the entries after it with a row */
+        dsp_params q = base();
+        q.gate_on = 0; q.drive_on = 0; q.eq_on = 0; q.mod_on = 0; q.rev_on = 0; q.geq_on = 0; q.level = 1;
+        std::vector<float> imp(48000);
+        imp[24000] = 0.5f;                                 /* (after the start's duck) */
+        const int SP = DSP_X0 + DSP_SPLIT, D2 = DSP_X0 + 6;
+        dsp_params::dsp_x &sx = q.x[DSP_SPLIT];
+        sx.on = 1; sx.k[0] = 0; sx.k[1] = 0; sx.k[2] = -1; sx.k[3] = 1;   /* A hard left, B hard right */
+        /* the delays: 100 ms in row A, 200 ms in row B (no feedback, the echo at the mix) */
+        q.delay_on = 1; q.delay_type = 0; q.delay_ms = 100; q.delay_k[0] = 0; q.delay_k[1] = 0.5f;
+        q.x[6].on = 1; q.x[6].type = 0; q.x[6].k[0] = 0; q.x[6].k[1] = 0.5f; q.x[6].k[4] = 200;
+        /* empty rows, Mono: the chain as without the Split, bit for bit */
+        dsp_params e = q;
+        e.chain_n = 1; e.chain[0] = (int8_t)SP;
+        Two se = run2(imp, e, 0);
+        e.chain_n = -1;
+        Two ne = run2(imp, e, 0);
+        check("Split, empty rows, Mono: as without it, bit for bit", se.l == ne.l, 0);
+        /* a delay per row: one per side */
+        dsp_params r = q;
+        r.chain_n = 3; r.chain[0] = (int8_t)SP; r.chain[1] = 6; r.chain[2] = (int8_t)D2;
+        r.row[6] = 1; r.row[D2] = 2;
+        Two st2 = run2(imp, r, 1);
+        auto at = [](const std::vector<float> &v, size_t i) { return std::fabs((double)v[i]); };
+        /* (not quite 0 where there is no echo: the input's DC blocker leaves a small tail after the impulse) */
+        bool side = at(st2.l, 24000 + 4800) > 0.1 && at(st2.r, 24000 + 4800) < 1e-3 && at(st2.r, 24000 + 9600) > 0.1 &&
+                    at(st2.l, 24000 + 9600) < 1e-3 && at(st2.l, 24000) > 0.1 && at(st2.r, 24000) > 0.1;
+        check("Split, Stereo: row A's 100 ms delay left only, row B's 200 ms right only", side, at(st2.l, 24000 + 4800));
+        Two mo = run2(imp, r, 0);
+        std::vector<float> mix(imp.size());
+        for (size_t i = 0; i < imp.size(); i++) mix[i] = 0.5f * (st2.l[i] + st2.r[i]);
+        double dm = maxdiff(mo.l, mix);
+        check("Split, Mono: the two sides' mix", dm < 1e-6 && mo.l == mo.r, dm);
+        /* the same delays in the main chain one after the other are not the Split: the second delays the first */
+        dsp_params m = r;
+        m.row[6] = 0; m.row[D2] = 0;
+        Two ma = run2(imp, m, 1);
+        check("rows 0 after the Split: the main chain (both sides alike)", ma.l == ma.r && at(ma.l, 24000 + 14400) > 0.01, 0);
+        /* off: the signal passes, the rows wait */
+        dsp_params o = r;
+        o.x[DSP_SPLIT].on = 0;
+        Two so = run2(imp, o, 1);
+        check("Split off: the signal passes (no echoes)", so.l == so.r && at(so.l, 24000 + 4800) < 1e-3 && at(so.l, 24000) > 0.1, 0);
+        /* rows A's level: -60 dB on row A leaves the left almost silent at the echo */
+        dsp_params lv = r;
+        lv.x[DSP_SPLIT].k[0] = -60;
+        Two sl = run2(imp, lv, 1);
+        check("Merge: Level A -60 dB", at(sl.l, 24000 + 4800) < 1e-3 && at(sl.r, 24000 + 9600) > 0.1, at(sl.l, 24000 + 4800));
+        /* centred pans: both rows on both sides */
+        dsp_params cp = r;
+        cp.x[DSP_SPLIT].k[2] = 0; cp.x[DSP_SPLIT].k[3] = 0;
+        Two sc = run2(imp, cp, 1);
+        check("Merge: both pans centred, both rows on both sides", maxdiff(sc.l, sc.r) < 1e-6 && at(sc.l, 24000 + 4800) > 0.1 &&
+              at(sc.l, 24000 + 9600) > 0.1, 0);
+    }
+    {   /* build 83: a stereo effect switched to Mono (st_mono): one sound on both sides */
+        dsp_params q = base();
+        q.gate_on = 0; q.drive_on = 0; q.eq_on = 0; q.delay_on = 0; q.rev_on = 0; q.geq_on = 0;
+        q.chain_n = 1; q.chain[0] = 5;                     /* the Chorus: stereo */
+        Two w = run2(in, q, 1);
+        q.st_mono[5] = 1;
+        Two n1 = run2(in, q, 1);
+        check("a stereo Chorus: two sides; switched to Mono: one", maxdiff(w.l, w.r) > 0.01 && n1.l == n1.r, maxdiff(w.l, w.r));
     }
     return fails ? 1 : 0;
 }

@@ -74,6 +74,11 @@ static int NI;                  /* v58: all the blocks (the eight and the copies
 #define SEL_ADD UI_MAXB         /* v58: Home's Add tile (as sel): after the chain */
 #define SEL_ADD0 (UI_MAXB + 1)  /* v59b: the "+" before the chain */
 #define ADD0_W  18              /* v59b: its column, left of the tiles */
+#define SEL_ADDA (UI_MAXB + 2)  /* build 83: the Split view: row A's "+", row B's, the back arrow (left) */
+#define SEL_ADDB (UI_MAXB + 3)
+#define SEL_BACK (UI_MAXB + 4)
+#define SV_MAX  4               /* (blocks in a row: main.c ROW_MAX) */
+static int sv;                  /* build 83: Home shows the Split view (its two rows) */
 static int add_where;           /* v59b: the Add list was opened from the "+" before (0) or after (1) the chain */
 static struct ui_chain CH;
 static int page = -1;           /* -1 = home, else block index (NB: the Settings page, xret: its group) */
@@ -124,7 +129,7 @@ static int msg_ticks;
 static int suspended;            /* another screen (the tuner) has the display: draw nothing, keep state */
 
 /* what each region was last drawn from (a hash): a region is redrawn when its hash changes */
-static uint32_t h_status, h_name, h_bar, h_tile[UI_MAXB + 2], h_row[32], h_info, h_list, h_curve;
+static uint32_t h_status, h_name, h_bar, h_tile[UI_MAXB + 5], h_row[32], h_info, h_list, h_curve;
 static int h_ntiles;
 
 /* ---- tiny formatting (no libc) ------------------------------------------------------------------ */
@@ -166,6 +171,13 @@ static void fmt_value(char *o, const struct ui_param *p, float v)
     case UI_ONOFF: put(o, v > 0.5f ? "On" : "Off"); break;
     case UI_CENT:  o = put_u(o, (uint32_t)iround(v < 0 ? 0 : v)); put(o, " cents"); break;
     case UI_SEMI:  o = put_i(o, iround(v)); put(o, " st"); break;
+    case UI_PAN: {                                         /* build 83: L 100 .. C .. R 100 */
+        int t = iround(v * 100.0f);
+        if (!t) { put(o, "C"); break; }
+        *o++ = t < 0 ? 'L' : 'R'; *o++ = ' ';
+        put_u(o, (uint32_t)(t < 0 ? -t : t));
+        break;
+    }
     case UI_NUM: {                                         /* v77: 0.25, 2.50, 12.5, 440 */
         float a = v < 0 ? -v : v;
         int d = a < 9.995f ? 2 : a < 99.95f ? 1 : 0, sc = d == 2 ? 100 : d == 1 ? 10 : 1, t = iround(a * (float)sc);
@@ -216,26 +228,83 @@ static float frac(const struct ui_param *p, float v)
 }
 
 /* a block's parameters: fixed, or from its variant hook (OD/FX: depends on the type) */
-static const struct ui_param *PRM(int b) { uint8_t n; return B[b].variant ? B[b].variant(&n) : B[b].params; }
-static int NP(int b) { uint8_t n = B[b].n; if (B[b].variant) B[b].variant(&n); return n; }
-static int placeholder(int b) { return !NP(b) && !B[b].on; }
-static int posof(int b)                                    /* -1: not in the chain (v58) */
+static const struct ui_param *PRM0(int b) { uint8_t n; return B[b].variant ? B[b].variant(&n) : B[b].params; }
+static int NP0(int b) { uint8_t n = B[b].n; if (B[b].variant) B[b].variant(&n); return n; }
+/* build 83: then the app's rows for it (ui_chain.extra: Path, Output) */
+#define PRM_MAX 40
+static struct ui_param prm_buf[PRM_MAX];
+static const struct ui_param *XR(int b, int *n)
 {
-    if (!POS) return b;
-    if (b < 0 || b >= NI) return -1;                       /* (an Add or a stray index: never a chain place) */
-    float f = POS[b];
-    if (!(f >= -0.5f)) return -1;
-    int k = iround(f);
-    return k < 0 ? 0 : k >= NI ? NI - 1 : k;
+    uint8_t m = 0;
+    const struct ui_param *x = CH.extra && b >= 0 && b < NI ? CH.extra(b, &m) : 0;
+    *n = x ? m : 0;
+    return x;
 }
-static int at(int k) { for (int b = 0; b < NI; b++) if (posof(b) == k) return b; return -1; }
-static int nchain(void) { int n = 0; for (int b = 0; b < NI; b++) n += posof(b) >= 0; return n; }
-static int has_add(void) { return CH.free && CH.add && nchain() < CH.max; }
+static const struct ui_param *PRM(int b)
+{
+    int nx;
+    const struct ui_param *x = XR(b, &nx), *p = PRM0(b);
+    if (!nx) return p;
+    int n = NP0(b);
+    if (n + nx > PRM_MAX) n = PRM_MAX - nx;
+    for (int i = 0; i < n; i++) prm_buf[i] = p[i];
+    for (int j = 0; j < nx; j++) prm_buf[n + j] = x[j];
+    return prm_buf;
+}
+static int NP(int b) { int nx; XR(b, &nx); int n = NP0(b); return (n + nx > PRM_MAX ? PRM_MAX - nx : n) + nx; }
+static int placeholder(int b) { return !NP(b) && !B[b].on; }
+static int in_chain(int b) { return b >= 0 && b < NI && (!POS || POS[b] >= -0.5f); }
+static float pv(int b) { return POS ? POS[b] : (float)b; }
+/* build 83: the Split in the chain (-1: none); a block's row there (0: the main chain); its lane: 0 main, 1 A, 2 B */
+static int SP(void) { return CH.row && CH.split >= 0 && CH.split < NI && in_chain(CH.split) ? CH.split : -1; }
+static int rowof(int b)
+{
+    if (!CH.row || SP() < 0 || !in_chain(b) || b == SP()) return 0;
+    int r = iround(CH.row[b]);
+    return r == 1 || r == 2 ? r : 0;
+}
+static int lane(int b) { return in_chain(b) ? rowof(b) : -1; }
+static int lcount(int l) { int n = 0; for (int b = 0; b < NI; b++) n += lane(b) == l; return n; }
+static int lrank(int b)                                    /* its place in its lane */
+{
+    int l = lane(b), k = 0;
+    for (int c = 0; c < NI; c++) if (c != b && lane(c) == l && (pv(c) < pv(b) || (pv(c) == pv(b) && c < b))) k++;
+    return k;
+}
+static int lat(int l, int k) { for (int b = 0; b < NI; b++) if (lane(b) == l && lrank(b) == k) return b; return -1; }
+static int nall(void) { int n = 0; for (int b = 0; b < NI; b++) n += in_chain(b); return n; }
+static int posof(int b)                                    /* the tile's place in the view's lane; -1: not shown (v58) */
+{
+    int l = lane(b);
+    if (l < 0 || (sv ? l == 0 : l != 0)) return -1;
+    return lrank(b);
+}
+static int at(int k) { return lat(0, k); }
+static int nchain(void) { return lcount(0); }               /* (the main chain's tiles: the Split one) */
+static int has_add(void) { return CH.free && CH.add && nall() < CH.max; }
 static int ntiles(void) { return nchain() + has_add(); }
 static int has_add0(void) { return has_add() && nchain() > 0; }   /* v59b: (an empty chain: just the one Add) */
-static int is_add(int b) { return b == SEL_ADD || b == SEL_ADD0; }
+static int is_add(int b) { return b == SEL_ADD || b == SEL_ADD0 || b == SEL_ADDA || b == SEL_ADDB; }
+/* build 83: the Split view's knob stops: its title (the Split's page), the back arrow, row A's tiles and "+", row B's */
+static int s_add(int l) { return CH.free && CH.add && nall() < CH.max && lcount(l) < SV_MAX; }
+static int sv_n(void) { return 2 + lcount(1) + s_add(1) + lcount(2) + s_add(2); }
+static int sv_at(int k)
+{
+    if (k == 0) return SP();
+    if (k == 1) return SEL_BACK;
+    k -= 2;
+    for (int l = 1; l <= 2; l++) {
+        int n = lcount(l);
+        if (k < n) return lat(l, k);
+        k -= n;
+        if (s_add(l)) { if (!k) return l == 1 ? SEL_ADDA : SEL_ADDB; k--; }
+    }
+    return -1;
+}
+static int sv_pos(int b) { for (int k = 0, n = sv_n(); k < n; k++) if (sv_at(k) == b) return k; return -1; }
 static int tpos(int b)                                     /* the knob's place: (+ before), the tiles, + after */
 {
+    if (sv) return sv_pos(b);
     int a0 = has_add0();
     if (b == SEL_ADD0) return a0 ? 0 : -1;
     if (b == SEL_ADD) return nchain() + a0;
@@ -244,11 +313,19 @@ static int tpos(int b)                                     /* the knob's place: 
 }
 static int tile_at(int k)
 {
+    if (sv) return sv_at(k);
     if (has_add0()) { if (k == 0) return SEL_ADD0; k--; }
     return has_add() && k == nchain() ? SEL_ADD : at(k);
 }
+static int nstops(void) { return sv ? sv_n() : ntiles() + has_add0(); }
 static void fix_sel(void)                                  /* Home's selection on a tile that is there */
 {
+    if (sv && SP() < 0) { sv = 0; need_full = 1; }         /* (the Split left the chain) */
+    if (sv) {
+        on_preset = 0;
+        if (sv_pos(sel) < 0) { int b = sv_at(2); sel = b >= 0 ? b : SP(); }
+        return;
+    }
     if (on_preset || (tpos(sel) >= 0 && (sel != SEL_ADD || has_add()) && (sel != SEL_ADD0 || has_add0()))) return;
     int b = tile_at(0);
     if (b >= 0) sel = b; else on_preset = 1;
@@ -550,7 +627,9 @@ static void draw_bar(void)
     }
     if (mode == MODE_MOVE) {
         char t[48], *o = put(t, "Moving ");
-        o = put(o, B[sel].name); o = put(o, ": "); o = put_u(o, (uint32_t)posof(sel) + 1); o = put(o, " of "); put_u(o, (uint32_t)nchain());   /* (v59h: a free chain can hold 12) */
+        o = put(o, B[sel].name); o = put(o, ": ");
+        if (sv && lane(sel) > 0) o = put(o, lane(sel) == 1 ? "A " : "B ");   /* build 83: in the Split's row */
+        o = put_u(o, (uint32_t)posof(sel) + 1); o = put(o, " of "); put_u(o, (uint32_t)(sv ? lcount(lane(sel) > 0 ? lane(sel) : 1) : nchain()));   /* (v59h: a free chain can hold 12) */
         text(14, BAR_Y + 2, t, ACCENT, PANEL, F_BODY);
         return;
     }
@@ -614,7 +693,7 @@ static uint32_t bar_hash(void)
     }
     h = hu(h, (uint32_t)msg_ticks > 0);
     if (msg_ticks) h = hs(h, msg);
-    if (mode == MODE_MOVE) h = hu(hu(h, 0xAB), (uint32_t)posof(sel) | (uint32_t)sel << 8);
+    if (mode == MODE_MOVE) h = hu(hu(h, 0xAB), (uint32_t)posof(sel) | (uint32_t)sel << 8 | (uint32_t)lane(sel) << 16);
     return h;
 }
 
@@ -643,8 +722,20 @@ static void gear(int x, int y, uint16_t c, uint16_t bg)
             if (cv) lcd_fill(x + px, y + py, 1, 1, cv >= 16 ? c : mix(bg, c, cv));
         }
 }
+static void draw_sv_head(void)                             /* build 83: the Split view's title: the Split's page */
+{
+    lcd_fill(0, NAME_Y, LCD_W, NAME_H + 6, BG);
+    int b = SP(), s = sel == b && mode == 0 && page < 0, on = b >= 0 && is_on(b);
+    int y = NAME_Y + (NAME_H - F_BIG->height) / 2, tw = text(12, y, "Split", on ? TEXT : OFF, BG, F_BIG) - 12;
+    if (s) rbox(12, NAME_Y + NAME_H + 2, tw, 3, 1, ACCENT, BG);
+    /* (the knob on the title: what a press opens, so the Split's page (and its Remove) can be found) */
+    const char *l1 = s ? "Press: levels, pans," : on ? "Row A above" : "Off: the rows wait", *l2 = s ? "on / off, remove" : on ? "Row B below" : 0;
+    text_right(LCD_W - 12, NAME_Y + 8, l1, s ? ACCENT : DIM, BG, F_SMALL);
+    if (l2) text_right(LCD_W - 12, NAME_Y + 8 + F_SMALL->height + 2, l2, s ? ACCENT : DIM, BG, F_SMALL);
+}
 static void draw_pname(void)
 {
+    if (sv) { draw_sv_head(); return; }
     lcd_fill(0, NAME_Y, LCD_W, NAME_H + 6, BG);
     int cur = P ? P->current() : -1;
     const char *nm = cur >= 0 ? P->name(cur) : 0;
@@ -691,7 +782,8 @@ static uint32_t pname_hash(void)
     uint32_t h = hu(H0, (uint32_t)cur | (uint32_t)PF.scene << 8 | (uint32_t)(PG != 0) << 12 | (uint32_t)(MICON() != 0) << 13);
     if (cur >= 0 && P->name(cur)) h = hs(h, P->name(cur));
     h = hu(h, (uint32_t)(cur >= 0 && P->edited()) | (uint32_t)PF.edited_word << 1);   /* v60g */
-    return hu(h, (uint32_t)(mode == 0 && page < 0 ? on_preset : 0));
+    if (sv) h = hu(hu(h, 0x5F00u | (uint32_t)(sel == SP())), (uint32_t)(SP() >= 0 && is_on(SP())));   /* build 83 */
+    return hu(h, (uint32_t)(mode == 0 && page < 0 ? on_preset : 0) | (uint32_t)sv << 8);
 }
 /* ---- response curves (EQ): the page's panel and the Home tile's small one ---------------------------------- */
 #define CURVE_Y   68            /* block page: the curve panel, between the card and the rows */
@@ -844,12 +936,42 @@ static int tile_geom(int k, int *x, int *y, int *w, int *h)
     *y = TILE_Y + (k / cols) * (*h + LINK_GAP);
     return d;
 }
+/* build 83: the Split view: the back arrow's column (left, both rows high), then row A's tiles above, B's below, as
+ * many columns as the longer row has blocks (2..4; a narrow "+" after each row's last); 4: just the names */
+#define SV_X (TILE_X + ADD0_W + LINK_GAP)
+static int sgeom(int l, int k, int *x, int *y, int *w, int *h)
+{
+    int a = lcount(1), b = lcount(2), cols = a > b ? a : b;
+    if (cols < 2) cols = 2;
+    *w = (LCD_W - SV_X - TILE_X - ADD1_W - LINK_GAP - (cols - 1) * LINK_GAP) / cols;
+    *h = TILE_H;
+    *x = SV_X + k * (*w + LINK_GAP);
+    *y = TILE_Y + (l - 1) * (TILE_H + LINK_GAP);
+    return cols < 4 ? 1 : 0;
+}
+static int geom(int b, int *x, int *y, int *w, int *h) { return sv ? sgeom(lane(b), posof(b), x, y, w, h) : tile_geom(posof(b), x, y, w, h); }
 /* v59: the signal's path between the tiles, in chain order: an arrow across each gap in a row; at a row's end a line
  * down from the last tile, back along the gap under the row, and down into the next row's first tile */
+static void link_across(int x, int w, int x2, int ym, uint16_t c)   /* --> from a tile's right edge to the next's left */
+{
+    int xa = x + w + 1, xb = x2 - 1;
+    lcd_fill(xa, ym - 1, xb - xa - 2, 2, c);
+    for (int d = 0; d < 3; d++) lcd_fill(xb - 3 + d, ym - 3 + d, 1, 6 - 2 * d, c);
+}
 static void draw_links(void)
 {
     int n = nchain();
     uint16_t c = mix(OFF, DIM, 8);
+    if (sv) {                                              /* build 83: along each row */
+        for (int l = 1; l <= 2; l++)
+            for (int k = 0; k + 1 < lcount(l); k++) {
+                int x, y, w, h, x2, y2, w2, h2;
+                sgeom(l, k, &x, &y, &w, &h);
+                sgeom(l, k + 1, &x2, &y2, &w2, &h2);
+                link_across(x, w, x2, y + h / 2, c);
+            }
+        return;
+    }
     if (has_add0()) {                                      /* v59b: the "+ before" -> the first tile */
         int x, y, w, h;
         tile_geom(0, &x, &y, &w, &h);
@@ -876,6 +998,11 @@ static void draw_links(void)
 static void tile_info(int b, char *o, int w)
 {
     if (placeholder(b)) { put(o, "-"); return; }
+    if (b == SP() && is_on(b) && PF.tiles != 2) {           /* build 83: the Split: its rows' blocks */
+        char *q = put(o, "A ");
+        q = put_u(q, (uint32_t)lcount(1)); q = put(q, ", B "); put_u(q, (uint32_t)lcount(2));
+        return;
+    }
     if (PF.tiles == 2) { *o = 0; return; }
     if (!is_on(b)) { put(o, "Off"); return; }
     if (PF.tiles == 1) { put(o, "On"); return; }
@@ -887,7 +1014,7 @@ static void tile_info(int b, char *o, int w)
 static void tile_info2(int b, char *o, int w)              /* v58: a big tile's second line: the next control */
 {
     *o = 0;
-    if (placeholder(b) || PF.tiles || !is_on(b) || NP(b) < 2) return;
+    if (placeholder(b) || PF.tiles || !is_on(b) || NP(b) < 2 || b == SP()) return;
     const struct ui_param *p = &PRM(b)[1];
     char v[36], t[48], *q = put(t, p->name);
     *q++ = ' ';
@@ -895,8 +1022,33 @@ static void tile_info2(int b, char *o, int w)              /* v58: a big tile's 
     put(q, v);
     fit(o, t, F_SMALL, w - 14);
 }
+static void draw_sv_tile(int which)                      /* build 83: the Split view's back arrow, a row's "+" */
+{
+    int x, y, w, h, s = page < 0 && sel == which && !on_preset && mode == 0;
+    uint16_t c = s ? ACCENT : DIM;
+    if (which == SEL_BACK) {
+        x = TILE_X; y = TILE_Y; w = ADD0_W; h = 2 * TILE_H + LINK_GAP;
+        lcd_fill(x, y, w, h, BG);
+        rframe(x, y, w, h, 6, s ? 2 : 1, s ? ACCENT : OFF, BG, BG);
+        chev(x + w / 2 - 3, y + h / 2 - 4, -1, c);
+        return;
+    }
+    int l = which == SEL_ADDA ? 1 : 2, n = lcount(l);
+    sgeom(l, n ? n - 1 : 0, &x, &y, &w, &h);
+    if (n) { x += w + LINK_GAP; w = ADD1_W; }
+    lcd_fill(x, y, w, h, BG);
+    rframe(x, y, w, h, 6, s ? 2 : 1, s ? ACCENT : OFF, BG, BG);
+    if (n) {
+        int cx = x + w / 2, cy = y + h / 2;
+        lcd_fill(cx - 5, cy - 1, 10, 2, c); lcd_fill(cx - 1, cy - 5, 2, 10, c);
+    } else {
+        const char *t = l == 1 ? "+ Row A" : "+ Row B";
+        text(x + (w - lcd_text_width(t, F_SMALL)) / 2, y + (h - F_SMALL->height) / 2 + 1, t, c, BG, F_SMALL);
+    }
+}
 static void draw_add_tile(int which)                      /* v59b: small: "+" before / after the chain (empty: one) */
 {
+    if (which >= SEL_ADDA) { draw_sv_tile(which); return; }
     int x, y, w, h;
     tile_geom(which == SEL_ADD0 ? 0 : nchain() ? nchain() - 1 : 0, &x, &y, &w, &h);
     if (which == SEL_ADD0) { x = TILE_X; w = ADD0_W; }
@@ -912,9 +1064,9 @@ static void draw_add_tile(int which)                      /* v59b: small: "+" be
 }
 static void draw_tile(int b)
 {
-    if (is_add(b)) { draw_add_tile(b); return; }
+    if (is_add(b) || b == SEL_BACK) { draw_add_tile(b); return; }
     int x, y, w, hh;
-    int d = tile_geom(posof(b), &x, &y, &w, &hh);
+    int d = geom(b, &x, &y, &w, &hh);
     int s = page < 0 && sel == b && !on_preset && (mode == 0 || mode == MODE_MOVE), mv = s && mode == MODE_MOVE, on = is_on(b) && !placeholder(b);
     uint16_t bg = mv ? ACCENT : d == 0 ? (on ? mix(BG, bcol(b), 10) : TRACK) : on ? PANEL : TRACK, out = BG;   /* (v59: the
                                                               small tiles' colour darker: the selection frame shows) */
@@ -946,12 +1098,14 @@ static void draw_tile(int b)
 static uint32_t tile_hash(int b)
 {
     int s = page < 0 && sel == b && !on_preset;
-    if (is_add(b)) return hu(hu(H0, (uint32_t)nchain() | 0x5A00u | (uint32_t)b << 16), (uint32_t)s);
+    if (is_add(b) || b == SEL_BACK)
+        return hu(hu(H0, (uint32_t)nchain() | 0x5A00u | (uint32_t)b << 16 | (uint32_t)lcount(1) << 24 | (uint32_t)lcount(2) << 28),
+                  (uint32_t)s);
     char info[36];
     int x, y, w, hh;
-    tile_geom(posof(b), &x, &y, &w, &hh);
+    geom(b, &x, &y, &w, &hh);
     tile_info(b, info, w);
-    uint32_t h = hs(hs(hu(H0, (uint32_t)posof(b) | (uint32_t)is_on(b) << 5), info), B[b].name);
+    uint32_t h = hs(hs(hu(H0, (uint32_t)posof(b) | (uint32_t)is_on(b) << 5 | (uint32_t)w << 8), info), B[b].name);
     tile_info2(b, info, w);
     h = hs(h, info);
     if (tile_has_curve(b)) h = hu(h, curve_hash(b));
@@ -964,8 +1118,8 @@ static void draw_tiles(int all)                            /* every tile in the 
         uint32_t h = tile_hash(b);
         if (all || h != h_tile[b]) { draw_tile(b); h_tile[b] = h; }
     }
-    for (int a = SEL_ADD; a <= SEL_ADD0; a++) {
-        if (a == SEL_ADD ? !has_add() : !has_add0()) continue;
+    for (int a = SEL_ADD; a <= SEL_BACK; a++) {
+        if (sv ? a < SEL_ADDA || (a != SEL_BACK && !s_add(a == SEL_ADDA ? 1 : 2)) : a > SEL_ADD0 || (a == SEL_ADD ? !has_add() : !has_add0())) continue;
         uint32_t h = tile_hash(a);
         if (all || h != h_tile[a]) { draw_tile(a); h_tile[a] = h; }
     }
@@ -973,7 +1127,7 @@ static void draw_tiles(int all)                            /* every tile in the 
 
 /* ---- block page ----------------------------------------------------------------------------------- */
 static int has_on(int b) { return B[b].on != 0; }
-static int has_rm(int b) { return CH.free && CH.remove && b < NI && posof(b) >= 0; }   /* v58: "Remove from chain" */
+static int has_rm(int b) { return CH.free && CH.remove && b < NI && in_chain(b); }   /* v58: "Remove from chain" */
 static int rows(int b) { return (has_on(b) ? 1 : 0) + NP(b) + has_rm(b); }
 static int has_panel(int b) { return has_curve(b) || B[b].panel; }   /* (v52: the Looper / Drums status panel too) */
 static int row_y0(void) { return has_panel(page) ? CURVE_Y + CURVE_H + 4 : ROW_Y; }   /* below the panel: 3 rows */
@@ -1524,6 +1678,12 @@ static void page_clamp(void)                               /* a block page with 
     int r = rows(page);
     if (sel >= r) { sel = r > 0 ? r - 1 : 0; editing = 0; need_full = 1; }
 }
+static int layout_sig(void)                                /* Home's layout (tiles and their places) */
+{
+    int g = ntiles() | CH.free << 8 | sv << 9;
+    if (SP() >= 0) g |= lcount(1) << 10 | lcount(2) << 13 | s_add(1) << 16 | s_add(2) << 17 | (nall() & 15) << 18;
+    return g;
+}
 static void draw_all(void)
 {
     page_clamp();
@@ -1537,7 +1697,7 @@ static void draw_all(void)
     else if (page < 0) {                                  /* Home (and moving a block) */
         fix_sel();
         draw_pname(); h_name = pname_hash();
-        draw_tiles(1); draw_links(); h_ntiles = ntiles() | CH.free << 8;
+        draw_tiles(1); draw_links(); h_ntiles = layout_sig();
         draw_bar(); h_bar = bar_hash();
     } else {
         if (sel < (has_on(page) ? 1 : 0) + rtop) rtop = sel - (has_on(page) ? 1 : 0);
@@ -1687,12 +1847,25 @@ static void go_home(void)
 {
     if (page == XP && xret >= 0) { settings_back(); return; }   /* a Settings page: back to Settings */
     if (page == XP) { page = -1; editing = 0; need_full = 1; return; }
-    if (page >= 0) { sel = page; on_preset = 0; }
+    if (page >= 0) { sel = page; on_preset = 0; sv = lane(page) > 0 || (page == SP() && sv); }   /* (build 83) */
     page = -1; editing = 0; need_full = 1;
 }
 
 static void move_turn(int turn)
 {
+    if (sv) {                                              /* build 83: along row A, on into row B (and back) */
+        for (int d = turn < 0 ? -turn : turn; d > 0; d--) {
+            int l = lane(sel), k = posof(sel), t = k + (turn > 0 ? 1 : -1), o = lat(l, t);
+            if (!POS || !CH.row || l < 1) break;
+            if (t >= 0 && t < lcount(l) && o >= 0) { float p = POS[sel]; POS[sel] = POS[o]; POS[o] = p; continue; }
+            int to = l == 1 && turn > 0 ? 2 : l == 2 && turn < 0 ? 1 : 0;
+            if (!to || lcount(to) >= SV_MAX) break;
+            CH.row[sel] = (float)to;                       /* (main.c: by its place, the other row's start / end) */
+            if (to == 2 && lcount(2) > 1) { int f = lat(2, 0); if (f >= 0 && POS[f] <= POS[sel]) POS[sel] = POS[f] - 0.5f; }
+            if (to == 1 && lcount(1) > 1) { int e = lat(1, lcount(1) - 1); if (e >= 0 && POS[e] >= POS[sel]) POS[sel] = POS[e] + 0.5f; }
+        }
+        return;
+    }
     for (int d = turn < 0 ? -turn : turn; d > 0; d--) {
         int k = posof(sel), t = k + (turn > 0 ? 1 : -1), o = at(t);
         if (t < 0 || t >= nchain() || o < 0 || !POS) break;
@@ -1701,9 +1874,13 @@ static void move_turn(int turn)
         POS[o] = pv;
     }
 }
-static float move_from[UI_MAXB];
+static float move_from[UI_MAXB], move_row[UI_MAXB];
 static void move_done(void) { mode = 0; page = -1; editing = 0; need_full = 1; draw_all(); }
-static void move_cancel(void) { for (int b = 0; b < NI; b++) POS[b] = move_from[b]; move_done(); }
+static void move_cancel(void)
+{
+    for (int b = 0; b < NI; b++) { POS[b] = move_from[b]; if (CH.row) CH.row[b] = move_row[b]; }
+    move_done();
+}
 
 static void pp_end(void)                                   /* v59: the Preset page is gone: Settings' groups back */
 {
@@ -1804,7 +1981,8 @@ void ui_input(int turn, int press, int back)
         int r0 = page >= 0 ? rows(page) : 0;
         if (page >= 0 && sel >= r0) { page_clamp(); draw_all(); return; }
     }
-    if (back) { if (editing) editing = 0; else if (page >= 0) go_home(); }
+    if (back) { if (editing) editing = 0; else if (page >= 0) { go_home(); back = 0; } }   /* (build 83: once: not the Split
+                                                              view's back too) */
     if (page < 0 && on_preset == 3) {                      /* picking a scene: turn = scene, press / HOME = done */
         if (!PF.scene) on_preset = 1;
         else {
@@ -1817,6 +1995,21 @@ void ui_input(int turn, int press, int back)
             if (press || back) on_preset = 2;
             need_full = 1;
         }
+    } else if (page < 0 && sv) {                           /* build 83: the Split view */
+        fix_sel();
+        if (back && sv) { sv = 0; if (SP() >= 0) sel = SP(); need_full = 1; press = 0; turn = 0; }
+        if (turn && sv) {
+            int k = sv_pos(sel) + turn, n = sv_n();
+            if (k < 0) k = 0;
+            if (k > n - 1) k = n - 1;
+            int b = sv_at(k);
+            if (b >= 0) sel = b;
+        }
+        if (press && sv) {
+            if (sel == SEL_BACK) { sv = 0; if (SP() >= 0) sel = SP(); need_full = 1; }
+            else if (sel == SEL_ADDA || sel == SEL_ADDB) { add_where = sel == SEL_ADDA ? 2 : 3; pick_open(CH.add, 0); }
+            else if (sel >= 0 && sel < NI) open_page(sel);   /* (its title: the Split's page) */
+        }
     } else if (page < 0) {
         if (turn) {                                        /* the preset name, the menu (v62), its gear (v59), the scenes (if
                                                               shown), then the chain (v62c: the icon: top left) */
@@ -1825,7 +2018,7 @@ void ui_input(int turn, int press, int back)
             fix_sel();
             int k = (on_preset == 1 ? m : on_preset == 5 ? mi : on_preset == 4 ? gi : on_preset == 2 ? si : nh + tpos(sel)) + turn;
             if (k < 0) k = 0;
-            int nt = ntiles() + has_add0();                /* (v59b: the "+ before" too) */
+            int nt = nstops();                             /* (v59b: the "+ before" too) */
             if (k >= nh + nt) k = nh + nt - 1;
             if (k == m) on_preset = 1;
             else if (k == mi) on_preset = 5;
@@ -1841,6 +2034,12 @@ void ui_input(int turn, int press, int back)
             else if (is_add(sel)) { if (has_add()) { add_where = sel == SEL_ADD; pick_open(CH.add, 0); } }   /* v58: the
                                                               block list (v59b: added before / after the chain) */
             else if (placeholder(sel)) not_built(B[sel].name);
+            else if (sel == SP()) {                        /* build 83: the Split: its view (the rows) */
+                sv = 1; on_preset = 0;
+                int b = sv_at(2);
+                sel = b >= 0 ? b : SP();
+                need_full = 1;
+            }
             else open_page(sel);
         }
     } else if (editing) {
@@ -1876,7 +2075,7 @@ void ui_input(int turn, int press, int back)
                 sel = b;                                   /* (sel held the page's row; fix_sel moves it to a tile) */
                 fix_sel();
                 if (!on_preset && k >= 0) {                /* the tile that took its place (or the last) */
-                    int nt = ntiles() + has_add0(), t = tile_at(k < nt ? k : nt - 1);
+                    int nt = nstops(), t = tile_at(k < nt ? k : nt - 1);
                     if (t >= 0) sel = t;
                 }
                 draw_all();
@@ -2056,10 +2255,10 @@ void ui_select(int b)
     if (suspended || b < 0 || b >= NI) return;
     if (mode == MODE_PICK || mode == MODE_MOVE) mode = 0;
     if (mode) return;
-    page = -1; editing = 0; sel = b; on_preset = 0; need_full = 1;
+    page = -1; editing = 0; sel = b; on_preset = 0; sv = lane(b) > 0; need_full = 1;   /* (build 83: a row's: the Split view) */
     draw_all();
 }
-static int home_hold(void) { return mode == 0 && page < 0 && POS && !on_preset && PF.hold_move && !is_add(sel); }
+static int home_hold(void) { return mode == 0 && page < 0 && POS && !on_preset && PF.hold_move && !is_add(sel) && sel != SEL_BACK; }
 static int ko_hold(void)                                   /* v62: knob only: a hold means something here */
 {
     if (!KO(UI_KO_ON)) return 0;
@@ -2085,7 +2284,7 @@ void ui_hold(void)
     }
     if (lp) { pick_open(lp, mode); draw_all(); return; }
     if (!home_hold() || placeholder(sel) || posof(sel) < 0) return;
-    for (int b = 0; b < NI; b++) move_from[b] = POS[b];
+    for (int b = 0; b < NI; b++) { move_from[b] = POS[b]; move_row[b] = CH.row ? CH.row[b] : 0.0f; }
     mode = MODE_MOVE;
     need_full = 1;
     draw_all();
@@ -2096,7 +2295,8 @@ void ui_home_button(void)
     if (mode == MODE_MOVE) { move_cancel(); return; }
     if (mode == MODE_SETTINGS) settings_close();
     else if (mode) mode = 0;
-    if (page >= 0 && page < NI) { sel = page; on_preset = 0; }
+    else if (page < 0 && sv) { sv = 0; if (SP() >= 0) sel = SP(); on_preset = 0; }   /* build 83: the Split view: Home */
+    if (page >= 0 && page < NI) { sel = page; on_preset = 0; sv = lane(page) > 0 || (page == SP() && sv); }
     page = -1; editing = 0; need_full = 1;
     draw_all();
 }
@@ -2193,7 +2393,7 @@ void ui_refresh(void)
         return;
     }
     if (page < 0) {
-        if ((ntiles() | CH.free << 8) != h_ntiles) { draw_all(); return; }   /* v58: another layout */
+        if (layout_sig() != h_ntiles) { draw_all(); return; }   /* v58: another layout */
         fix_sel();
         h = pname_hash();
         if (h != h_name) { draw_pname(); h_name = h; }
@@ -2214,8 +2414,8 @@ void ui_refresh(void)
     }
     static const struct ui_param *shown_list;
     static int shown_n = -1;
-    if (PRM(page) != shown_list || NP(page) != shown_n) {  /* other controls now (e.g. the OD/FX type) */
-        shown_list = PRM(page); shown_n = NP(page);
+    if (PRM0(page) != shown_list || NP(page) != shown_n) {  /* other controls now (e.g. the OD/FX type; build 83: Path) */
+        shown_list = PRM0(page); shown_n = NP(page);
         need_full = 1; draw_all();
     }
 }
@@ -2253,6 +2453,15 @@ const char *ui_state(void)
             return s;
         }
         o = put_u(o, (uint32_t)(mode == MODE_NAME ? ncur : mode == MODE_MOVE ? posof(sel) : lsel));
+        return s;
+    }
+    if (page < 0 && sv) {                                  /* build 83: the Split view */
+        o = put(o, "split:");
+        if (sel == SP()) put(o, "head");
+        else if (sel == SEL_BACK) put(o, "back");
+        else if (sel == SEL_ADDA) put(o, "add:a");
+        else if (sel == SEL_ADDB) put(o, "add:b");
+        else put_u(o, (uint32_t)sel);
         return s;
     }
     if (page < 0) {

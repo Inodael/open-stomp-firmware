@@ -203,8 +203,8 @@ static const char *lab_lafter(int i) { return i ? "Overdub" : "Play"; }
 static const char *lab_bpm(int i) { static char b[12]; snprintf(b, sizeof b, "%d BPM", i); return b; }
 
 /* v58: a free chain: the eight, then the copies (Delay 2, ...), as main.c builds ublk */
-static struct ui_block fcb[17];
-static volatile float fpos[17], fon[9] = {1, 1, 1, 1, 1, 0, 1, 1, 1}, add_req = -1;
+static struct ui_block fcb[19];
+static volatile float fpos[19], fon[9] = {1, 1, 1, 1, 1, 0, 1, 1, 1}, add_req = -1;
 static const char *const fnm[9] = {"OD/FX 2", "OD/FX 3", "EQ 2", "EQ 3", "Mod 2", "Mod 3", "Delay 2", "Delay 3", "Reverb 2"};
 static const char *const fab[9] = {"OD 2", "OD 3", "EQ 2", "EQ 3", "MOD 2", "MOD 3", "DLY 2", "DLY 3", "REV 2"};
 static const char *const fkn[8] = {"Gate", "OD/FX", "Amp", "Cab", "EQ", "Mod", "Delay", "Reverb"};
@@ -226,8 +226,35 @@ static void free_chain(const int8_t *list, int n)
     }
     for (int b = 0; b < 17; b++) fpos[b] = -1;
     for (int k = 0; k < n; k++) fpos[list[k]] = (float)k;
-    struct ui_chain c = {1, 12, &add_p, f_remove};
+    struct ui_chain c = {1, 12, &add_p, f_remove, 0, -1, 0};
     ui_init(fcb, 17); ui_set_presets(&ui_p); ui_set_chain(fpos); ui_set_chain_mode(&c);
+    ui_input(0, 0, 1);
+}
+
+/* build 83: the Split (18): row A / B (frow), its page (the Merge), a block page's Path / Output rows */
+static volatile float frow[19], fsplit_on = 1, fmerge[4] = {0, -3, -1, 1}, fpath, fstm;
+static const struct ui_param split_p[] = {{"Level A", &fmerge[0], -60, 12, 1, UI_DB, 0, 0}, {"Pan A", &fmerge[2], -1, 1, 0.05f, UI_PAN, 0, 0},
+                                          {"Level B", &fmerge[1], -60, 12, 1, UI_DB, 0, 0}, {"Pan B", &fmerge[3], -1, 1, 0.05f, UI_PAN, 0, 0}};
+static const char *lab_path(int i) { return i == 1 ? "Row A" : i == 2 ? "Row B" : "Main"; }
+static const char *lab_stm(int i) { return i ? "Mono" : "Stereo"; }
+static struct ui_param xtra_p[2];
+static const struct ui_param *f_extra(int b, uint8_t *n)
+{
+    int k = 0;
+    if (b != 0 && b != 2 && b != 3 && b != 18 && fpos[b] >= 0) xtra_p[k++] = (struct ui_param){"Path", &frow[b], 0, 2, 1, UI_LIST, 0, lab_path};
+    if (b == 5 || b == 6 || b == 7 || (b >= 12 && b < 17)) xtra_p[k++] = (struct ui_param){"Output", &fstm, 0, 1, 1, UI_LIST, 0, lab_stm};
+    *n = (uint8_t)k;
+    return xtra_p;
+}
+static void split_chain(const int8_t *list, const int8_t *rows, int n)
+{
+    free_chain(0, 0);
+    fcb[17] = blocks[1]; fcb[17].name = "Wah"; fcb[17].kind = 0;
+    fcb[18] = (struct ui_block){"Split", &fsplit_on, split_p, 4, 0x9E7A, "Split", 0, 0, 0, 0};
+    for (int b = 0; b < 19; b++) { fpos[b] = -1; frow[b] = 0; }
+    for (int k = 0; k < n; k++) { fpos[list[k]] = (float)k; frow[list[k]] = rows[k]; }
+    struct ui_chain c = {1, 12, &add_p, f_remove, frow, 18, f_extra};
+    ui_init(fcb, 19); ui_set_chain(fpos); ui_set_chain_mode(&c);
     ui_input(0, 0, 1);
 }
 
@@ -479,8 +506,26 @@ int main(int argc, char **argv)
     free_chain(fl3, 3); ui_set_preset_page(pp_grp);
     pscene = 2; prefs(); ui_refresh();                                     shot(dir, "p7-gear-and-scenes");
     pscene = 0; prefs();
-    { struct ui_chain fx = {0, 8, 0, 0}; ui_set_chain_mode(&fx); }
+    { struct ui_chain fx = {0, 8, 0, 0, 0, -1, 0}; ui_set_chain_mode(&fx); }
     ui_init(blocks, NBLOCKS); ui_set_presets(&ui_p); ui_set_chain(pos); ui_set_preset_page(pp_grp); ui_input(0, 0, 1); shot(dir, "p8-fixed-links");
+    /* build 83: the Split: its tile on Home, its view (row A above, B below), its page, Path on a row's block, moving */
+    {
+        static const int8_t sl[] = {0, 1, 2, 3, 18, 5, 14, 6, 7}, sr[] = {0, 0, 0, 0, 0, 1, 2, 2, 0};
+        split_chain(sl, sr, 9); ui_set_preset_page(pp_grp);
+        ui_select(18);                                                     shot(dir, "s1-split-tile");
+        ui_input(0, 1, 0);                                                 shot(dir, "s2-split-view");
+        ui_input(-2, 0, 0);                                                shot(dir, "s3-split-title");
+        ui_input(0, 1, 0);                                                 shot(dir, "s4-split-page");
+        ui_input(0, 0, 1); ui_input(3, 0, 0);                              shot(dir, "s5-split-add-a");
+        ui_input(1, 0, 0); ui_input(0, 1, 0); ui_input(20, 0, 0);          shot(dir, "s6-row-block-page-path");
+        ui_input(0, 0, 1); ui_hold();                                      shot(dir, "s7-moving-in-row");
+        ui_input(0, 0, 1);
+        static const int8_t sl4[] = {2, 3, 18, 1, 8, 4, 5, 6, 14, 15, 7}, sr4[] = {0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 0};
+        split_chain(sl4, sr4, 11); ui_set_preset_page(pp_grp);
+        ui_select(1);                                                      shot(dir, "s8-split-view-full");
+        ui_input(0, 0, 1);                                                 shot(dir, "s9-home-11");
+        ui_input(0, 0, 1);
+    }
     /* v60g: an edited preset: a "*" after its name (Home, a block page's status bar, the preset list) */
     p_load(3); drive_on = !psaved_drive_on; ui_refresh();                  shot(dir, "y1-edited-home");
     ui_block_button(2, "Amp");                                             shot(dir, "y2-edited-page");

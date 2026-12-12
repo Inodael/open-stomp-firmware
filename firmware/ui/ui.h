@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 enum ui_fmt { UI_TENTH, UI_PCT, UI_DB, UI_MS, UI_LIST, UI_HZ, UI_ONOFF, UI_ACTION, UI_Q, UI_LCUT, UI_HCUT, UI_CENT,
-              UI_NUM, UI_SEMI };   /* v77: a number (3 figures), semitones */
+              UI_NUM, UI_SEMI, UI_PAN };   /* v77: a number (3 figures), semitones; build 83: -1..1, "L 40" / "C" / "R 40" */
 /* 0..1 as 0.0-10.0 | % | dB | ms | label(i) | Hz | On/Off | a button | a filter Q | Hz, "Off" at min | Hz, "Off" at max |
  * cents */
 /* UI_ONOFF: a switch (0 / 1): a press flips it, no edit mode */
@@ -49,7 +49,8 @@ struct ui_block {
     uint8_t panel;            /* v52: a status panel under the header card (as the curve: then 3 rows show): UI_PANEL_* */
     uint8_t kind;             /* v58: 1 + the block it is a copy of (theme colour, module button); 0: itself */
 };
-#define UI_MAXB 18               /* v58: blocks the UI can hold (the eight, then the extra copies; v60e: + the Wah) */
+#define UI_MAXB 19               /* v58: blocks the UI can hold (the eight, then the extra copies; v60e: + the Wah;
+                                    build 83: + the Split) */
 enum { UI_PANEL_NONE, UI_PANEL_LOOPER, UI_PANEL_DRUMS };   /* v52: drawn from ui_set_looper / ui_set_drums */
 
 void ui_init(const struct ui_block *blocks, int n);   /* n <= UI_MAXB; the first 8 are the module buttons' blocks */
@@ -59,7 +60,14 @@ void ui_init(const struct ui_block *blocks, int n);   /* n <= UI_MAXB; the first
  * kinds; picking sets *add->v, for the app to act on). Block pages end with "Remove from chain", which calls
  * remove(b) (after going back Home). A module button opens the first of its blocks in the chain; pressed again on
  * it, the next one (with one, on / off as before). free 0: the eight in a fixed chain, as before v58. */
-struct ui_chain { uint8_t free, max; const struct ui_param *add; void (*remove)(int b); };
+/* build 83: the Split (split: its block, -1 none): Home shows it as one tile, its rows' blocks (row[b] 1: A, 2: B) not;
+ * a press opens the Split view: row A's blocks above, row B's below, each with a "+" (ui_add_where 2, 3), the Split's
+ * own page from its title, back to Home on the arrow left (or HOME). extra(b, &n): rows after a block page's own (Path,
+ * Output), before "Remove from chain". */
+struct ui_chain {
+    uint8_t free, max; const struct ui_param *add; void (*remove)(int b);
+    volatile float *row; int8_t split; const struct ui_param *(*extra)(int b, uint8_t *n);
+};
 void ui_set_chain_mode(const struct ui_chain *c);
 void ui_select(int b);           /* v58: Home, with block b selected */
 /* turn: detents (+ = clockwise); press / back: 1 = pressed once */
@@ -124,7 +132,8 @@ void ui_set_preset_page(const struct ui_group *g);
  * goes to Home. NULL: none. */
 void ui_set_menu(const struct ui_group *g);
 int ui_at_home(void);            /* v62: Home shows (not a page, list, Settings or the menu) */
-/* v59b: the Add list was opened from the "+" before the chain (0) or after it (1): where the block goes */
+/* v59b: the Add list was opened from the "+" before the chain (0) or after it (1): where the block goes; build 83:
+ * the Split view's "+" of row A (2) or B (3) */
 int ui_add_where(void);
 /* Info page: line i's label and value (each < 32 characters); returns its colour, or UI_INFO_END after the last. */
 enum { UI_INFO_END, UI_INFO_TEXT, UI_INFO_DIM, UI_INFO_GOOD, UI_INFO_WARN, UI_INFO_USB };

@@ -24,16 +24,28 @@ extern "C" {
 #define DSP_MAX_BLOCK 64
 #define DSP_DELAY_MAX_MS 2000.0f
 #define DSP_BLOCKS 8           /* 0 gate, 1 drive, 2 amp, 3 cab, 4 eq, 5 mod, 6 delay, 7 reverb */
-#define DSP_NX     10          /* v58: extra instances: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb; v60e: + the Wah */
+#define DSP_NX     11          /* v58: extra instances: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb; v60e: + the Wah;
+                                  build 83: + the Split */
 #define DSP_X0     DSP_BLOCKS  /* the first extra instance's id in a chain */
 #define DSP_INST   (DSP_BLOCKS + DSP_NX)
 #define DSP_CHAIN  12          /* the longest free chain */
 #define DSP_XK     16          /* knobs per extra instance (the Parametric EQ's 16) */
-#define DSP_XKIND(i) ((i) < 2 ? 1 : (i) < 4 ? 4 : (i) < 6 ? 5 : (i) < 8 ? 6 : (i) < 9 ? 7 : 8)
+#define DSP_XKIND(i) ((i) < 2 ? 1 : (i) < 4 ? 4 : (i) < 6 ? 5 : (i) < 8 ? 6 : (i) < 9 ? 7 : (i) < 10 ? 8 : 9)
 /* v60e: kind 8, the Wah (extra instance 9 only; no main block): type = its model, k[0] position (0 heel .. 1 toe),
  * k[1] mix, k[2] level (dB) */
 #define DSP_WAH    9
 #define DSP_WAH_MODELS 5
+/* build 83: kind 9, the Split (extra instance 10 only): two rows that run side by side, then the Merge. In a free chain
+ * the instances right after it whose row (dsp_params.row) is 1 (A) or 2 (B) are its rows, in chain order; the first
+ * one with row 0, or the end of the chain, is the Merge. Each row starts from the chain's signal at the Split (the
+ * mix of the sides, if it was stereo) and is mono (a stereo effect plays mono there). The Merge: row A at k[0] dB
+ * panned k[2] (-1 left .. 1 right), row B at k[1] dB panned k[3]; the pans are balance-style (a side at 1 until the
+ * pan leaves it), so A hard left and B hard right give each side its row as it is. After it the chain is stereo; with
+ * the Mono output the two sides' mix ((L + R) / 2), so the rest of the chain is as before. type: 0 (Y: both rows get
+ * the signal). Off: the rows are skipped and the signal passes (crossfaded). A change of the rows (which instances,
+ * in which row) is a change of the chain: it switches at the bottom of the duck. */
+#define DSP_SPLIT  10
+#define DSP_SPLIT_TYPES 1
 /* the kind (0..7) of a chain instance */
 #define DSP_KIND(inst) ((inst) < DSP_BLOCKS ? (inst) : DSP_XKIND((inst) - DSP_BLOCKS))
 
@@ -112,6 +124,11 @@ struct dsp_params {
      * 0 OD/FX, 1 Mod, 2 Delay, 3 Reverb, used instead of od_k / mod_k / delay_k / rev_k while the block's type is a
      * module's number (>= OSFX_NUM_BASE). The copies (x[i]) take theirs in x[i].k. */
     float mk[4][8];
+    /* build 83: each instance's row after the Split (0 the main chain, 1 row A, 2 row B; see DSP_SPLIT), and its
+     * Stereo / Mono switch (1: a stereo effect plays mono; the sides glide over 10 ms as for a type change).
+     * Appended: zero-filled params are the main chain, stereo effects in stereo, as before. */
+    int8_t row[DSP_INST];
+    int8_t st_mono[DSP_INST];
 };
 
 void dsp_init(float fs);

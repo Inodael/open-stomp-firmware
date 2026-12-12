@@ -77,8 +77,8 @@ the echoes and tail ring out.
 
 **Adding a block.** An empty chain shows **+ Add a block**. Otherwise there is a small **+** before the
 first tile (adds at the start) and one after the last tile (adds at the end). Select it, press, and pick a kind from
-the list. The list shows what is already used, for example **Delay (2 of 3)** or **Amp (in the chain)**. The last kind is
-the **Wah** (one per chain). A new block
+the list. The list shows what is already used, for example **Delay (2 of 3)** or **Amp (in the chain)**. Last come
+the **Wah** and the [Split](#split-two-rows-side-by-side) (one each per chain). A new block
 comes in switched on.
 
 ![An empty Free chain](images/home-free-empty.png) ![Adding a block](images/add-block-list.png)
@@ -100,3 +100,34 @@ defaults. A module button opens the first block of its kind in the chain; each f
 6 in 3 x 2, up to 8 in 4 x 2, a Fixed chain with the Wah in 5 x 2, more in 4 x 3.
 
 **Display > Chain tiles show** picks what a tile shows.
+
+## Split: two rows side by side
+
+A **Split** (Free chains, one per chain, from **+ Add a block**) sends the signal down two rows at once, **A** and
+**B**, then mixes them back together. That mixing point is the Split's own Merge. Each row has up to four blocks. The
+Gate, Amp and Cab can't go in a row (the pedal runs one amp model and one IR), but the Split can sit anywhere in the
+chain: before the Amp for two drives in parallel, or after the Cab for two delays, one on each side.
+
+On Home the Split is one tile; it shows how many blocks each row holds. Press it to open the **Split view**: row A's
+blocks above, row B's below, each row with its own **+**. The arrow on the left (or HOME) goes back to Home.
+
+![The Split on Home](images/home-split-tile.png) ![The Split view: row A above, row B below](images/home-split-view.png)
+
+**Its page.** Select **Split** at the top of the Split view and press. Its card switches it on and off (off, the
+signal passes by both rows). **Level A** and **Level B** (-60 to +12 dB) and **Pan A** and **Pan B** (L 100 to R 100)
+mix the rows. By default row A is hard left and row B hard right: with the output set to Stereo (**Settings > Audio >
+Output**), each row is one side. Set both pans to C for a mono mix of the two. With a Mono output the two sides
+are added together.
+
+![The Split's page](images/split-page.png) ![A block's Path row](images/split-path-row.png)
+
+**Putting blocks in a row.** Use a row's **+**, or set a block's **Path** row (on its page, while the chain has a
+Split) to **Row A** or **Row B**. **Main** takes it back out, to just after the Split's rows. In the Split view, hold
+a block to move it: turning past the end of row A carries it into row B, and back.
+
+**Stereo or Mono, per block.** With a Stereo output, an effect that plays in stereo (Mod, Delay, Reverb, and OD/FX
+modules that do) has an **Output** row: **Stereo** or **Mono**. Mono plays that block in mono, for example a
+reverb in one row that should stay on its own side.
+
+The rows, the Path and the Output rows belong to the preset, not to a scene. Scenes can switch the Split on and off
+and change its levels and pans.

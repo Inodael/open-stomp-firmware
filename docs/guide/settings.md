@@ -134,6 +134,8 @@ Opens the Global EQ page ([Global EQ](blocks.md#global-eq)). The list shows whet
 - **Input trim** [0 dB]: -12 to +12 dB before the chain.
 - **Overload protection** [On]: see [DSP load](dsp-load.md).
 - **Pedal sound to outputs** [On]: off when you monitor through a computer.
+- **Output** [Stereo]: Stereo sends stereo effects and the [Split](home.md#split-two-rows-side-by-side)'s two sides
+  to left and right; Mono sends the same mono signal to both.
 
 ## MIDI, MIDI CCs, Bluetooth, USB
 

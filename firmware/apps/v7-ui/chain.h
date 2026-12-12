@@ -12,7 +12,7 @@
 
 static volatile float *inst_on(int b) { return b < DSP_BLOCKS ? base_on[b] : &x_on[b - DSP_BLOCKS]; }
 static int inst_in(int b) { return chain_pos[b] >= -0.5f; }
-static int x_ntypes(int kind) { return kind == 1 ? OD_TYPES : kind == 4 ? EQ_TYPES : kind == 5 ? 9 : kind == 8 ? DSP_WAH_MODELS : 5; }
+static int x_ntypes(int kind) { return kind == 1 ? OD_TYPES : kind == 4 ? EQ_TYPES : kind == 5 ? 9 : kind == 8 ? DSP_WAH_MODELS : kind == 9 ? 1 : 5; }
 
 /* v60e: the Wah block (kind 8: only the extra instance DSP_WAH, no main block): its rows point at its own values */
 LABELS2(wah_label, "Classic", "Vintage", "Vocal", "Wide", "Bass")
@@ -23,6 +23,37 @@ static const struct ui_param wah_rows[] = {
     {"Level", &xk[DSP_WAH][2], -24, 12, 1, UI_DB, 0, 0},
 };
 #define WAH_COLOR RGB565(240, 200, 60)
+/* build 83: the Split (kind 9): on / off, and the Merge: each row's level and place, left to right */
+static const struct ui_param split_rows[] = {
+    {"Level A", &xk[DSP_SPLIT][0], -60, 12, 1, UI_DB, 0, 0},
+    {"Pan A", &xk[DSP_SPLIT][2], -1, 1, 0.05f, UI_PAN, 0, 0},
+    {"Level B", &xk[DSP_SPLIT][1], -60, 12, 1, UI_DB, 0, 0},
+    {"Pan B", &xk[DSP_SPLIT][3], -1, 1, 0.05f, UI_PAN, 0, 0},
+};
+static const struct ui_param *split_var(uint8_t *n) { *n = (uint8_t)(sizeof split_rows / sizeof split_rows[0]); return split_rows; }
+#define SPLIT_COLOR RGB565(150, 200, 210)
+/* a block page's last rows (ui_chain.extra): Path (the chain has a Split: Main, Row A, Row B) and, on blocks that can
+ * play stereo while the output is Stereo, Output (Stereo / Mono) */
+LABELS2(path_label, "Main", "Row A", "Row B")
+LABELS2(stm_label, "Stereo", "Mono")
+static SDRAM_KEYS struct ui_param xtra[2];
+static int st_capable(int b)                               /* Mod, Delay, Reverb; OD/FX only with an installed module */
+{
+    if (!mono_ok(b)) return 0;
+    if (DSP_KIND(b) != 1) return 1;
+    int tv = b < DSP_BLOCKS ? 0 : tv_of_x(b - DSP_BLOCKS);  /* (fxtypes.h: the main OD/FX is 0) */
+    return tv >= 0 && tv_val(tv) >= (int32_t)OSFX_NUM_BASE;
+}
+static const struct ui_param *chain_extra(int b, uint8_t *n)
+{
+    int k = 0;
+    if (b >= 0 && b < NINST && inst_in(b) && chain_free > 0.5f && inst_in(SPLIT_I) && row_ok(b))
+        xtra[k++] = (struct ui_param){"Path", &chain_row[b], 0, 2, 1, UI_LIST, 0, path_label};
+    if (b >= 0 && b < NINST && st_capable(b) && s_out_stereo > 0.5f)
+        xtra[k++] = (struct ui_param){"Output", &st_mono[b], 0, 1, 1, UI_LIST, 0, stm_label};
+    *n = (uint8_t)k;
+    return xtra;
+}
 
 /* the rows of kind's type t (blocks.h) */
 static const struct ui_param *kind_rows(int kind, int t, uint8_t *n)
@@ -33,6 +64,7 @@ static const struct ui_param *kind_rows(int kind, int t, uint8_t *n)
     case 5: return mod_rows(t, n);
     case 6: return dly_rows(t, n);
     case 8: *n = (uint8_t)(sizeof wah_rows / sizeof wah_rows[0]); return wah_rows;
+    case 9: return split_var(n);
     default: return rev_rows(t, n);
     }
 }
@@ -82,7 +114,8 @@ static const struct ui_param *x_rows(int i, uint8_t *n)
 }
 #define XV(i) static const struct ui_param *xv##i(uint8_t *n) { return x_rows(i, n); }
 XV(0) XV(1) XV(2) XV(3) XV(4) XV(5) XV(6) XV(7) XV(8) XV(9)
-static const struct ui_param *(*const xvar[DSP_NX])(uint8_t *) = {xv0, xv1, xv2, xv3, xv4, xv5, xv6, xv7, xv8, xv9};
+static const struct ui_param *(*const xvar[DSP_NX])(uint8_t *) = {xv0, xv1, xv2, xv3, xv4, xv5, xv6, xv7, xv8, xv9,
+                                                                  split_var};
 /* the EQ copies' curves */
 static void xeq_resp(int i, const float *hz, int n, float *db)
 {
@@ -122,7 +155,12 @@ static void x_defaults(int i)
     }
 }
 static float x_seen[DSP_NX];
-static void x_sync(void) { for (int i = 0; i < DSP_NX; i++) x_seen[i] = x_type[i]; tv_knobs_sync(); }   /* (v77: the main
+static void x_sync(void)
+{
+    for (int i = 0; i < DSP_NX; i++) x_seen[i] = x_type[i];
+    for (int b = 0; b < NINST; b++) row_was[b] = chain_row[b];   /* build 83: (a load: the rows as saved, in order) */
+    tv_knobs_sync();
+}   /* (v77: the main
                                                               blocks' too) */
 __attribute__((noipa)) static void x_init(void)            /* at start-up, before key_default is taken */
 {
@@ -132,13 +170,14 @@ __attribute__((noipa)) static void x_init(void)            /* at start-up, befor
         x_defaults(i);
     }
     xk[DSP_WAH][0] = 0.5f; xk[DSP_WAH][1] = 1.0f;          /* v60e: the Wah: half way, all wet, 0 dB */
+    xk[DSP_SPLIT][2] = -1.0f; xk[DSP_SPLIT][3] = 1.0f;     /* build 83: the Merge: A left, B right, both 0 dB */
     x_sync();
 }
 __attribute__((noipa)) static void x_poll(void)            /* a copy's type changed here (not by a load): its defaults */
 {
     tv_knobs_poll();                                       /* v77: (a main block's: an installed module's) */
     for (int i = 0; i < DSP_NX; i++)
-        if (x_type[i] != x_seen[i]) { x_seen[i] = x_type[i]; if (i != DSP_WAH) x_defaults(i); }   /* (the Wah's controls
+        if (x_type[i] != x_seen[i]) { x_seen[i] = x_type[i]; if (i != DSP_WAH && i != DSP_SPLIT) x_defaults(i); }   /* (the Wah's controls
                                                               are its own, whatever the model) */
 }
 
@@ -151,7 +190,7 @@ static void names_update(void)
         int kind = DSP_KIND(b), cnt = 0, rank = 1;
         for (int i = 0; i < NINST; i++)
             if (DSP_KIND(i) == kind && inst_in(i)) { cnt++; if (i < b) rank++; }
-        const char *nm = kind < DSP_BLOCKS ? blocks[kind].name : "Wah";
+        const char *nm = kind < DSP_BLOCKS ? blocks[kind].name : kind == 9 ? "Split" : "Wah";
         const char *ab = kind < DSP_BLOCKS && blocks[kind].abbr ? blocks[kind].abbr : nm;
         char *o = put(inst_nm[b], nm), *q = put(inst_ab[b], ab);
         if (kind < DSP_BLOCKS && (cnt > 1 || b >= DSP_BLOCKS)) {
@@ -166,7 +205,8 @@ __attribute__((noipa)) static void ublk_build(void)
     for (int b = 0; b < DSP_BLOCKS; b++) { ublk[b] = blocks[b]; ublk[b].name = inst_nm[b]; ublk[b].abbr = inst_ab[b]; }
     for (int i = 0; i < DSP_NX; i++) {
         int kind = DSP_XKIND(i), w = kind >= DSP_BLOCKS;    /* (v60e: the Wah is no copy: kind 0, its own colour) */
-        ublk[DSP_BLOCKS + i] = (struct ui_block){inst_nm[DSP_BLOCKS + i], &x_on[i], 0, 0, w ? WAH_COLOR : blocks[kind].color,
+        uint16_t col = kind == 9 ? SPLIT_COLOR : w ? WAH_COLOR : blocks[kind].color;
+        ublk[DSP_BLOCKS + i] = (struct ui_block){inst_nm[DSP_BLOCKS + i], &x_on[i], 0, 0, col,
                                                  inst_ab[DSP_BLOCKS + i], xvar[i], kind == 4 ? &xeq_curve[i - 2] : 0, 0,
                                                  (uint8_t)(w ? 0 : kind + 1)};
     }
@@ -174,8 +214,8 @@ __attribute__((noipa)) static void ublk_build(void)
 }
 
 /* ---- adding, removing, converting --------------------------------------------------------------------------- */
-#define NKIND (DSP_BLOCKS + 1)                              /* v60e: + the Wah (kind 8) */
-static const char *const kind_name[NKIND] = {"Gate", "OD/FX", "Amp", "Cab", "EQ", "Mod", "Delay", "Reverb", "Wah"};
+#define NKIND (DSP_BLOCKS + 2)                              /* v60e: + the Wah (kind 8); build 83: the Split (9) */
+static const char *const kind_name[NKIND] = {"Gate", "OD/FX", "Amp", "Cab", "EQ", "Mod", "Delay", "Reverb", "Wah", "Split"};
 static int kind_max(int kind) { int n = 0; for (int b = 0; b < NINST; b++) n += DSP_KIND(b) == kind; return n; }
 static int kind_count(int kind) { int n = 0; for (int b = 0; b < NINST; b++) n += DSP_KIND(b) == kind && inst_in(b); return n; }
 static int chain_count(void) { int n = 0; for (int b = 0; b < NINST; b++) n += inst_in(b); return n; }
@@ -191,12 +231,24 @@ static const char *add_label(int k)                        /* "Delay", "Delay (2
     return b;
 }
 static const struct ui_param add_param = {"Add a block", &add_req, 0, NKIND - 1, 1, UI_LIST, 0, add_label};
-__attribute__((noipa)) static int chain_add(int kind, int first)   /* the block added (on; first: at the start), or -1 */
+/* where: 0 at the end, 1 at the start; build 83: 2 / 3 at the end of the Split's row A / B */
+__attribute__((noipa)) static int chain_add(int kind, int where)   /* the block added (on), or -1 */
 {
     if (kind < 0 || kind >= NKIND) return -1;
     if (chain_free < 0.5f) { ui_message("A fixed chain has every block", ""); return -1; }
-    int n = chain_count();
+    int n = chain_count(), row = where == 2 ? 1 : where == 3 ? 2 : 0, first = where == 1;
     if (n >= DSP_CHAIN) { ui_message("The chain is full (12 blocks)", ""); return -1; }
+    if (row && (kind == 0 || kind == 2 || kind == 3 || kind == 9)) {
+        char m[40]; put(put(m, kind_name[kind]), ": not in a Split's rows");
+        ui_message(m, "");
+        return -1;
+    }
+    if (row && !inst_in(SPLIT_I)) return -1;
+    if (row) {
+        int c = 0;
+        for (int b = 0; b < NINST; b++) c += inst_in(b) && (int)(chain_row[b] + 0.5f) == row;
+        if (c >= ROW_MAX) { ui_message(row == 1 ? "Row A is full (4 blocks)" : "Row B is full (4 blocks)", ""); return -1; }
+    }
     int b = kind < DSP_BLOCKS && !inst_in(kind) ? kind : -1;   /* (v60e: the Wah has no main block) */
     for (int i = 0; b < 0 && i < DSP_NX; i++) if (DSP_XKIND(i) == kind && !inst_in(DSP_BLOCKS + i)) b = DSP_BLOCKS + i;
     if (b < 0) {
@@ -207,6 +259,8 @@ __attribute__((noipa)) static int chain_add(int kind, int first)   /* the block 
         return -1;
     }
     chain_pos[b] = first ? -0.25f : (float)n;               /* (-0.25: sorts first, still in) */
+    chain_row[b] = (float)row;                              /* (row_was: 0, so its row's end) */
+    st_mono[b] = 0.0f;
     *inst_on(b) = 1.0f;
     if (b == 2) amp_mode = s_def_amp;                       /* v73: Settings > Amp and Cab */
     if (b == 3) cab_len = s_def_cab;
@@ -221,6 +275,7 @@ __attribute__((noipa)) static void chain_remove(int b)
     char m[24];
     put(m, inst_nm[b]);
     chain_pos[b] = -1.0f;
+    chain_row[b] = 0.0f;
     chain_normalize();
     names_update();
     ui_message(m, " removed");
@@ -269,13 +324,14 @@ __attribute__((noipa)) static void chain_poll(void)
     if (sig != chain_seen) {
         chain_seen = sig;
         names_update();
-        struct ui_chain c = {(uint8_t)fr, DSP_CHAIN, &add_param, chain_remove_cb};
+        struct ui_chain c = {(uint8_t)fr, DSP_CHAIN, &add_param, chain_remove_cb, chain_row, SPLIT_I, chain_extra};
         ui_set_chain_mode(&c);
     }
     if (add_req >= 0.0f) {
         int k = (int)(add_req + 0.5f);
         add_req = -1.0f;
-        int b = chain_add(k, ui_add_where() == 0);         /* v59b: the + before or after the chain */
+        int w = ui_add_where();                            /* v59b: the + before (0) or after (1) the chain; build 83: */
+        int b = chain_add(k, w == 0 ? 1 : w == 1 ? 0 : w);  /* a row's (2, 3) */
         if (b >= 0) ui_select(b);
     }
     x_poll();

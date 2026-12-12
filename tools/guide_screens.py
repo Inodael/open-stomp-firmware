@@ -323,7 +323,7 @@ def png(w, h, rgb, scale=2):
 
 
 # Instances (main.c chain_name): the eight, then the copies, then the Wah.
-GATE, DRIVE, AMP, CAB, EQ, MOD, DELAY, REV, DRIVE2, DRIVE3, EQ2, EQ3, MOD2, MOD3, DELAY2, DELAY3, REV2, WAH = range(18)
+GATE, DRIVE, AMP, CAB, EQ, MOD, DELAY, REV, DRIVE2, DRIVE3, EQ2, EQ3, MOD2, MOD3, DELAY2, DELAY3, REV2, WAH, SPLIT = range(19)
 THEMES = ("midnight", "graphite", "ocean", "forest", "ember", "violet", "amber-terminal", "slate")
 
 
@@ -457,6 +457,22 @@ def screens(elf, nam):
     p.dsp = 40
     home(); p.ui(turn=-30); shot("home-free-empty")
     p.ui(turn=30); p.ui(press=1); p.ui(turn=5); shot("add-block-list")
+    p.ui(back=1)
+
+    # build 83: the Split (made after the others too: its slot in no other picture's footer)
+    assert p.call("p_create", 11, 1) == 0
+    p.cmd("chain gate,amp,cab,split,delay,delay2,rev")
+    for k, v in (("gate", 1), ("amp", 1), ("cab", 1), ("split", 1), ("delay", 1), ("delay2", 1), ("rev", 1),
+                 ("row_delay", 1), ("row_delay2", 2), ("delay_type", 2), ("delay_ms", 350), ("delay2_k4", 520),
+                 ("rev_type", 1), ("amp_model", 1), ("cab_ir", 0)):
+        p.cmd(f"{k} {v}")
+    p.cmd("preset_save 12 Wide Delays")
+    p.dsp = None
+    load(12); p.call("ui_select", SPLIT); shot("home-split-tile")
+    p.ui(press=1); shot("home-split-view")
+    p.ui(turn=-2); p.ui(press=1); shot("split-page")
+    page(DELAY2); p.ui(turn=30); p.ui(turn=-2); shot("split-path-row")
+    home()
 
     # the Tiny Stomp: its menu instead of the buttons
     t = Pedal(elf, nam, tiny=True)

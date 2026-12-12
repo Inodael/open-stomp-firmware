@@ -396,7 +396,7 @@ static volatile float delay_on = 0, delay_time = 350, level = 0;
  * -1: not in the chain). Any values (USB, presets) are turned into an order by chain_normalize(); the DSP gets
  * chain_list. v58: chain_free 0 = the fixed chain (the eight, always all there, no copies), 1 = free (chain.h). */
 #define NINST DSP_INST
-static volatile float chain_pos[NINST] = {0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+static volatile float chain_pos[NINST] = {0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 #define WAH_I (DSP_X0 + DSP_WAH)                            /* v60e: the Wah block's instance (fixed chain: first while -1) */
 static volatile float s_wah_fixed = 1;                      /* v60e: Settings > Chain > Wah in fixed chains (0: as before) */
 static volatile float chain_free = 0;
@@ -404,7 +404,19 @@ static volatile int8_t chain_list[DSP_CHAIN] = {0, 1, 2, 3, 4, 5, 6, 7};
 static volatile int chain_len = DSP_BLOCKS;
 static const char *const chain_name[NINST] = {"gate", "drive", "amp", "cab", "eq", "mod", "delay", "rev",
                                               "drive2", "drive3", "eq2", "eq3", "mod2", "mod3", "delay2", "delay3", "rev2",
-                                              "wah"};
+                                              "wah", "split"};
+/* build 83: the Split (free chains, one): its rows are the blocks with chain_row 1 (A) or 2 (B), right after it in
+ * the order (chain_normalize puts them there: A, then B, each in its blocks' order); not the Gate, Amp, Cab. A row
+ * that changed (row_was: the last pass) puts the block at that row's end, or right after the Merge. st_mono: a
+ * stereo block plays mono (issue #8). Neither is per scene (the row is the chain's; Stereo / Mono changes how the
+ * effect runs, which would jump mid-note). */
+#define SPLIT_I (DSP_X0 + DSP_SPLIT)
+#define ROW_MAX 4                                           /* blocks in a row (the Split view's lanes) */
+static volatile float chain_row[NINST], st_mono[NINST];
+static float row_was[NINST];
+static volatile float s_out_stereo;                         /* (Settings > Audio > Output, below) */
+static int row_ok(int b) { int k = DSP_KIND(b); return b >= 0 && b < NINST && k != 0 && k != 2 && k != 3 && k != 9; }
+static int mono_ok(int b) { int k = DSP_KIND(b); return k == 1 || (k >= 5 && k <= 7); }
 /* v58: the extra copies' values (DSP_XKIND: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb): on, type, and that type's
  * controls in the main block's order (chain.h xslot; a delay: k[4] its time, k[5] its tap note) */
 static volatile float x_on[DSP_NX], x_type[DSP_NX], xk[DSP_NX][DSP_XK];
@@ -517,6 +529,7 @@ static float ovl_cost(int inst)                            /* (the audio interru
     case 5: return mod[ovl_t(x < 0 ? mod_type : tv, 9)] * (x < 0 ? 1.0f : 1.4f);
     case 6: return dly[ovl_t(x < 0 ? delay_type : tv, 5)] * (x < 0 ? 1.0f : 1.1f);
     case 8: return 1.0f;                                   /* v60e: the Wah */
+    case 9: return 0.4f;                                   /* build 83: the Split (two copies, the Merge) */
     default: return x < 0 ? rev[ovl_t(rev_type, 5)] : rev_x[ovl_t(tv, 5)];
     }
 }
@@ -583,7 +596,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
                                rev_on, 0, 0, 0, {0}, rec_tap, od_type, {0, 0, 0, 0},
                                0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0},     /* (EQ, global EQ, mod / delay / reverb: below) */
                                cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run,
-                               two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}};   /* (mk: below) */
+                               two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}, {0}, {0}};   /* (mk, row, st_mono: below) */
         for (int b = 0; b < 4; b++)                        /* v77: installed modules' knobs on the main blocks */
             for (int j = 0; j < OSFX_MAX_KNOBS; j++) p.mk[b][j] = mk[b][j];
         if (preset_cut) { p.cut = 1; preset_cut = 0; }     /* v59e: the first block after a preset change */
@@ -591,6 +604,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
         int cn = chain_len;                                /* v58: the chain as a list (fixed: the eight) */
         p.chain_n = (int8_t)(cn ? cn : -1);
         for (int k = 0; k < cn; k++) p.chain[k] = chain_list[k];
+        for (int b = 0; b < NINST; b++) { p.row[b] = (int8_t)(chain_row[b] + 0.5f); p.st_mono[b] = (int8_t)(st_mono[b] > 0.5f); }
         for (int i = 0; i < DSP_NX; i++) {
             p.x[i].on = x_on[i]; p.x[i].type = x_type[i];
             for (int j = 0; j < DSP_XK; j++) p.x[i].k[j] = xk[i][j];
@@ -894,6 +908,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     {"pos_eq3", &chain_pos[11], -1, 11, 0}, {"pos_mod2", &chain_pos[12], -1, 11, 0}, {"pos_mod3", &chain_pos[13], -1, 11, 0},
     {"pos_delay2", &chain_pos[14], -1, 11, 0}, {"pos_delay3", &chain_pos[15], -1, 11, 0}, {"pos_rev2", &chain_pos[16], -1, 11, 0},
     {"pos_wah", &chain_pos[WAH_I], -1, 11, 0},             /* v60e: the Wah block (its on, model and controls below) */
+    {"pos_split", &chain_pos[SPLIT_I], -1, 11, 0},         /* build 83: the Split (its on and the Merge's levels, pans) */
 #define XKEY(p, i, j) {p "_k" #j, &xk[i][j], -1e6f, 1e6f, 100 + i}
 #define XHEAD(p, i, th) {p, &x_on[i], 0, 1, 100 + i}, {p "_type", &x_type[i], 0, th, 100 + i}
 #define XK4(p, i) XKEY(p, i, 0), XKEY(p, i, 1), XKEY(p, i, 2), XKEY(p, i, 3)
@@ -910,6 +925,17 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     XHEAD("rev2", 8, 4), XK4("rev2", 8),
     XHEAD("wah", 9, DSP_WAH_MODELS - 1), {"wah_pos", &xk[9][0], 0, 1, 109}, {"wah_mix", &xk[9][1], 0, 1, 109},
     {"wah_level", &xk[9][2], -24, 12, 109},
+    {"split", &x_on[DSP_SPLIT], 0, 1, 110}, {"split_lvl_a", &xk[DSP_SPLIT][0], -60, 12, 110},
+    {"split_lvl_b", &xk[DSP_SPLIT][1], -60, 12, 110}, {"split_pan_a", &xk[DSP_SPLIT][2], -1, 1, 110},
+    {"split_pan_b", &xk[DSP_SPLIT][3], -1, 1, 110},
+    /* build 83: a block's row (od 160 + b: shown while it and the Split are in the chain), Stereo / Mono (180 + b) */
+#define ROWK(n, b) {"row_" n, &chain_row[b], 0, 2, 160 + (b)}
+#define MONOK(n, b) {"mono_" n, &st_mono[b], 0, 1, 180 + (b)}
+    ROWK("drive", 1), ROWK("eq", 4), ROWK("mod", 5), ROWK("delay", 6), ROWK("rev", 7), ROWK("drive2", 8),
+    ROWK("drive3", 9), ROWK("eq2", 10), ROWK("eq3", 11), ROWK("mod2", 12), ROWK("mod3", 13), ROWK("delay2", 14),
+    ROWK("delay3", 15), ROWK("rev2", 16), ROWK("wah", 17),
+    MONOK("drive", 1), MONOK("mod", 5), MONOK("delay", 6), MONOK("rev", 7), MONOK("drive2", 8), MONOK("drive3", 9),
+    MONOK("mod2", 12), MONOK("mod3", 13), MONOK("delay2", 14), MONOK("delay3", 15), MONOK("rev2", 16),
     {"od_type", &od_type, 0, 9, 0},
     {"redcomp_output", &od_k[1][0], 0, 1, 1}, {"redcomp_sens", &od_k[1][1], 0, 1, 1},
     {"rscomp_sustain", &od_k[2][0], 0, 1, 2}, {"rscomp_level", &od_k[2][1], 0, 1, 2},
@@ -940,7 +966,8 @@ static int type_key(unsigned k)
 {
     volatile float *v = keys[k].v;
     return v == &od_type || v == &mod_type || v == &delay_type || v == &rev_type ||
-           (v >= &x_type[0] && v < &x_type[DSP_NX] && v != &x_type[2] && v != &x_type[3] && v != &x_type[DSP_WAH]);
+           (v >= &x_type[0] && v < &x_type[DSP_NX] && v != &x_type[2] && v != &x_type[3] && v != &x_type[DSP_WAH] &&
+            v != &x_type[DSP_SPLIT]);
 }
 static float key_clamp(unsigned k, float v)               /* (NaN: its low end) */
 {
@@ -1010,6 +1037,7 @@ static int key_scened(unsigned k)                          /* a key that scenes 
 {
     volatile float *v = keys[k].v;
     return v != &amp_model && v != &cab_ir && v != &chain_free && !(v >= &chain_pos[0] && v < &chain_pos[NINST])
+           && !(v >= &chain_row[0] && v < &chain_row[NINST]) && !(v >= &st_mono[0] && v < &st_mono[NINST])
            && v != &xk[DSP_WAH][0];                        /* (v60e: the Wah's position: the pedal's, not a scene's) */
 }
 __attribute__((noipa)) static void scenes_reset(void)       /* all four = the values in use (no preset, or a load); tests call it */
@@ -1063,7 +1091,28 @@ __attribute__((noipa)) static int chain_normalize(void)
                                                               one taken out of a free chain (-1), or NaN, goes last) */
         o[n++] = (int8_t)b;
     }
+    /* build 83: the Split's rows right after it (A: + 0.25.., B: + 0.5..; in a row by their places, so one that joins
+     * from before the Split goes first, from after the Merge last; one that left goes right after the Merge); no Split
+     * (or a fixed chain): no rows; a row past ROW_MAX: the last leave it */
+    int sp = fr && chain_pos[SPLIT_I] >= -0.5f;
+    int in_row[3] = {0, 0, 0};
+    for (int i = 0; i < n; i++) {
+        int b = o[i], r = (int)(chain_row[b] + 0.5f);
+        if (r < 0 || r > 2 || !sp || !row_ok(b)) r = 0;
+        if ((float)r != chain_row[b]) chain_row[b] = (float)r;
+        if (!sp) continue;
+        float ps = key[b] < 0 ? 0 : key[b] > 99 ? 99 : key[b], ks = key[SPLIT_I];
+        if (r) key[b] = ks + 0.25f * (float)r + ps * 0.001f;
+        else if (row_was[b] > 0.5f && b != SPLIT_I) key[b] = ks + 0.9f;
+    }
     for (int i = 1; i < n; i++)                             /* insertion sort, stable */
+        for (int j = i; j > 0 && key[o[j]] < key[o[j - 1]]; j--) { int8_t t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; }
+    for (int i = 0; i < n; i++) {                           /* (in order: the first ROW_MAX of a row stay) */
+        int b = o[i], r = (int)chain_row[b];
+        if (r && ++in_row[r] > ROW_MAX) { chain_row[b] = 0.0f; key[b] = key[SPLIT_I] + 0.9f; }
+    }
+    for (int b = 0; b < NINST; b++) { if (!(chain_pos[b] >= -0.5f) || !fr) chain_row[b] = 0.0f; row_was[b] = chain_row[b]; }
+    for (int i = 1; i < n; i++)                             /* (again: a row's extra blocks out of it) */
         for (int j = i; j > 0 && key[o[j]] < key[o[j - 1]]; j--) { int8_t t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; }
     for (; n > DSP_CHAIN; n--) chain_pos[o[n - 1]] = -1.0f;
     int changed = n != chain_len;
@@ -3826,7 +3875,9 @@ int main(void)
             static const uint8_t tbase[5] = {0, 20, 30, 50, 70};
             for (unsigned i = 0; i < NKEYS; i++) {
                 int g = keys[i].od, grp = g >= 70 ? 4 : g >= 50 ? 3 : g >= 30 ? 2 : g >= 20 ? 1 : 0;
-                if (g >= 100) { if (!inst_in(DSP_BLOCKS + g - 100)) continue; }   /* v58: a copy out of the chain */
+                if (g >= 180) { if (!inst_in(g - 180)) continue; }   /* build 83: Stereo / Mono */
+                else if (g >= 160) { if (!inst_in(g - 160) || !inst_in(SPLIT_I)) continue; }   /* a row */
+                else if (g >= 100) { if (!inst_in(DSP_BLOCKS + g - 100)) continue; }   /* v58: a copy out of the chain */
                 else if (g >= 90) { if (*tv_type[g - 90] < (float)OSFX_NUM_BASE) continue; }   /* v77 */
                 else if (g && g - tbase[grp] != tsel[grp]) continue;     /* other types' knobs */
                 *o++ = ' '; o = put(o, keys[i].key); *o++ = '=';

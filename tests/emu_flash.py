@@ -586,8 +586,9 @@ if "command" in sym and "accept_upload" in sym:
     getf = lambda k: struct.unpack("<f", mu.mem_read(keyaddr[k], 4))[0]
     setf = lambda k, v: mu.mem_write(keyaddr[k], struct.pack("<f", v))
     check("app: keys[] found (v33's 96 + Mod type and 29 knobs, Delay type, note and 13, Reverb type and 15; v39 cab cuts; "
-          "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len)",
-          len(keyaddr) == 258 + 54 and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
+          "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len; build 83: the Split's 6, rows 15, "
+          "Stereo / Mono 11)",
+          len(keyaddr) == 258 + 54 + 32 and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
           and "cab_lcut" in keyaddr and "cab_hcut" in keyaddr and "shim_mix" in keyaddr and "env_mode" in keyaddr and "tape_age" in keyaddr and "rev_mix" in keyaddr and "stdrive_filter" in keyaddr and "eq10_level" in keyaddr
           and "eq_bass" in keyaddr and "eq_mid_hz" in keyaddr, f"({len(keyaddr)})")
     # power-on defaults, as main() records them (v58: after the copies get their types' defaults; then their UI table)
@@ -2495,6 +2496,81 @@ if "command" in sym and "accept_upload" in sym:
     cmd("chain fixed")
     check("app (v60e): Home's Add has the Wah (one in a chain)", wa1 == 17 and wa2 in (-1, 0xFFFFFFFF) and ch_f.startswith("chain free") and "wah" in ch_f,
           f"{wa1} {wa2} {ch_f!r}")
+    # 8s. build 83: the Split (issue #7): one, free chains only; its rows A / B right after it (not the Gate, Amp, Cab,
+    # 4 each); Path (row_<block>) moves a block; rows and the Merge in presets, rows not per scene; leaving the chain
+    # leaves the rows; Home's Split view (its title, back, the rows' tiles and "+"); moving a block on into row B
+    pc_cur_ = rd(sym["preset_cur"]); reply("chain free"); reply("chain clear")
+    sp1 = s32(call("chain_add", 9, 0)); sp2 = s32(call("chain_add", 9, 0)); m_sp = um()
+    ra = s32(call("chain_add", 6, 2)); rb = s32(call("chain_add", 6, 3)); call("chain_add", 7, 0)
+    cs = reply("chain")
+    rg = s32(call("chain_add", 0, 2)); m_rg = um()
+    check("app (build 83): the Split: one in a chain; Delay in row A, Delay 2 in row B, right after it; Reverb after; "
+          "the Gate: not in a row",
+          sp1 == 18 and sp2 == -1 and "only one" in m_sp and ra == 6 and rb == 14 and cs == "chain free split,delay,delay2,rev"
+          and getf("row_delay") == 1 and getf("row_delay2") == 2 and getf("row_rev") == 0 and rg == -1
+          and "not in a Split's rows" in m_rg and getf("split") == 1 and getf("split_pan_a") == -1 and getf("split_pan_b") == 1,
+          f"{sp1} {sp2} {ra} {rb} {cs!r} {rg} {m_rg!r}")
+    more_ = [s32(call("chain_add", k_, 2)) for k_ in (1, 4, 5, 1)]; m_full = um()
+    c_a = reply("chain")
+    check("app (build 83): a row holds 4 blocks ('Row A is full'), in the order added",
+          more_[:3] == [1, 4, 5] and more_[3] == -1 and "Row A is full" in m_full
+          and c_a == "chain free split,delay,drive,eq,mod,delay2,rev", f"{more_} {m_full!r} {c_a!r}")
+    setf("row_delay", 0); call("chain_normalize"); c_p0 = reply("chain")
+    setf("row_delay", 2); call("chain_normalize"); c_p2 = reply("chain")
+    reply("chain split,amp,drive,eq,mod,delay2,delay,rev"); wf(sym["chain_row"] + 2 * 4, 1.0); call("chain_normalize")
+    ramp = fl(sym["chain_row"] + 2 * 4); reply("chain split,drive,eq,mod,delay2,delay,rev")   # (no row_amp key: as from RAM)
+    check("app (build 83): Path Main: right after the Merge; Path Row B: by its place (after Delay 2); the Amp's row: "
+          "not taken",
+          c_p0 == "chain free split,drive,eq,mod,delay2,delay,rev" and c_p2 == c_p0 and getf("row_delay") == 2 and ramp == 0,
+          f"{c_p0!r} {c_p2!r} {ramp}")
+    c_m = reply("chain delay,rev,split,drive,eq,mod,delay2")
+    check("app (build 83): 'chain' with the Split moved: its rows go with it (a row's block listed before it too: in its "
+          "row by the list's order)",
+          c_m == "ok chain free rev,split,drive,eq,mod,delay,delay2", c_m)
+    kl_ = list(keyaddr)
+    scn = [call("key_scened", kl_.index(k_)) for k_ in ("row_delay", "mono_delay", "pos_split", "split_lvl_a", "split")]
+    check("app (build 83): rows, Stereo / Mono and the Split's place aren't per scene; the Merge and its on are",
+          scn == [0, 0, 0, 1, 1], f"{scn}")
+    setf("split_lvl_b", -6.0); setf("mono_delay2", 1.0)
+    saved_s = reply("chain"); reply("preset_save 15 Split"); reply("chain clear")
+    reply("preset 15"); call("preset_settled"); call("chain_normalize")
+    back_s = (reply("chain"), getf("row_drive"), getf("row_delay"), getf("split_lvl_b"), getf("mono_delay2"))
+    check("app (build 83): a preset keeps the Split, its rows (in order), the Merge, Stereo / Mono",
+          back_s == (saved_s, 1.0, 2.0, -6.0, 1.0), f"{saved_s!r} {back_s}")
+    # the Split view
+    pf9 = bytes(mu.mem_read(sym["PF"] + 9, 1)); mu.mem_write(sym["PF"] + 9, b"\0")
+    call("ui_init", sym["ublk"], 19); call("ui_set_presets", sym["ui_p"]); call("ui_set_chain", sym["chain_pos"])
+    mu.mem_write(sym["chain_seen"], struct.pack("<i", -1)); call("chain_poll")
+    call("ui_select", 18); u0 = ustr()
+    call("ui_input", 0, 1, 0); u1 = ustr()                                   # the Split: its view, on row A's first
+    call("ui_input", -1, 0, 0); u2 = ustr(); call("ui_input", -1, 0, 0); u3 = ustr()
+    call("ui_input", 0, 1, 0); u4 = ustr(); call("ui_input", 0, 0, 1); u5 = ustr()   # its page; back
+    call("ui_input", 5, 0, 0); u6 = ustr(); call("ui_input", 9, 0, 0); u7 = ustr()   # row A's "+" ; the end: row B's
+    call("ui_input", 0, 1, 0); u8 = ustr(); call("ui_input", 0, 0, 1)        # (the list; back)
+    call("ui_input", 0, 0, 1); u9 = ustr()                                   # HOME: Home, on the Split
+    check("app (build 83): Home: the Split's tile opens its view (row A's first block); left: the back arrow, the title "
+          "(the Split's page; back to the view); row A's '+' after its blocks, row B's last; HOME: Home on the Split",
+          u0 == "home:18" and u1 == "split:1" and u2 == "split:back" and u3 == "split:head" and u4 == "Split:0"
+          and u5 == "split:head" and u6 == "split:add:a" and u7 == "split:add:b" and u8.startswith("pick:") and u9 == "home:18",
+          f"{u0} {u1} {u2} {u3} {u4} {u5} {u6} {u7} {u8} {u9}")
+    call("chain_extra", 3, BUF); nx3 = bytes(mu.mem_read(BUF, 1))[0]
+    call("chain_extra", 6, BUF); nx6 = bytes(mu.mem_read(BUF, 1))[0]
+    xp_ = call("chain_extra", 1, BUF); nx1 = bytes(mu.mem_read(BUF, 1))[0]
+    nm_ = bytes(mu.mem_read(rd(xp_ & 0xFFFFFFFF), 8)).split(b"\0")[0].decode()      # (ui_param.name: the first word)
+    check("app (build 83): a row block's page ends with Path, and Output where it can play stereo (Delay; not a "
+          "factory OD/FX); the Cab: neither",
+          nx1 == 1 and nx6 == 2 and nx3 == 0 and nm_ == "Path", f"{nx1} {nx6} {nx3} {nm_!r}")
+    call("ui_select", 1); call("ui_hold"); mv0 = ustr()
+    call("ui_input", 3, 0, 0); call("ui_input", 0, 1, 0); call("chain_normalize"); c_mv = reply("chain")
+    check("app (build 83): Split view: hold moves a block; turning past row A's end puts it first in row B",
+          mv0 == "move:0" and getf("row_drive") == 2 and c_mv == "chain free rev,split,eq,mod,drive,delay,delay2",
+          f"{mv0} {c_mv!r} {getf('row_drive')}")
+    mu.mem_write(sym["PF"] + 9, pf9)
+    call("chain_remove", 18); c_rm = reply("chain")
+    check("app (build 83): the Split removed: its rows' blocks stay where they were, in the main chain",
+          c_rm == "chain free rev,eq,mod,drive,delay,delay2" and getf("row_eq") == 0 and getf("row_delay") == 0, c_rm)
+    call("ui_input", 0, 0, 1)
+    reply("chain fixed"); wr(sym["preset_cur"], pc_cur_)                       # (as before: no preset in use)
     for k_, v_ in (("s_exp_en", 0.0), ("s_exp_slot", 0.0), ("s_exp_lo", 960.0), ("s_exp_hi", 3376.0)):
         wf(sym[k_], v_)
     wr(sym["hw_model"], 0); call("groups_order"); wr(G1, g1_0); setf("delay_mix", dm0); feed()
