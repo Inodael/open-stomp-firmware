@@ -9,7 +9,10 @@ Knob values: **0 to 10** for gain, tone and similar; percent for mix and depth; 
 
 - **On and off.** Press the block's card on its page, press its module button again while on its page, send its MIDI
   CC (80 to 87, in the order Gate, OD/FX, Amp, Cab, EQ, Mod, Delay, Reverb: 64 or more is on), or use a Stomp
-  footswitch or a button set to switch it. Switching fades over a few milliseconds, so there are no clicks.
+  footswitch or a button set to switch it. Switching fades over a few milliseconds, so there are no clicks. (With
+  more than one of a kind in a Free chain, the module button opens the next one instead; the CC, the Stomp
+  footswitch and the on/off button actions reach only the first of a kind, for example **Delay 1**, not **Delay 2** or
+  **Delay 3**.)
 - **Knobs glide.** A change, from the knob, MIDI or a scene, slides to its new value over a few milliseconds instead
   of jumping, so turning a knob doesn't crackle.
 - **Types keep their settings.** OD/FX, EQ, Mod, Delay and Reverb remember each type's controls separately: switching
@@ -24,11 +27,16 @@ Open **More about ...** under a block for all of its controls, their defaults an
 
 ## Stereo output
 
-The pedal has two output jacks, left and right. **Settings > Audio > Output** sets what they carry:
+The Dual Stomp Lite and the Dual Stomp have two output jacks, left and right. **Settings > Audio > Output** sets what
+they carry:
 
 - **Stereo** (the default): stereo effects send their left side to the left jack and their right side to the right
   jack.
 - **Mono**: both jacks carry the same sound, the two sides added together. This is how the pedal played before 1.1.0.
+
+The Tiny Stomp has one output jack, **out / phones** (it is also the headphones jack). Open Stomp sends it the same
+left and right as on the other pedals. How the Tiny Stomp carries the two sides on that jack hasn't been tested yet:
+into one amp, set **Output** to **Mono**, so the whole sound is on both sides.
 
 The input is mono, so the chain starts in mono. The first stereo effect makes it stereo from there on. These play in
 stereo:
@@ -49,8 +57,8 @@ stereo: one row on each side.
 With a Stereo output, each Mod, Delay and Reverb block has an **Output** row (Stereo or Mono) at the end of its page:
 Mono plays that one block in mono ([Stereo or Mono, per block](home.md#split-two-rows-side-by-side)).
 
-**Using one jack.** Only the tip of each output jack carries sound: a stereo (TRS) cable in one jack doesn't give you
-both sides. With one cable to one amp, set **Output** to **Mono**: then either jack carries the whole sound. On
+**Using one jack** (Dual Stomp Lite and Dual Stomp). Only the tip of each output jack carries sound: a stereo (TRS)
+cable in one jack doesn't give you both sides. With one cable to one amp, set **Output** to **Mono**: then either jack carries the whole sound. On
 Stereo, one jack carries only its own side, so a stereo chorus or reverb loses its other half, and a Split row panned
 to the other side isn't heard.
 

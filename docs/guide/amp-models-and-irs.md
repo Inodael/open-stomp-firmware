@@ -54,4 +54,11 @@ slot, without slot numbers or empty slots.
 ![The Cab page: an IR and its variant](images/cab-page.png)
 
 A preset remembers which slot its model and IR are in. If you replace a slot, every preset that uses it plays the new
-one.
+one. If its slot is empty now, the Amp or Cab plays another saved one.
+
+With no model saved, the Amp's **Model** shows **None** and the Amp passes your signal through unchanged; the same
+for the Cab with no IR. Picking an empty entry in a list says **Nothing saved there**.
+
+**Trying a file without saving it.** A model or IR sent from a computer without a slot to save it in shows at the end
+of its list as **USB: name** and plays at once. It stays only until power-off: save it into a slot before you save
+presets that use it.

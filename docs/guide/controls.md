@@ -6,14 +6,14 @@ what the screen shows.
 
 | Control | What it does |
 |---|---|
-| Master knob | Output volume. It is not part of presets. |
+| Master knob | Output volume: the pedal's sound, the looper and the drums (and USB playback, unless **Settings > USB > Playback follows knob** is off). It is not part of presets. |
 | Edit knob (turn) | Moves the selection, or changes the value being edited. |
 | Edit knob (press) | Opens or selects what is highlighted; on a value being edited, finishes the edit. |
 | Edit knob (hold) | On Home: picks up a block to move it. On a list setting: edits it in place. |
 | Left / right footswitches | Depend on the footswitch mode (Presets, Scenes, Stomp, Looper). See [Footswitch modes](footswitches.md). |
-| Both footswitches | Tapped: the next footswitch mode. Held: the tuner. |
+| Both footswitches | Tapped: the next footswitch mode. Held: the tuner. (Both can be changed: **Settings > Footswitches**.) |
 | **HOME**, **SYS**, **SAVE**, **G-EQ** | Back, Settings, Save, Global EQ (by default). |
-| Eight module buttons | **Gate**, **OD/FX**, **Amp**, **Cab**, **EQ**, **Mod**, **Delay**, **Reverb**: open that block's page. Each button is lit while its block is on. |
+| Eight module buttons | **Gate**, **OD/FX**, **Amp**, **Cab**, **EQ**, **Mod**, **Delay**, **Reverb**: open that block's page. Each button is lit while its block is on (in a Free chain: while one of its kind in the chain is on; all are dark in the tuner). The Wah and the Split have no button. |
 | Expression pedal (full Dual Stomp only) | Volume, or the Wah block, or any control you map to it. Its button switches between slot A and slot B. See [Expression pedal](#expression-pedal-full-dual-stomp). |
 
 ## Tiny Stomp: knob only
@@ -26,7 +26,9 @@ buttons do is on the screen instead:
 - **The menu.** On Home, the menu icon (three bars, top left) is the first knob stop. Press it for **Settings**,
   **Global EQ**, **Tuner**, **Looper** and **Drums**. Holding the knob on Home opens the menu too; on a block it
   still picks the block up to move it.
-- **Saving.** The gear right of the preset name opens the Preset page; its **Save / rename** opens the save list. On
+- **Saving.** The gear right of the preset name opens the Preset page; its **Save / rename** opens the save list.
+  (With the menu icon or the gear selected, the footswitch bar says what they hold: **Settings, Tuner, Looper,
+  Drums** and **This preset: save, chain**.) On
   the Name page, hold the knob for **Store the preset**, **Delete letter** and **Back to the list**.
 - **Blocks on and off.** Open the block's page and press its top card, or use a footswitch in Stomp mode.
 - **Updating the firmware.** Update mode is the same as on the other pedals: hold both footswitches while powering on.
@@ -41,6 +43,10 @@ The Tiny has no footswitch lights and no buttons to remap, so those two Settings
   Home, the footswitches can step back and select, so you can find your way with your feet.
 
 Where this guide says to press HOME, SYS, SAVE or G-EQ, use Back (hold), the menu, or the gear.
+
+**The jacks.** The Tiny Stomp has three: **in**, **out / phones** (the output is also the headphones jack; see
+[Stereo output](blocks.md#stereo-output)) and **exp / ctrl**. Open Stomp doesn't use the exp / ctrl jack yet: an
+expression pedal or footswitch plugged in there does nothing.
 
 ## Expression pedal (full Dual Stomp)
 
@@ -87,7 +93,7 @@ MIDI expression pedal (map a CC to it with MIDI learn) or turn it with the knob.
 | SYS | **Settings**: opens and closes Settings. On the Name page it deletes a letter. |
 | SAVE | **Save**: opens the save list. |
 | G-EQ | **Global EQ**: opens the Global EQ page. Pressed on that page: switches the global EQ on or off. |
-| A module button | Opens its block's page. Pressed again on that page: switches the block on or off. |
+| A module button | Opens its block's page. Pressed again on that page: switches the block on or off. With more than one of that kind in a Free chain, each press opens the next one instead (switch them with the card). With none in the chain, it says **Delay: not in the chain** (and so on). |
 | EQ + Mod together | **Looper**: opens the Looper page. |
 | Delay + Reverb together | **Drums**: opens the Drums page. |
 
@@ -113,9 +119,14 @@ To set one:
    last). When all are up, they belong to that action.
 3. If another action had exactly those buttons, the two actions swap.
 
-Turning the knob cancels. Pressing the knob leaves the action with no buttons (not allowed for **Back** and
-**Settings**: they always keep a button). After 15 s with no press, it cancels. **Reset the buttons** (last row) puts
-everything back as the pedal came.
+Turning the knob cancels (**Buttons: not changed**). Pressing the knob leaves the action with no buttons (not allowed
+for **Back** and **Settings**: they always keep a button). After 15 s with no press, it cancels. **Reset the buttons**
+(last row) puts everything back as the pedal came (**Buttons: as they came**).
+
+Each row shows its buttons (**EQ + Mod**, **None**). A row that ends in **(off)** has buttons that do nothing now: the
+**Looper** pair while **Footswitches > Looper** is **Footswitch cycle**, the **Drums** pair while **Drums > Delay +
+Reverb buttons** is **Their blocks only**. Giving that action buttons again switches those settings back (to **Both**
+and **Start / stop drums**).
 
 **Block buttons**: **Open the page** (default) or **Switch on/off**. With **Switch on/off**, a module button switches its
 block on or off without leaving the screen you are on, and G-EQ only switches the global EQ.

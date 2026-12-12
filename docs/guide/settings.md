@@ -8,7 +8,9 @@ the group list); SYS closes Settings from anywhere. In a group:
 - Number rows: press, turn, press again.
 - Action rows (like **Reset the buttons**): a press runs them.
 
-Settings are saved by themselves about a second after a change. Below, defaults are in brackets. The groups are
+Settings are saved on the pedal by themselves, about a second after a change, apart from the presets: loading a
+preset doesn't change them, and a firmware update keeps them. If saving fails, the pedal says **Could not save the
+settings**. Below, defaults are in brackets. The groups are
 listed in their default order (**Display > Settings order: Most used first**).
 
 ## Footswitches
@@ -19,10 +21,14 @@ listed in their default order (**Display > Settings order: Most used first**).
 - **Hold time** [0.8 s]: 0.5 / 0.8 / 1.2 s, for Hold both and the looper's holds.
 - **Cycle: Presets**, **Cycle: Scenes**, **Cycle: Stomp** [On]: which modes the tap-both cycle visits.
 - **Looper** [EQ + Mod buttons]: how you reach Looper mode: EQ + Mod buttons, Footswitch cycle, Both.
-- **After a preset: Scenes** [Off]: picking a preset in Presets mode switches to Scenes mode.
-- **Stomp: left** [Tap tempo] and **Stomp: right** [Delay on/off]: the Stomp mode jobs.
-- **Wrap around** [On]: preset steps wrap from the last preset to the first.
-- **At power-on** [Last used]: Last used, First saved, None.
+- **After a preset: Scenes** [Off]: picking a preset in Presets mode switches to Scenes mode (when Scenes is in the
+  cycle).
+- **Stomp: left** [Tap tempo] and **Stomp: right** [Delay on/off]: the Stomp mode jobs (the list:
+  [Stomp jobs](footswitches.md)).
+- **Wrap around** [On]: preset steps wrap from the last preset to the first. Off: they stop there (**Last preset**,
+  **First preset**). This goes for the footswitches, the button actions and MIDI CC 71 / 72.
+- **At power-on** [Last used]: Last used (the last preset loaded or saved), First saved (the lowest saved slot), None
+  (no preset loaded: the defaults play until you load one).
 
 ## Footswitch lights
 
@@ -32,10 +38,13 @@ Not on the Tiny Stomp.
 - **Colours** [By mode]: By mode, or Yellow (as before).
 - **Presets colour** [Yellow], **Scenes colour** [Blue], **Stomp colour** [White], **Looper colour** [Light blue]:
   Yellow, Blue, White, Light blue, Warm white.
-- **Looper lights** [By state]: Mode colour, or By state.
+- **Looper lights** [By state]: Mode colour, or By state (see [Footswitch lights](footswitches.md#footswitch-lights)).
 - **Tuner lights** [Colours]: Yellow, or Colours (flat blue, sharp yellow, in tune white).
 - **Brightness** [Full]: Full, Half, Low.
 - **Unlit lights** [Off]: Off, or Dim.
+
+**Looper lights: By state** and **Tuner lights: Colours** need **Colours: By mode**; with **Yellow (as before)** every
+light is yellow.
 
 ## Buttons
 
@@ -66,7 +75,7 @@ What a new Amp or Cab starts with: in a new preset, or when you add one to a Fre
 
 ## Expression pedal
 
-Shown only on a full Dual Stomp (or with **Expression pedal: On**). See [Expression pedal](controls.md#expression-pedal-full-dual-stomp).
+Shown on a full Dual Stomp only, not on the Dual Stomp Lite or the Tiny Stomp. See [Expression pedal](controls.md#expression-pedal-full-dual-stomp).
 
 - **Expression pedal** [Auto]: Auto (on only on a full Dual Stomp), Off (the pedal and its button do nothing), On.
 - **Now on** [A: Volume]: the slot the pedal drives; the button switches it (with a Wah in the chain: the Wah's on / off). Each choice says what that slot drives.
@@ -75,10 +84,13 @@ Shown only on a full Dual Stomp (or with **Expression pedal: On**). See [Express
 - **A at heel**, **A at toe**, **Clear slot A** (and the same for B): only while that slot is mapped: the control's
   value at the heel and at the toe (percent of its range), and removing the mapping.
 - **Learn into** [Global]: Global or This preset, for a new mapping (the same setting as in MIDI CCs).
-- **Position**: where the pedal is now, in %, and the raw reading.
-- **Calibrate**: press, rock the pedal fully back (heel), press, fully forward (toe), press.
-- **Pedal button** [Switch A / B]: or Tuner, Tap tempo, Previous / Next preset, Previous / Next scene, Footswitch mode, Looper, Nothing.
-- **Reset the calibration**: back to the factory ends.
+- **Position**: where the pedal is now, in %, and the raw reading (**Not in use** when the pedal is off).
+- **Calibrate**: press, rock the pedal fully back (heel), press, fully forward (toe), press. The pedal says
+  **Expression pedal calibrated**, or **Too little travel: not changed** if the two ends were too close. After a minute
+  without the next press, it gives up.
+- **Pedal button** [Switch A / B]: or Tuner, Tap tempo, Previous preset, Next preset, Previous scene, Next scene,
+  Footswitch mode, Looper, Nothing.
+- **Reset the calibration**: back to the ends the pedal came with (**Calibration: as it came**).
 
 ## Looper
 
@@ -100,8 +112,9 @@ Shown only on a full Dual Stomp (or with **Expression pedal: On**). See [Express
 
 ## Tuner
 
-- **Output while tuning** [Dry signal (DI)]: Dry signal (DI), or Mute.
-- **Reference A4** [440 Hz]: 430 to 450 Hz.
+- **Output while tuning** [Dry signal (DI)]: Dry signal (DI), or Mute. Pressing the knob in the tuner switches this
+  setting too.
+- **Reference A4** [440 Hz]: 430 to 450 Hz. Turning the knob in the tuner changes it too.
 
 ## Global EQ
 
@@ -125,9 +138,9 @@ Opens the Global EQ page ([Global EQ](blocks.md#global-eq)). The list shows whet
 - **Scenes on Home** [Always]: Always, or When the preset has them.
 - **Screen updates** [Whole frames]: Whole frames, or Faster (may show lines across the screen on fast knob turns).
 - **CPU data cache** [On]: leave on; it is there for troubleshooting.
-- **Settings order** [Most used first]: Most used first, or As before (Display, Knob and lists, Buttons, Footswitches,
-  Footswitch lights, Tuner, Audio, Global EQ, USB, Bluetooth, MIDI, MIDI CCs, Looper, Drums, Power, Chain, Info,
-  Reset).
+- **Settings order** [Most used first]: Most used first, or As before (Display, Knob and lists, Buttons, Expression
+  pedal, Footswitches, Footswitch lights, Tuner, Audio, Global EQ, USB, Bluetooth, MIDI, MIDI CCs, Looper, Drums,
+  Power, Chain, Amp and Cab, Info, Reset all settings). Groups a pedal doesn't have are left out either way.
 
 ## Knob and lists
 
@@ -141,30 +154,86 @@ Opens the Global EQ page ([Global EQ](blocks.md#global-eq)). The list shows whet
 
 - **Input trim** [0 dB]: -12 to +12 dB before the chain.
 - **Overload protection** [On]: see [DSP load](dsp-load.md).
-- **Pedal sound to outputs** [On]: off when you monitor through a computer.
+- **Pedal sound to outputs** [On]: off when you monitor through a computer. Off mutes the pedal's own sound (the
+  chain and the looper) on the outputs; the drums, USB playback and Bluetooth audio still play, and USB recording
+  goes on.
 - **Output** [Stereo]: Stereo sends stereo effects and the [Split](home.md#split-two-rows-side-by-side)'s two sides
   to left and right; Mono sends the same mono signal to both. See [Stereo output](blocks.md#stereo-output).
 
-## MIDI, MIDI CCs, Bluetooth, USB
+## MIDI
 
-See [MIDI, Bluetooth and USB audio](midi-bluetooth-usb.md).
+More in [MIDI](midi-bluetooth-usb.md#midi).
+
+- **Receive on** [All channels]: All channels, or Channel 1 to Channel 16. The pedal sends on this channel too
+  (channel 1 when it receives on all).
+- **Clock sets the tempo** [Off]: MIDI clock sets the tap tempo.
+- **Delays at a load** [Take the tempo]: Take the tempo, or Keep saved time (as before).
+- **Send the pedal's changes** [On]: the pedal sends program changes and CCs for what you change on it.
+
+## MIDI CCs
+
+More in [Your own CC map](midi-bluetooth-usb.md#your-own-cc-map).
+
+- **MIDI learn** [Off]: press to start (**Select a control, move a knob**), press again to stop.
+- **Learn into** [Global]: Global, or This preset (with no preset loaded, learning goes into the global map).
+- Then one row per entry, named by its CC and control (for example **20 Delay mix**, or **ExpA ...** for the
+  expression pedal): **Global**, **This preset** or **Remove**.
+
+## Bluetooth
+
+More in [Bluetooth](midi-bluetooth-usb.md#bluetooth).
+
+- **Bluetooth** [On]: off powers the Bluetooth module down.
+- **Bluetooth audio** [On]: audio streamed to the pedal plays through the outputs.
+
+## USB
+
+More in [USB audio interface](midi-bluetooth-usb.md#usb-audio-interface).
+
+- **Record** [Processed]: Processed, Dry (DI), Both (L/R).
+- **Record level** [0 dB]: -12 to +12 dB.
+- **Playback level** [100 %]: 0 to 100 %, in 5 % steps.
+- **Playback follows knob** [On]: the master knob sets the playback volume too.
+- **Screen sharing** [Off]: lets Open Stomp Manager show the pedal's screen.
 
 ## Power
 
 - **Charge from computer** [Off]: off pauses charging while a computer is connected (Info shows **Paused
-  (computer)**); a plain USB charger always charges.
-- **Low battery warning** [10%]: Off, 5%, 10%, 20%. The warning repeats every 5 minutes while the battery is low.
+  (computer)**); a plain USB charger always charges. Charging starts about 3 s after USB power comes.
+- **Low battery warning** [10%]: Off, 5%, 10%, 20%. At that level (and not charging) the pedal shows **Battery low:
+  N%**, and again every 5 minutes while the battery stays low.
+
+The battery level on the screen moves slowly: 1 % at a time toward what the pedal measures. While charging the battery
+reads high, so the level only goes up then, by at most 1 % a minute.
 
 ## Info
 
-Read only: **Firmware**, **Uptime**, **Battery**, **Charging**, **USB power**, **Computer**, **USB audio**, **DSP load**
-(now and highest), **Overloads**, **Input peak**, **Presets saved**, **Amp model**, **Cab IR**, **Theme**, **Flash**,
-**Audio errors**. Turn to scroll.
+Read only. Turn to scroll.
+
+| Row | Shows |
+|---|---|
+| **Firmware** | The version and build, for example `1.1.0 build 88`. |
+| **Uptime** | Time since power-on (hours:minutes:seconds). |
+| **Battery** | The level in % and the battery voltage (**measuring...** just after power-on). |
+| **Charging** | **Yes**, **No**, or **Paused (computer)** (see **Charge from computer**). |
+| **USB power** | Whether the USB port has power. |
+| **Computer** | **Connected** while a computer is on the USB port. |
+| **USB audio** | **Idle**, **Recording**, **Playing** or **Recording + playing**: what the computer is doing with the audio interface. |
+| **DSP load** | Now and the highest since power-on ([DSP load](dsp-load.md)). |
+| **Overloads** | How many since power-on. |
+| **Input peak** | The loudest input lately, in dB (highlighted above -1 dB: lower the level going into the pedal). |
+| **Presets saved** | How many of the 100 slots hold a preset. |
+| **Amp model**, **Cab IR** | What is loaded now (**None**: nothing). |
+| **Theme** | The screen theme. |
+| **Flash** | **OK**, or **Not available** (presets and settings can't be read or saved). |
+| **Audio errors** | Errors in the audio hardware since power-on; normally 0. |
 
 ## Reset all settings
 
-Press **Reset all settings**, then again within 3 s (**Press again to confirm**). This puts every setting back to its
-default, including the buttons, the lights, the theme and the global MIDI CC map. Presets are not touched.
+Press **Reset all settings**, then again within 3 s (**Press again to confirm**). The pedal says **Settings reset to
+defaults**. This puts every setting back to its default: the buttons, the footswitches and their lights, the theme
+and its custom colours, the Global EQ, the looper, drums and tuner settings, the expression pedal's calibration and
+the global MIDI CC map. Presets, NAM models, IRs and installed effects are not touched.
 
 ## Switches back to the old way
 
@@ -192,3 +261,5 @@ Where a feature changed how the pedal behaves, a setting brings back the earlier
 | Chain > **Wah in fixed chains: Off** | Fixed chains of the eight blocks, no Wah. |
 | Chain > **Tails across presets: As before** | An off Delay's repeats ring on after a preset change, an off Reverb's tail is dropped. |
 | Expression pedal > **Expression pedal: Off** | The full Dual Stomp's pedal and its button do nothing (as before v60). |
+| MIDI > **Delays at a load: Keep saved time** | A Delay on Sync: Tempo plays its saved time after a preset or scene load, until the next tap or clock change. |
+| Audio > **Output: Mono** | Both outputs carry the same mono sound, as before 1.1.0. |

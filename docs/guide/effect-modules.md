@@ -28,7 +28,9 @@ From a terminal: `tools/oslink.py fx install EFFECT.osfx` (and `fx` to list them
 The pedal checks a file before it stores it and refuses one that is damaged, made for another firmware version, or
 needs more memory than its block has. It doesn't ask who made an effect: anyone can install anything. A module runs
 in a sandbox, so a faulty one can't crash the pedal. If one misbehaves (it crashes, takes too long or makes no
-sense), the pedal switches it off, its block plays dry, and the screen says which effect stopped.
+sense), the pedal switches it off, its block plays dry, and the screen says which effect stopped and why: **NAME
+stopped** with **it crashed**, **took too long**, **bad output** or **refused to start**, or **NAME can't load** with
+**no room** or **damaged**.
 
 | Limit | |
 |---|---|

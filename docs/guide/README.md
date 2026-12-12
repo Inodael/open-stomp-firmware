@@ -18,7 +18,7 @@ pedal: read [Install](install.md) first, risks included.
 | Effects | Install effects anyone can write ([effect modules](effect-modules.md)), or delete the built-in ones you don't use |
 | Presets | 100 presets with 4 scenes each, switched without a gap: delay and reverb tails ring on |
 | Live | Footswitch modes (Presets, Scenes, Stomp), tap tempo, a tuner on both footswitches, coloured footswitch lights |
-| Extras | A looper (about 140 s, overdub, undo), a drum machine (15 patterns) |
+| Extras | A looper (about 135 s, overdub, undo), a drum machine (15 patterns) |
 | Control | MIDI over USB and Bluetooth, assignable CCs with MIDI learn, MIDI clock, the Dual Stomp's expression pedal |
 | Audio | Stereo or mono output, a USB audio interface (record the processed or dry sound), Bluetooth audio from a phone |
 | Setup | Any action on any button, eight screen themes, and a switch back to the old way for every changed behaviour |
@@ -35,7 +35,7 @@ installs the firmware, edits every preset and setting, and backs up the pedal.
 |---|---|
 | SORAN Dual Stomp Lite | Works. Developed on it. |
 | SORAN Dual Stomp | Works. The expression pedal is a volume or wah pedal, or mapped to any control. |
-| SORAN Tiny Stomp | Works. It has no buttons besides the footswitches, so they are on the screen: see [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only). |
+| SORAN Tiny Stomp | Works. It has no buttons besides the footswitches, so they are on the screen: see [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only). Its exp / ctrl jack isn't used yet. |
 
 Each has been tested on one unit. One update file fits all three. Have a different unit or hardware revision? Please
 [open an issue](https://github.com/JackMechem/open-stomp-firmware/issues).
@@ -54,7 +54,8 @@ Each has been tested on one unit. One update file fits all three. Have a differe
 10. [DSP load and overloads](dsp-load.md)
 11. [Your own amp models and IRs](amp-models-and-irs.md)
 12. [Effect modules](effect-modules.md): installing effects anyone can write, deleting and putting back the built-in ones
-13. [Writing effects](https://open-stomp.dev/firmware/sdk): the effect SDK, for programmers
+13. [FAQ and Troubleshooting](faq.md): no sound, a pedal the computer doesn't find, versions, resets, error screens
+14. [Writing effects](https://open-stomp.dev/firmware/sdk): the effect SDK, for programmers
 
 The pictures of the screen are drawn by the firmware's own screen code (`tools/guide_screens.py`), so they match the
 current release. The presets, models and IRs in them are examples.

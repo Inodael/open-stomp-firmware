@@ -6,18 +6,32 @@ with Delay + Reverb (on the Tiny Stomp, all three are in the menu).
 ## Tuner
 
 **Opening it:** hold both footswitches (0.8 s by default). It opens while you still hold them. Also: a button with
-the **Tuner** action, or MIDI CC 68.
+the **Tuner** action, the expression pedal's button set to **Tuner**, **Tuner** in the Tiny Stomp's menu, or MIDI CC 68
+(64 or more).
 
-**The screen** shows the note, a cents meter, a strobe and the frequency in Hz.
+**The screen** shows, from the top: the reference (**A4 440 Hz**) and **DI** or **MUTED** (what the outputs play); the
+note in large letters between two arrows; a cents meter from -50 to +50 with a needle; a strobe; and the cents and the
+frequency in Hz.
+
+- The left arrow lights when the note is flat (tune up), the right one when it is sharp. Both light up green when
+  it is in tune.
+- Colours: green within 2 cents, yellow within 10 cents, red further off. When the note stops, the last reading stays,
+  dimmed.
+- The strobe drifts right when sharp, left when flat, and stands still in tune.
 
 ![In tune](images/tuner.png) ![Flat: the left arrow lit](images/tuner-flat.png)
 
 | Control | In the tuner |
 |---|---|
-| Edit knob (turn) | Reference A4, 430 to 450 Hz (default 440). |
-| Edit knob (press) | Mute / unmute the output. |
+| Edit knob (turn) | Reference A4, 430 to 450 Hz (default 440). This is **Settings > Tuner > Reference A4**. |
+| Edit knob (press) | Mute / unmute the output. This is **Settings > Tuner > Output while tuning**, so it stays that way next time. |
+| Edit knob (hold, Tiny Stomp) | Closes the tuner. |
 | Any footswitch, or HOME | Closes the tuner. |
+| A button with the **Tuner** action, MIDI CC 68 below 64 | Closes the tuner. |
 | The other buttons | Nothing. |
+
+On the Dual Stomp Lite and the Dual Stomp, the footswitch lights show the tuning too: left lit when flat, right lit
+when sharp, both when in tune (within 2 cents). See [Footswitch lights](footswitches.md#footswitch-lights).
 
 While tuning, the outputs play your dry signal at the master volume (or nothing:
 **Settings > Tuner > Output while tuning: Mute**). The effects rest meanwhile. When you leave the tuner, delay and
@@ -25,15 +39,16 @@ reverb tails from before are cleared, so the preset starts clean.
 
 ## Looper
 
-One mono loop of up to about 140 seconds, with one level of undo / redo. The loop is not saved: it is gone when you
+One mono loop of up to about 135 seconds, with one level of undo / redo. The loop is not saved: it is gone when you
 power off.
 
 **Getting to it.** Press **EQ + Mod** together: the **Looper** page opens. Press EQ + Mod again (or press the knob on
 the page's card) to switch **On**: the footswitches now run the looper. Leave the page (HOME) and the footswitches go
 back to their previous mode; the loop keeps playing. Press EQ + Mod to come back.
 
-The Looper page shows the state, the time, where the loop is (or how full a recording is), and what each
-footswitch does now. Its rows: **Loop level**, **Position**, **After recording**.
+The Looper page shows the state (**Empty**, **Recording**, **Playing**, **Overdubbing**, **Stopped**), the time (empty:
+the most it can hold, **up to 135 s**), where the loop is (or how full a recording is), and what each footswitch does
+now (dimmed while Looper mode is off). Its rows: **Loop level**, **Position**, **After recording**.
 
 ![Recording](images/looper-recording.png) ![Playing](images/looper-playing.png)
 
@@ -49,8 +64,8 @@ footswitch does now. Its rows: **Loop level**, **Position**, **After recording**
 | **Held** (0.8 s) | Undo / redo the last overdub | Clear the loop |
 
 Holding the left switch while recording drops the recording. A press that starts an overdub and is then held drops
-that overdub. The pedal confirms with **Looper: undone**, **Looper: redone**, **Looper: dropped** or **Looper:
-cleared**.
+that overdub. The pedal confirms with **Looper: undone**, **Looper: redone**, **Looper: dropped**, **Looper:
+cleared** or **Looper: nothing to undo**.
 
 The footswitch bar shows what each press does, the state in the middle (**REC** and the seconds, **PLAY**, **DUB**,
 **STOPPED**) and a line under the bar for where the loop is.
@@ -86,5 +101,9 @@ Waltz, Country, Reggae, Bossa nova.
 - **Tempo follows tap** (on by default): one tempo shared with tap tempo and MIDI clock. A tap changes the drum tempo;
   changing the drum tempo changes the tap tempo, and the Delays on Sync: Tempo follow it.
 
-The drums are not recorded by the looper or into USB recording, and they are muted in the tuner. While they play,
-the status bar shows the tempo and a dot on each beat (green on the first beat of the bar).
+The drums are not recorded by the looper or into USB recording. In the tuner they keep playing with your dry
+signal; with the tuner's output muted they are silent too. While they play, the status bar shows the tempo and a dot
+on each beat (green on the first beat of the bar).
+
+The pedal says **Drums: Rock, 100 BPM** when they start from the button pair (with **Buttons open the page** off) and
+**Drums off** when they stop. A Tempo set by taps or MIDI clock isn't saved by itself; it is kept the next time a setting changes.

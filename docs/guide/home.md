@@ -6,11 +6,12 @@ Home is where the pedal starts, and where HOME brings you back to: the preset yo
 
 From top to bottom:
 
-- **Status bar**: the preset number (on other pages, its name too). A preset with unsaved changes shows an orange
-  **\*** after its name. On the right: **DSP** load in
-  percent (red from 90 %), the drum tempo with a dot on each beat while the drums play, a USB symbol while a computer is
-  connected, a Bluetooth logo while a Bluetooth MIDI device is connected, a bolt while charging, and the battery.
-  On other pages the status bar also shows the preset name.
+- **Status bar**: the preset number (on other pages, its name too; **No preset** when none is loaded). A preset with
+  unsaved changes shows an orange **\*** after its name. On the right: on a full Dual Stomp what the expression pedal
+  does (**VOL**, **WAH**, **EXP A**, **EXP B**), **DSP** load in percent (red from 90 %), the drum tempo with a dot on
+  each beat while the drums play, a USB symbol while a computer is connected, a Bluetooth logo while a Bluetooth
+  MIDI device (or Open Stomp Manager) is connected over Bluetooth, a bolt while charging, and the battery (its percentage turns red at 10 % or less when not
+  charging). **Settings > Display** chooses what shows.
 - **Preset name** in large letters. To its right, a **gear** that opens the Preset page.
 - **Scene boxes** **1 2 3 4**, the current scene filled.
 - **The chain**: one tile per block, in signal order, joined by arrows. Each tile shows the block's name and
@@ -83,8 +84,13 @@ comes in switched on.
 
 ![An empty Free chain](images/home-free-empty.png) ![Adding a block](images/add-block-list.png)
 
-**Removing a block.** The last row of its page is **Remove from chain**. **Clear the chain** on the
-Preset page empties the whole chain.
+The pedal says **Delay 2 added** (and so on). When a block can't be added it says why: **The chain is full (12
+blocks)**, **Amp: only one in a chain**, **Delay: 3 already**, **Row A is full (4 blocks)**, **Amp: not in a Split's
+rows**. In a Fixed chain the **+** isn't there (**A fixed chain has every block**).
+
+**Removing a block.** The last row of its page is **Remove from chain** (**Delay 2 removed**). **Clear the chain** on
+the Preset page empties the whole chain (**The chain is empty: Home > + Add**); in a Fixed chain it says **Make the
+chain free first**.
 
 **Moving a block (both kinds).** On Home, select the block and hold the edit knob (0.5 s by default). Turn to move it
 along the chain, press to put it down. HOME puts it back where it was. **Knob and lists > Hold to move a block** sets

@@ -3,6 +3,11 @@
 Connected to a computer over USB, the pedal is a MIDI device and a 2-in, 2-out audio interface. Over Bluetooth it is
 a MIDI device and plays audio from a phone.
 
+Over USB the computer lists it as **Open Stomp custom firmware**, with three parts: the audio interface, the MIDI port
+**Open Stomp MIDI**, and a serial port (**Open Stomp status**) that Open Stomp Manager talks to. All three are
+standard USB classes: there is no driver to install. (On Linux the Manager needs USB access to the serial port: see
+[USB access on Linux](install.md#usb-access-on-linux).)
+
 ## MIDI
 
 The pedal is a MIDI device over USB (the port is **Open Stomp MIDI**; no driver needed) and over Bluetooth. Both
@@ -12,7 +17,8 @@ work the same way.
 
 - **Receive on**: **All channels** (default) or **Channel 1** to **Channel 16**.
 - **Clock sets the tempo** (off by default): MIDI clock sets the tap tempo; each Delay on Sync: Tempo follows it
-  by its Tap note.
+  by its Tap note. The pedal averages the last four beats; Start, Stop or a gap of a
+  quarter of a second start the count over. The clock is ignored while this is off.
 - **Delays at a load**: **Take the tempo** (default): a Delay on Sync: Tempo takes the tempo as soon as its preset or
   scene loads. **Keep saved time**: it plays the saved time until the next tap or clock change, as before.
 - **Send the pedal's changes** (on by default): the pedal sends what you change on it (see below), on the receive
@@ -57,12 +63,22 @@ There are two maps:
    row. Select it (no need to start editing).
 4. Move a knob or press a switch on your MIDI controller. The pedal shows **CC N > control**, and learning ends.
 
-Learning stops by itself after a minute with no CC. A learned entry uses the control's full range; a range can be set
-from Open Stomp Manager. Switches turn on from value 64. Lists step through their entries. Frequencies, rates and
-times follow a log scale.
+Learning stops by itself after a minute with no CC (**MIDI learn off (no CC came)**); pressing **MIDI learn** again
+stops it too. **Learn into: This preset** needs a loaded preset; with none, the entry goes into the global map. If
+nothing is selected when the CC comes, the pedal says **MIDI learn: select a control first**; a row that can't be
+mapped says **...: not for MIDI**. A full map says **The CC map is full** (or **The preset's CC map is full**).
 
-Below **Learn into**, **Settings > MIDI CCs** lists every entry. Set an entry to **Global** or **This preset** to move
-it, or **Remove** to delete it.
+On the Looper and Drums pages, the card is Looper mode and the drums' start / stop. In Settings, only the Global EQ's
+rows, the Drums rows (Pattern, Tempo, Level, Tempo follows tap) and the Looper's **Loop level** can be learned.
+
+A learned entry uses the control's full range; a range can be set from Open Stomp Manager. Switches turn on from
+value 64. Lists step through their entries. Frequencies, rates and times follow a log scale.
+
+Below **Learn into**, **Settings > MIDI CCs** lists every entry, by its CC and control (for example **20 Delay mix**;
+**ExpA** and **ExpB** are the expression pedal's slots). Set an entry to **Global** or **This preset** to move it, or
+**Remove** to delete it. A preset's entries are saved when you SAVE the preset; until then the preset shows as edited.
+A preset entry with no control (set from the Manager) silences the global entries for that CC while the preset is
+loaded.
 
 ## Bluetooth
 
@@ -78,11 +94,14 @@ Bluetooth MIDI works like USB MIDI, in and out. The status bar shows a Bluetooth
 connected. Open Stomp Manager can also edit the pedal over Bluetooth.
 
 Bluetooth audio follows **USB > Playback level** and **Playback follows knob**. The pedal only receives Bluetooth
-audio; it cannot send its sound to a phone.
+audio; it cannot send its sound to a phone. Bluetooth audio is not in USB recording or the looper. With **Bluetooth**
+off, Bluetooth MIDI, Bluetooth audio and the Manager over Bluetooth are all off.
 
 ## USB audio interface
 
-Connected to a computer, the pedal is a USB audio interface: 2 inputs and 2 outputs, 48 kHz only.
+Connected to a computer, the pedal is a USB audio interface: 2 inputs and 2 outputs, 24-bit, 48 kHz only. What the
+computer plays comes out of the pedal's outputs, mixed with your sound, after the chain (it doesn't go through the
+effects).
 
 **Settings > USB:**
 

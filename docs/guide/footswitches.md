@@ -10,15 +10,21 @@ The footswitches have four modes:
 | **Stomp** | **Stomp: left** job (default **Tap tempo**) | **Stomp: right** job (default **Delay on/off**) |
 | **Looper** | Record / play / overdub | Stop / play |
 
-Presets mode skips empty slots and wraps from the last preset to the first (**Wrap around** turns that off). Scenes
-always wrap. The footswitch bar shows the mode and where each switch goes.
+Presets mode skips empty slots and wraps from the last preset to the first. With **Wrap around** off it stops there:
+the bar shows nothing on that side and a press says **Last preset** (or **First preset**). Scenes always wrap. The
+footswitch bar shows the mode and where each switch goes; with no saved presets it says **No presets saved yet: SAVE
+stores one**.
 
 ![Presets mode: the previous and next presets](images/mode-presets.png) ![Stomp mode: Tap tempo and Delay on/off](images/mode-stomp.png)
 
 **Both footswitches:**
 
-- **Tapped** (pressed together, let go before the hold time): the next mode in the cycle.
+- **Tapped** (pressed together, let go before the hold time): the next mode in the cycle. If no other mode is in the
+  cycle, it says **Footswitches: no other mode in the cycle**.
 - **Held** for the hold time (0.8 s by default): the tuner opens while you still hold them.
+
+"Together" means within 80 ms of each other, so a single footswitch waits that long (or until you let go) before it
+acts. With **Hold both: Nothing**, tapping both acts as soon as both are down.
 
 **Settings > Footswitches** sets what tap and hold do, the hold time, which modes are in the cycle, and the Stomp
 jobs ([Settings > Footswitches](settings.md#footswitches)). Looper mode is in the cycle only when **Looper** there is **Footswitch cycle** or
@@ -28,8 +34,8 @@ jobs ([Settings > Footswitches](settings.md#footswitches)). Looper mode is in th
 on/off**, **Tap tempo**, **Previous scene**, **Next scene**, **Scene 1** ... **Scene 4**, **Looper: rec / play / dub**,
 **Looper: stop / play**.
 
-**After a preset: Scenes** (off by default): when on, picking a preset in Presets mode switches the footswitches to
-Scenes mode, so you can go straight to the scenes of the preset you picked.
+**After a preset: Scenes** (off by default): when on, loading a preset while the footswitches are in Presets mode
+(with them, from the list or by MIDI) switches them to Scenes mode, so you can go straight to the scenes of the preset you picked. (Scenes must be in the cycle.)
 
 ## Footswitch lights
 
@@ -47,7 +53,8 @@ Each footswitch light can be blue, yellow, white, light blue or warm white. By d
 What a light means:
 
 - Presets and Scenes: lit; it blinks off briefly when pressed.
-- Stomp: lit while its block is on, lit while its scene is the current one, or flashing on the beat for **Tap tempo**.
+- Stomp: lit while its block is on (dark if a Free chain doesn't have that block), lit while its scene is the
+  current one, or flashing on the beat for **Tap tempo**.
 - Looper (**Looper lights: By state**, the default): each switch is lit in the colour of what it is doing and dim in
   the colour of what a press will do (record blue, play yellow, overdub white). Left: empty dim blue, recording
   flashing blue, playing dim white, overdubbing white, stopped dim yellow. Right: playing or overdubbing yellow,
@@ -55,6 +62,8 @@ What a light means:
 - Tuner: left lit when flat (blue), right lit when sharp (yellow), both white when in tune (within 2 cents).
 
 The mode tag in the middle of the footswitch bar sits on a box of the lights' colour. Brightness, dim unlit lights,
-and the colours are in **Settings > Footswitch lights**.
+and the colours are in **Settings > Footswitch lights**. The looper's colours by state and the tuner's colours need
+**Colours: By mode**; with **Yellow (as before)** every light is yellow. With **Lights** off, the lights stay dark
+except in the tuner.
 
 The module button lights show which blocks are on. They are off in the tuner.
