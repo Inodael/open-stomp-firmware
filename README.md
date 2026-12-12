@@ -137,6 +137,9 @@ and the development log, [`docs/PROJECT.md`](docs/PROJECT.md).
 
 ## Building
 
+To change the firmware, start with **[CONTRIBUTING.md](CONTRIBUTING.md)** (setup, tests, conventions, trying a build
+on a pedal) and the map of the source, [docs/dev/architecture.md](docs/dev/architecture.md).
+
 Everything builds in a pinned Nix shell (ARM GCC, Python with the test tools):
 
 ```sh
@@ -167,7 +170,7 @@ preview renders UI states to images: `firmware/harness/ui_preview`.
 | `tests/` | Emulator and safety tests (`run_all.sh`) |
 | `tools/` | `stompflash.py` (flasher + safety check), `mkupdate.py` (update files), `oslink.py` (USB console), `nam2os.py` / `ir2os.py` (models / IRs), `fwread/` (flash backup) |
 | `analysis/` | Hardware and design notes, one per topic |
-| `docs/` | The user guide (`guide/`, its screen pictures drawn by `tools/guide_screens.py`), other pedals, versioning, the development log (`PROJECT.md`) |
+| `docs/` | The user guide (`guide/`, its screen pictures drawn by `tools/guide_screens.py`), the firmware's architecture for contributors (`dev/`), other pedals, versioning, the development log (`PROJECT.md`) |
 
 The notes and the log refer to files that are **not in this repository**: SORAN's update files (`stock/`), flash
 backups of the maintainers' pedals (`backup/`), and measurements, logs and captures from them (`logs/`, `builds/`).
