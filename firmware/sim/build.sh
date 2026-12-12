@@ -22,7 +22,7 @@ for f in dsp/looper.c dsp/drums.c $CM/arm_fir_interpolate_f32.c $CM/arm_fir_inte
          $CM/arm_fir_decimate_init_f32.c $CM/arm_biquad_cascade_df2T_f32.c $CM/arm_biquad_cascade_df2T_init_f32.c; do
     cc "emcc $DSP" $f
 done
-for f in dsp/os_dsp.cpp dsp/tuner.cpp dsp/nam_a2.cpp dsp/ir_conv.cpp dsp/nam_light.cpp third_party/DaisySP/Source/Utility/dcblock.cpp; do
+for f in dsp/os_dsp.cpp dsp/fx_host_builtin.cpp dsp/tuner.cpp dsp/nam_a2.cpp dsp/ir_conv.cpp dsp/nam_light.cpp third_party/DaisySP/Source/Utility/dcblock.cpp; do
     cc "em++ $DSP -std=c++17 -fno-exceptions -fno-rtti" $f
 done
 emcc $objs -O2 -o "$OUT/pedal.js" \

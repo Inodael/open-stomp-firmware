@@ -47,8 +47,9 @@ void audio_set_processor2(audio_proc2_fn fn);    /* stereo, instead of the mono 
 void audio_aux(const float **l, const float **r);
 /* Called from the DSP interrupt after every run (~1.5 kHz at 32-frame blocks): input polling. */
 void audio_set_tick(void (*fn)(void));
-/* Called from the SAI1 interrupt (~6 kHz) with the stacked registers of what it interrupted (hang detection). */
-void audio_set_watch(void (*fn)(const uint32_t *frame));
+/* Called from the SAI1 interrupt (~6 kHz) with the stacked registers of what it interrupted (hang detection) and the
+ * interrupt's EXC_RETURN (v75: which stack that frame is on; the module sandbox's time limit, modfx_tick). */
+void audio_set_watch(void (*fn)(const uint32_t *frame, uint32_t exc_return));
 /* Built-in monitor: input 0 (SAI1 L) -> all outputs with DC block and gain glide; -1 = silence. */
 void audio_monitor(int ch);
 void audio_set_gain(float g);

@@ -101,6 +101,10 @@ __attribute__((naked)) void default_irq(void)
     __asm volatile("b fault_handler\n");               /* a tail branch: LR still holds EXC_RETURN */
 }
 #define WEAK_IRQ(name) void name(void) __attribute__((weak, alias("default_irq")))
+/* v75: an app that links the module sandbox (drivers/modfx.c) gets its own: a module's fault ends that module's call
+ * (else: fault_handler), and the SVC is how a module returns */
+WEAK_IRQ(fault_entry);                                     /* (default_irq: on to fault_handler, LR kept) */
+WEAK_IRQ(SVC_Handler);
 WEAK_IRQ(LPUART5_IRQHandler);
 WEAK_IRQ(GPR_IRQ_IRQHandler);
 WEAK_IRQ(SAI1_IRQHandler);
@@ -116,10 +120,12 @@ WEAK_IRQ(USB_OTG2_IRQHandler);
 __attribute__((section(".vectors"), used))
 const void *const vectors[16 + NUM_IRQ] = {
     [0] = &__stack_top, [1] = (void *)reset_handler,
-    [2 ... 6] = (void *)fault_handler,
+    [2] = (void *)fault_handler,
+    [3 ... 6] = (void *)fault_entry,
     [7] = (void *)APP_MAGIC, [8] = 0, [9] = 0,
     [10] = (void *)FW_VER_PACKED,
-    [11 ... 12] = (void *)fault_handler,
+    [11] = (void *)SVC_Handler,
+    [12] = (void *)fault_handler,
     [13] = (void *)FW_BUILD,
     [14 ... 15] = (void *)fault_handler,
     [16 ... 16 + 23] = (void *)default_irq,

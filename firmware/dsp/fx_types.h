@@ -12,7 +12,10 @@
  *
  * Each block's knobs arrive per type in natural units (kn[]), smoothed here per block. A type change fades the
  * effect out (10 ms), switches (states cleared; a delay keeps its line, a reverb starts empty), and fades back in.
- * Off: Mod fades to dry; Delay and Reverb stop being fed and ring out. All float, no allocation, no libm. */
+ * Off: Mod fades to dry; Delay and Reverb stop being fed and ring out. All float, no allocation, no libm.
+ *
+ * Each of Mod, Delay and Rev is a template on ONLY: -1 (Mod, Delay, Rev) runs any type; a type number builds just
+ * that type's code (dsp/fx_engine.h: one effect type, the engine a module carries). */
 #pragma once
 #include <stdint.h>
 #include "os_math.h"
@@ -96,7 +99,7 @@ inline float ap1_coef(float fc, float fs) { float t = tanf_(PI_ * clampf(fc, 20.
 enum { MOD_CHORUS, MOD_VIBRATO, MOD_FLANGER, MOD_PHASER, MOD_VIBE, MOD_TREMOLO, MOD_ROTARY, MOD_ENV, MOD_DETUNE, MOD_TYPES };
 constexpr int MOD_K = 5;
 
-struct Mod {
+template <int ONLY = -1> struct ModT {
     static constexpr uint32_t LEN = 2048;                    /* 42 ms */
     Ring r;
     float fs = 48000.0f, amt = 0.0f, kk[MOD_K] = {0};
@@ -151,9 +154,11 @@ struct Mod {
     }
 };
 
-inline void Mod::run(const float *x, int n)
+using Mod = ModT<>;
+
+template <int ONLY> inline void ModT<ONLY>::run(const float *x, int n)
 {
-    switch (type) {
+    switch (ONLY >= 0 ? ONLY : type) {
     case MOD_CHORUS: {                                       /* rate, depth, mix: the v13 chorus */
         l1.block(clampf(kk[0], 0.05f, 10.0f), n, fs);
         float base = 0.008f * fs, range = 0.004f * fs * clampf(kk[1], 0.0f, 1.0f), mix = clampf(kk[2], 0.0f, 1.0f);
@@ -293,7 +298,7 @@ enum { DLY_DIGITAL, DLY_ANALOG, DLY_TAPE, DLY_MOD, DLY_REVERSE, DLY_TYPES };
 constexpr int DLY_K = 4;
 constexpr float DLY_MAX_MS = 2000.0f;
 
-struct Delay {
+template <int ONLY = -1> struct DelayT {
     static constexpr uint32_t LEN = 1u << 18;                /* 5.46 s (SDRAM): 2 s, reverse's 2 x 2 s, modulation */
     Ring r;
     float fs = 48000.0f, amt = 0.0f, send = 0.0f, mix = 0.0f, fb = 0.0f, d = -1.0f, kk[DLY_K] = {0};
@@ -324,28 +329,29 @@ struct Delay {
          * (reverse reads up to 2 x the time back; modulation a little more): nothing to run (was ~0.7 % a block) */
         bool still = s0 == 0.0f && s1 == 0.0f && t == type && amt == 1.0f && d >= 0.0f;
         if (still && quiet > (uint32_t)(2.0f * d) + 2048u) { send = 0.0f; return; }
-        float fmax = type == DLY_ANALOG || type == DLY_TAPE ? 1.05f : 0.95f;   /* saturating loops may self-oscillate */
+        const int ty = ONLY >= 0 ? ONLY : type;
+        float fmax = ty == DLY_ANALOG || ty == DLY_TAPE ? 1.05f : 0.95f;   /* saturating loops may self-oscillate */
         float f0 = fb, f1 = fb + (clampf(kv[0], 0.0f, fmax) - fb) * k;   /* (glided here: not kk, twice) */
         float m0 = mix, m1 = mix + (clampf(kv[1], 0.0f, 1.0f) - mix) * k;
         float td = clampf(ms, 20.0f, DLY_MAX_MS) * 0.001f * fs;
         if (d < 0) d = td;
-        const float kt = 1.0f / ((type == DLY_TAPE ? 0.6f : 0.25f) * fs);   /* time glides (tape: slower, pitchy) */
+        const float kt = 1.0f / ((ty == DLY_TAPE ? 0.6f : 0.25f) * fs);   /* time glides (tape: slower, pitchy) */
         float inv = 1.0f / (float)n;
         float c_lp = 1.0f, c_hp = onepole(70.0f, fs), wow = 0, flt = 0, gdrive = 1.0f;
-        if (type == DLY_ANALOG) { c_lp = onepole(700.0f * osm::exp2(3.1f * clampf(kk[2], 0.0f, 1.0f)), fs); l1.block(0.4f, n, fs); }
-        if (type == DLY_TAPE) {
+        if (ty == DLY_ANALOG) { c_lp = onepole(700.0f * osm::exp2(3.1f * clampf(kk[2], 0.0f, 1.0f)), fs); l1.block(0.4f, n, fs); }
+        if (ty == DLY_TAPE) {
             float age = clampf(kk[3], 0.0f, 1.0f), w = clampf(kk[2], 0.0f, 1.0f);
             c_lp = onepole(7000.0f - 5000.0f * age, fs); gdrive = 1.0f + 2.0f * age;
             l1.block(0.55f, n, fs); l2.block(6.3f, n, fs);
             wow = 0.0022f * fs * w; flt = 0.00015f * fs * w;
         }
-        if (type == DLY_MOD) l1.block(clampf(kk[2], 0.05f, 5.0f), n, fs);
-        float mdep = type == DLY_MOD ? 0.003f * fs * clampf(kk[3], 0.0f, 1.0f) : 0.0f;
+        if (ty == DLY_MOD) l1.block(clampf(kk[2], 0.05f, 5.0f), n, fs);
+        float mdep = ty == DLY_MOD ? 0.003f * fs * clampf(kk[3], 0.0f, 1.0f) : 0.0f;
         for (int i = 0; i < n; i++) {
             float f = (float)(i + 1) * inv, in = x[i] * (s0 + (s1 - s0) * f), g = f0 + (f1 - f0) * f;
             d += (td - d) * kt;
             float wet;
-            switch (type) {
+            switch (ty) {
             case DLY_ANALOG: {
                 float e = r.read(d + 0.0004f * fs * (1.0f + l1.at(i)) + 1.0f);
                 lp += c_lp * (e - lp);
@@ -398,6 +404,7 @@ struct Delay {
         if (amt == 0.0f && t != type) reset(t, kn);
     }
 };
+using Delay = DelayT<>;
 
 /* ====================================== Reverb ====================================== */
 enum { REV_ROOM, REV_HALL, REV_PLATE, REV_SPRING, REV_SHIMMER, REV_TYPES };
@@ -599,14 +606,14 @@ struct Spring {                                             /* chirp allpasses i
 /* arena (floats) each type needs, at most */
 constexpr int ARENA = 46000;                                /* Shimmer, the largest: ~45.5k (harness/fx_check checks) */
 
-struct Rev {
+template <int ONLY = -1> struct RevT {
     float *arena = nullptr;
     float fs = 48000.0f, amt = 0.0f, send = 0.0f, mix = 0.0f, kk[REV_K] = {0};
     int type = -1, idle = 0, clr = -1;                     /* clr >= 0: clearing the arena before starting type */
     Room room; Hall hall; Plate plate; Spring spring;
     float in[64], wet[64];
     /* (at start-up, outside the audio interrupt: the whole arena at once) */
-    void init(float *m, float f) { arena = m; fs = f; type = -1; amt = 0; send = mix = 0; idle = 0; clr = -1; for (int i = 0; i < ARENA; i++) m[i] = 0.0f; }
+    void init(float *m, float f, int n = ARENA) { arena = m; fs = f; type = -1; amt = 0; send = mix = 0; idle = 0; clr = -1; for (int i = 0; i < n; i++) m[i] = 0.0f; }
     int used = 0;                                           /* arena floats the current type uses */
     /* a type change: clear the arena a slice per block (4096 floats: ~2 % of a block), then start */
     int clr_end = 0;
@@ -625,7 +632,7 @@ struct Rev {
         type = t; idle = 0;
         for (int i = 0; i < REV_K; i++) kk[i] = kn[i];
         float *m = arena;
-        switch (t) {
+        switch (ONLY >= 0 ? ONLY : t) {
         case REV_HALL: hall.init(m, fs); break;
         case REV_PLATE: plate.init(m, fs, false); break;
         case REV_SPRING: spring.init(m, fs); break;
@@ -642,7 +649,8 @@ struct Rev {
         if (clearing()) { send = mix = amt = 0.0f; return; }
         if (t == type) for (int i = 0; i < REV_K; i++) kk[i] += (kn[i] - kk[i]) * k;   /* (fading out: frozen) */
         const float *kv = t == type ? kn : kk;
-        int nk = type == REV_ROOM || type == REV_SPRING ? 2 : 3;   /* the mix knob's index */
+        const int ty = ONLY >= 0 ? ONLY : type;
+        int nk = ty == REV_ROOM || ty == REV_SPRING ? 2 : 3;   /* the mix knob's index */
         float target = t == type ? 1.0f : 0.0f, step = (float)n / (0.010f * fs);
         float a0 = amt, a1 = amt < target ? (amt + step > target ? target : amt + step) : (amt - step < target ? target : amt - step);
         float s0 = send, s1 = send + ((on ? 1.0f : 0.0f) - send) * k;
@@ -654,7 +662,7 @@ struct Rev {
         if (n > 64) n = 64;
         float inv = 1.0f / (float)n;
         for (int i = 0; i < n; i++) in[i] = x[i] * (s0 + (s1 - s0) * (float)(i + 1) * inv);
-        switch (type) {
+        switch (ty) {
         case REV_HALL: hall.run(in, wet, n, kk, k); break;
         case REV_PLATE: case REV_SHIMMER: plate.run(in, wet, n, kk, k); break;
         case REV_SPRING: spring.run(in, wet, n, kk, k); break;
@@ -670,5 +678,6 @@ struct Rev {
         idle = s0 == 0.0f && s1 == 0.0f && peak < 1e-6f ? idle + 1 : 0;
     }
 };
+using Rev = RevT<>;
 
 }  // namespace fxt

@@ -46,6 +46,9 @@
 #include "tuner.h"
 #include "looper.h"
 #include "drums.h"
+#include "fxmods.h"                                        /* v75: every effect type a module */
+#include "modfx.h"
+#include "fx_host.h"
 #define NAM_TARGET_LOUDNESS -18.0f                     /* level matching target (metadata loudness) */
 
 #define OUT_EN_PORT GPIO2_BASE
@@ -441,8 +444,9 @@ static float s_tun, s_tun_g;                               /* interrupt: the cro
 /* ---- looper (v45, dsp/looper.h): two 14 MB int16 buffers in the SDRAM (app.ld .looper): 152 s of loop, one level of
  * undo. Before the effects (Settings > Looper > Position) it records the input and plays into the chain; after them it
  * records the chain's output without the master level (so the loop follows the knob) and plays at the master level. */
-#define LOOP_CAP 0x670000u                                 /* samples a buffer (12.9 MB: 140 s; v58: 2 MB went to the
-                                                              extra delays' lines, os_dsp.cpp) */
+#define LOOP_CAP 0x638000u                                 /* samples a buffer (12.4 MB: 135 s; v58: 2 MB went to the
+                                                              extra delays' lines; v75: the effect modules' RAM, 4 MB,
+                                                              before it (fxmods.h), those lines in it) */
 #define LOOP_BK  0x10000u                                  /* an overdub's first 1.37 s, kept for its undo */
 __attribute__((section(".looper"))) static int16_t loop_mem[2][LOOP_CAP];
 __attribute__((section(".looper"))) static int16_t loop_bk[LOOP_BK];
@@ -888,6 +892,11 @@ static int hw_model;                                       /* the unit config's 
                                                               3 Tiny Stomp */
 static int tiny;                                           /* v61: model 3, the Tiny Stomp (tiny_setup) */
 static int preset_cur = -1, preset_settle;
+/* v76: a preset load keeps the DSP resting until the main loop's next model / IR pickers have run (pk_update), so a
+ * preset change is one silence. Before, the DSP ran again between the values (the footswitch, at the end of a pass)
+ * and the model / IR load (the next pass): with a USB reply in between (Open Stomp Manager polls "settings"), that
+ * was heard as two or three dropouts. */
+static int preset_hold;
 static unsigned preset_gen;
 
 static void presets_scan(void)
@@ -1033,7 +1042,7 @@ static int p_load_(int i, int record)                     /* record: remember it
     amp_sync();                                            /* v73: (Native warmed while silent, if it was idle) */
     preset_cut = 1;
     preset_ms = main_ms;
-    audio_dsp_pause(0);
+    preset_hold = 1;                                       /* v76: (the main loop resumes the DSP after the pickers) */
     preset_settle = 1;                                     /* snapshot after the pickers follow */
     if (record) preset_set_last(i);
     return 0;
@@ -1808,6 +1817,8 @@ static uint32_t tun_cyc_max;                               /* the slowest tuner 
 static volatile uint32_t main_beat;
 static int fb_ok;                                          /* screen drawn through the SDRAM framebuffer */
 static uint32_t dsp_period = 1;                            /* CPU cycles per audio block */
+static int fx_sandbox = -1;                                /* v75: 0 once the effect modules' sandbox is set up */
+static uint32_t fx_fails_seen;
 
 /* ---- display speed (v35, analysis/ui-speed.md) ---- */
 static int fb_mem_now = -1, dly_mem_now = -1, mem_err, dcache_now = -1, usb_mem = -2, tun_mem = -2, loop_mem_st = -2;
@@ -1818,7 +1829,9 @@ static void perf_apply(void)                               /* the settings above
      * past .usbram holds the first .ocram data, uncached too: correct, just not cached.) */
     if (usb_mem == -2) usb_mem = mpu_region(10, 0x20200000u, 13, MEM_UNCACHED);
     if (tun_mem == -2) tun_mem = sdram_mem(11, 0x80200000u, MEM_WB);   /* .tuner (app.ld): the tuner's rings, cached */
-    if (loop_mem_st == -2)                                 /* .looper (v45): 0x80400000..0x82000000, cached */
+    if (loop_mem_st == -2)                                 /* .looper (v45): 0x80400000..0x82000000, cached (v75: it
+                                                              starts at 0x80700000; 0x80300000..0x80700000 is the effect
+                                                              modules' RAM, MPU region 15, which wins: fxmods.h) */
         loop_mem_st = mpu_region(12, 0x80400000u, 22, MEM_WB) | mpu_region(13, 0x80800000u, 23, MEM_WB)
                     | mpu_region(14, 0x81000000u, 24, MEM_WB);
     int dc = s_dcache > 0.5f && usb_mem == 0;
@@ -2396,6 +2409,29 @@ __attribute__((noinline)) static void command(const char *c)
         }
         goto done;
     }
+    if (word(c, "mods")) {                                 /* v75: the effect modules: each slot's, the code pool */
+        static const char *const ITCM_RO sn[FXH_SLOTS] = {"od", "od2", "od3", "mod", "mod2", "mod3", "delay", "delay2",
+                                                          "delay3", "reverb", "reverb2"};
+        static const char *const ITCM_RO st[4] = {"empty", "loading", "ready", "failed"};
+        o = put(o, "mods sandbox="); o = put(o, fx_sandbox ? "off" : "on");
+        o = put(o, " code="); o = fmt_u(o, fxmods_code_size() - fxmods_code_free()); *o++ = '/'; o = fmt_u(o, fxmods_code_size());
+        o = put(o, " fails="); o = fmt_u(o, fxmods_fails);
+        for (int i = 0; i < FXH_SLOTS; i++) {
+            struct fxmods_info fi;
+            fxmods_slot(i, &fi);
+            if (fi.state == FXH_EMPTY && !fi.loads) continue;
+            ROOM();
+            *o++ = ' '; o = put(o, sn[i]); *o++ = '='; o = put(o, st[fi.state & 3]);
+            if (fi.name[0]) { *o++ = ':'; for (const char *q = fi.name; *q; q++) *o++ = *q == ' ' ? '_' : *q; }
+            *o++ = ','; o = fmt_u(o, fi.code); *o++ = ','; o = fmt_u(o, fi.ram); o = put(o, ",loads="); o = fmt_u(o, fi.loads);
+            if (fi.state == FXH_FAILED) {
+                o = put(o, ",why="); o = fmt_u(o, (uint32_t)fi.why);
+                o = put(o, ",pc="); o = fmt_hex(o, fi.pc); o = put(o, ",cfsr="); o = fmt_hex(o, fi.cfsr);
+                o = put(o, ",addr="); o = fmt_hex(o, fi.addr);
+            }
+        }
+        goto done;
+    }
     if (word(c, "prof")) {                                 /* v59e: the dearest DSP block since the last 'prof', by block */
         uint32_t each[DSP_INST + 1], t = dsp_prof(each, 1);
         o = put(o, "prof worst="); o = fmt_fix(o, (int32_t)((uint64_t)t * 1000u / dsp_period), 1); *o++ = '%';
@@ -2691,7 +2727,7 @@ __attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tes
             audio_dsp_pause(1);
             if (nam) nam_unload(); else ir_unload();
             pk->loaded = -1; pk->err = 0; pk->name[0] = 0;
-            audio_dsp_pause(0);
+            if (!preset_hold) audio_dsp_pause(0);
         }
         return;
     }
@@ -2722,7 +2758,7 @@ __attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tes
     for (; k < 47 && name[k]; k++) pk->name[k] = name[k];
     pk->name[k] = 0;
     pk->loaded = want;
-    audio_dsp_pause(0);
+    if (!preset_hold) audio_dsp_pause(0);                 /* (v76: a preset load's rest goes on: the main loop ends it) */
 }
 
 /* ---- crash and hang records ----------------------------------------------------------------------
@@ -2823,10 +2859,12 @@ void app_fault_report(const uint32_t *frame, uint32_t exc)
     crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
 }
 
-/* SAI1 interrupt (6 kHz): frame = what it interrupted. 2 s without a main-loop pass = a hang: saved once. */
-static void hang_watch(const uint32_t *frame)
+/* SAI1 interrupt (6 kHz): frame = what it interrupted. 2 s without a main-loop pass = a hang: saved once. v75: also
+ * the effect modules' time limit (modfx_tick: a module running too long is ended). */
+static void hang_watch(const uint32_t *frame, uint32_t exc_return)
 {
     static uint32_t last, lastb, lastf, n, fired;
+    modfx_tick((uint32_t *)frame, exc_return);
     if (main_beat != last || ble_beat != lastb || flash_beat != lastf) {   /* (v51b: text draining to Bluetooth isn't
                                                               a hang; v69: nor long flash work, e.g. flashcrc of 1 MB) */
         last = main_beat; lastb = ble_beat; lastf = flash_beat; n = 0; return;
@@ -3288,6 +3326,7 @@ int main(void)
     prefs_apply();
     theme_apply();
     perf_apply();                                           /* (as saved) */
+    fx_sandbox = fxmods_init();                             /* v75: the effect modules' sandbox (the MPU is set up) */
     if (audio_init()) { lcd_text(4, 100, "Audio clock did not lock", RGB565(255, 80, 60), 0, 2); lcd_flush_sync(); for (;;) { } }
     looper_init(&LP, loop_mem[0], loop_mem[1], LOOP_CAP, loop_bk, LOOP_BK);
     drums_init(&DR);
@@ -3325,6 +3364,15 @@ int main(void)
             t_pass = t;
         }
         usb_task();
+        if (!fx_sandbox) fxmods_poll();                     /* v75: load the effect modules the blocks ask for */
+        if (fxmods_fails != fx_fails_seen) {               /* v75: one failed: say which */
+            fx_fails_seen = fxmods_fails;
+            struct fxmods_info fi;
+            fxmods_slot(fxmods_fail_slot, &fi);
+            char m[48], *q = put(m, fi.name[0] ? fi.name : "Effect");
+            put(q, fi.state == FXH_FAILED && fi.why <= FXH_WHY_REFUSED ? " stopped" : " can't load");
+            ui_message(m, fxmods_why(fi.why));
+        }
         uint32_t now = DWT_CYCCNT, d = (now - t_prev) / CYCLES_PER_MS;
         ms += d; t_prev += d * CYCLES_PER_MS;
         main_ms = ms;
@@ -3467,6 +3515,7 @@ int main(void)
         pk_update(&pk_nam);
         pk_update(&pk_ir);
         amp_sync();                                        /* v73: the Engine and Length (presets, scenes, USB, UI) */
+        if (preset_hold) { preset_hold = 0; audio_dsp_pause(0); }   /* v76: a preset load: the model / IR are in */
         cab_len_rows();
         pk_rows_out(&pk_nam); pk_rows_out(&pk_ir);
         if (preset_settle && !up.active) {                 /* the pickers have followed the preset */

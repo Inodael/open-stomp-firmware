@@ -6,9 +6,9 @@ CC     ?= gcc
 FLAGS   = -O2 -g -D__GNUC_PYTHON__ -I../dsp -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude -I$(TP)/DaisySP/Source -I$(TP)/DaisySP/Source/Utility
 CMSIS_SRC = $(addprefix $(CMSIS)/Source/FilteringFunctions/, arm_fir_interpolate_f32.c arm_fir_interpolate_init_f32.c \
             arm_fir_decimate_f32.c arm_fir_decimate_init_f32.c arm_biquad_cascade_df2T_f32.c arm_biquad_cascade_df2T_init_f32.c)
-OBJ = build/main.o build/os_dsp.o build/nam_a2.o build/ir_conv.o build/nam_light.o build/dcblock.o $(patsubst $(CMSIS)/Source/FilteringFunctions/%.c,build/%.o,$(CMSIS_SRC))
+OBJ = build/main.o build/os_dsp.o build/fx_host_builtin.o build/nam_a2.o build/ir_conv.o build/nam_light.o build/dcblock.o $(patsubst $(CMSIS)/Source/FilteringFunctions/%.c,build/%.o,$(CMSIS_SRC))
 
-all: build/harness build/mathtest build/ui_preview build/nam_run build/ir_check build/light_run build/light_check build/chain_check build/od_check build/eq_check build/fx_check build/tuner_check build/cab_check build/looper_check build/drums_check
+all: build/harness build/mathtest build/ui_preview build/nam_run build/ir_check build/light_run build/light_check build/chain_check build/od_check build/eq_check build/fx_check build/tuner_check build/cab_check build/looper_check build/drums_check build/sdk_check
 build/looper_check: looper_check.c ../dsp/looper.c ../dsp/looper.h
 	@mkdir -p build
 	$(CC) -O2 -g -Wall -Wextra -Werror -I../dsp looper_check.c ../dsp/looper.c -lm -o $@
@@ -47,6 +47,9 @@ build/eq_check: eq_check.cpp ../dsp/eq_design.h ../dsp/os_fx.h $(filter-out buil
 	$(CXX) $(FLAGS) -std=c++17 -Wall -Wextra $(filter-out %.h,$^) -lm -o $@
 build/od_check: od_check.cpp ../dsp/od_fx.h $(filter-out build/main.o,$(OBJ))
 	$(CXX) $(FLAGS) -std=c++17 -Wall -Wextra $(filter-out %.h,$^) -lm -o $@
+build/sdk_check: sdk_check.cpp $(wildcard ../sdk/os/*.h ../sdk/effects/*.h) ../dsp/fx_types.h ../dsp/od_fx.h $(filter build/arm_%,$(OBJ))
+	@mkdir -p build
+	$(CXX) $(FLAGS) -std=c++17 -Wall -Wextra -Werror $(filter-out %.h,$^) -lm -o $@
 build/harness: $(OBJ)
 	$(CXX) $^ -lm -o $@
 build/main.o: main.cpp ../dsp/os_dsp.h
@@ -61,9 +64,12 @@ build/nam_light.o: ../dsp/nam_light.cpp ../dsp/nam_light.h ../dsp/pconv.h ../dsp
 build/nam_a2.o: ../dsp/nam_a2.cpp ../dsp/nam_a2.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
-build/os_dsp.o: ../dsp/os_dsp.cpp ../dsp/os_dsp.h ../dsp/os4_fir.h ../dsp/os_math.h ../dsp/nam_a2.h ../dsp/nam_light.h ../dsp/ir_conv.h ../dsp/os_fx.h ../dsp/od_fx.h ../dsp/eq_design.h ../dsp/fx_types.h
+build/os_dsp.o: ../dsp/os_dsp.cpp ../dsp/os_dsp.h ../dsp/os4_fir.h ../dsp/os_math.h ../dsp/nam_a2.h ../dsp/nam_light.h ../dsp/ir_conv.h ../dsp/os_fx.h ../dsp/od_fx.h ../dsp/eq_design.h ../dsp/fx_types.h ../dsp/fx_engine.h ../dsp/fx_host.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@
+build/fx_host_builtin.o: ../dsp/fx_host_builtin.cpp ../dsp/fx_host.h ../dsp/fx_engine.h ../dsp/fx_types.h ../dsp/od_fx.h ../dsp/os4_fir.h
+	@mkdir -p build
+	$(CXX) $(FLAGS) -std=c++17 -Wall -Wextra -c $< -o $@
 build/dcblock.o: $(TP)/DaisySP/Source/Utility/dcblock.cpp
 	@mkdir -p build
 	$(CXX) $(FLAGS) -std=c++17 -c $< -o $@

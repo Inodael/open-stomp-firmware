@@ -2,20 +2,20 @@
  *        (RBJ low-pass) -> dry/driven blend, crossfaded by drive on/off] -> amp (NAM A2-Lite, crossfaded)
  *        -> cab (partitioned IR convolution) -> EQ -> mod -> delay (gliding time, trails) -> reverb -> level
  *        -> global EQ -> peak limiter (transparent below -1 dBFS). EQ: os_fx.h; mod, delay and reverb types:
- *        fx_types.h (the delay line in SDRAM, the mod buffer and the reverb arena in OCRAM). The eight blocks between the DC block and the level run in dsp_params.order
+ *        fx_engine.h, one engine per type, in the host's slots (fx_host.h: modules on the pedal). The eight blocks between the DC block and the level run in dsp_params.order
  *        (default as listed); a change of order switches at the bottom of an 8 ms linear duck.
  * Libraries: CMSIS-DSP (FIR interpolate/decimate, biquad), DaisySP (DcBlock). */
 #include "os_dsp.h"
 #include "os_math.h"
 #include "arm_math.h"
 #include "Utility/dcblock.h"
-#include "os4_fir.h"
 #include "nam_a2.h"
 #include "nam_light.h"
 #include "ir_conv.h"
 #include "os_fx.h"
-#include "od_fx.h"
 #include "fx_types.h"
+#include "fx_engine.h"
+#include "fx_host.h"
 #include <new>
 
 namespace {
@@ -39,51 +39,6 @@ struct PeakLimiter {
     }
 };
 
-/* --- 4x oversampler (CMSIS-DSP polyphase FIR) ------------------------------------------------ */
-struct Oversampler {
-    arm_fir_interpolate_instance_f32 up;
-    arm_fir_decimate_instance_f32 down;
-    float up_coef[TAPS];                                   /* x OS: zero-stuffing loses OS x gain */
-    float up_state[TAPS / OS + DSP_MAX_BLOCK - 1];
-    float down_state[TAPS + OS * DSP_MAX_BLOCK - 1];
-    void init(int block) {
-        for (int i = 0; i < TAPS; i++) up_coef[i] = os4_fir[i] * OS;
-        arm_fir_interpolate_init_f32(&up, OS, TAPS, up_coef, up_state, block);
-        arm_fir_decimate_init_f32(&down, TAPS, OS, os4_fir, down_state, OS * block);
-    }
-};
-
-/* --- soft clipper: rational tanh approximation, slight bias for even harmonics ------------- */
-inline float softclip(float x)
-{
-    if (x > 3.0f) x = 3.0f;
-    if (x < -3.0f) x = -3.0f;
-    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
-}
-constexpr float BIAS = 0.12f;
-const float bias_out = 0.12f * (27.0f + 0.0144f) / (27.0f + 9.0f * 0.0144f);   /* softclip(BIAS) */
-
-/* --- RBJ low-pass through CMSIS biquad (coefficients b0 b1 b2 -a1 -a2, normalised by a0) --- */
-struct Tone {
-    arm_biquad_cascade_df2T_instance_f32 bq;
-    float coef[5], state[2];
-    float cur = -1;
-    void set(float t) {
-        if (t - cur < 0.002f && cur - t < 0.002f) return;
-        cur = t;
-        float fc = 800.0f * osm::exp2(t * 4.3219f);      /* 800 Hz .. 16 kHz */
-        if (fc > 0.45f * fs_) fc = 0.45f * fs_;
-        float w = 2.0f * PI_F * fc / fs_, cw = osm::cos(w), sw = osm::sin(w);
-        float alpha = sw / (2.0f * 0.7071f), a0 = 1.0f + alpha;
-        coef[0] = (1.0f - cw) * 0.5f / a0;
-        coef[1] = (1.0f - cw) / a0;
-        coef[2] = coef[0];
-        coef[3] = 2.0f * cw / a0;                          /* -a1/a0 */
-        coef[4] = -(1.0f - alpha) / a0;                    /* -a2/a0 */
-    }
-    void init() { state[0] = state[1] = 0; cur = -1; set(1.0f); arm_biquad_cascade_df2T_init_f32(&bq, 1, coef, state); }
-};
-
 /* --- gate: peak follower, open at the threshold, close 6 dB below, smoothed gain ------------- */
 struct Gate {
     float env = 0, g = 1, open = 1;
@@ -104,36 +59,9 @@ struct Gate {
     }
 };
 
-/* --- mod, delay, reverb (fx_types.h) ---------------------------------------------------------------- */
-__attribute__((section(".sdram"))) float delay_mem[fxt::Delay::LEN];   /* 1 MB */
-__attribute__((section(".ocram"))) float mod_mem[fxt::Mod::LEN];       /* 8 KB */
-__attribute__((section(".ocram"))) float rev_mem[fxt::ARENA];          /* 184 KB */
-fxt::Mod modfx;
-fxt::Delay dly;
-fxt::Rev rev;
-
 daisysp::DcBlock dc;
 Gate gate;
 PeakLimiter limiter, tap_limiter;
-
-/* OD/FX: its state (v58: a struct, so the extra instances have their own) */
-struct DriveSt {
-    Oversampler ovs;
-    Tone tone;
-    odfx::OdFx od;
-    float s_drive_gain, s_comp, s_mix, s_bypass, s_tone;
-    int s_od_active;                                      /* OD/FX type playing; a new one comes in after a fade */
-    float s_od_fade;                                      /* 1 = that type fully, 0 = the clean signal */
-    void init()
-    {
-        ovs.init(DSP_MAX_BLOCK);
-        tone.init();
-        od.init(fs_);
-        s_od_active = 0; s_od_fade = 1.0f;
-        s_drive_gain = 1.0f; s_comp = 1.0f; s_mix = 1.0f; s_bypass = 0.0f; s_tone = 1.0f;
-    }
-};
-DriveSt drv0;
 
 /* smoothed controls (per block, linear ramps inside the block) */
 float s_level = 0.0f;
@@ -154,29 +82,23 @@ uint32_t present = 0xFFu;                                  /* v58: the instances
 float s_duck = 1.0f, s_duck_out = 1.0f;                   /* input and output fades */
 int duck_hold = 0;                                         /* blocks the output stays shut after a switch */
 constexpr int DUCK_HOLD = 2;                               /* 64 samples: more than any block's latency (~40) */
-float wet[DSP_MAX_BLOCK], dry[DSP_MAX_BLOCK], od_buf[DSP_MAX_BLOCK];
-float up_buf[OS * DSP_MAX_BLOCK];
 
-/* v58: the extra instances (DSP_NX: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb), in the tuner's cached SDRAM (DTCM and
- * OCRAM are full; .tuner is NOLOAD: built in dsp_init by placement new); their delay lines (2 x 1 MB) in .looper,
- * taken from the looper (main.c LOOP_CAP) */
+/* v58: the extra EQs, in the tuner's cached SDRAM (DTCM is full; .tuner is NOLOAD: built in dsp_init by placement new).
+ * (The extra OD/FX, Mod, Delay and Reverb instances are engine slots: fx_host.h.) */
 struct XMem {
-    DriveSt drv[2];
     osfx::Eq eq[2];
-    fxt::Mod mod[2];
-    fxt::Delay dly[2];
-    fxt::Rev rev[1];
-    float mod_mem[2][fxt::Mod::LEN];
-    float rev_mem[fxt::ARENA];
 };
 alignas(8) __attribute__((section(".tuner.dsp"))) unsigned char xraw[sizeof(XMem)];
 XMem *X;
-__attribute__((section(".looper.dly"))) float xdly_mem[2][fxt::Delay::LEN];
-/* a delay line or reverb arena that left the chain: cleared a slice per block while it is out, so it comes back
- * silent (0: delay, 1, 2: the extra delays, 3: reverb, 4: the extra reverb) */
-constexpr uint32_t CLR_SLICE = 2048;                       /* floats a block (8 KB: ~85 ms for a 1 MB line) */
-struct Clr { int inst; float *mem; uint32_t len, pos; bool dirty; };
-Clr clr[5];
+
+/* the OD/FX, Mod, Delay and Reverb instances: each an engine slot (fx_host.h). A type change fades the old engine
+ * out (8 ms), then asks for the new one; the host makes it (on the pedal: the main loop loads its module, the block
+ * dry meanwhile) and it comes in by itself. An instance that leaves the chain gives its engine up: back, it starts
+ * from scratch (empty lines, as before). */
+struct FxSlot { int kind, want; float g; bool out; };
+FxSlot fxs[FXH_SLOTS];
+float fx_dry[DSP_MAX_BLOCK];
+unsigned fx_flags;                                         /* this block's (fx_engine.h F_CUT) */
 
 inline float glide(float cur, float target, float k) { return cur + (target - cur) * k; }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -239,30 +161,18 @@ extern "C" __attribute__((cold)) void dsp_init(float fs)
     dc.Init(fs);
     wah.init();                                            /* v60e: the Wah block */
     gate.init(fs);
-    dly.init(delay_mem, fs);
-    drv0.init();
     limiter.init(fs);
     tap_limiter.init(fs);
     eq.init(fs);
     geq.init(fs);
     cab_cut.init(fs);
-    modfx.init(mod_mem, fs);
-    rev.init(rev_mem, fs);
-    X = new (xraw) XMem;                                  /* (default-initialised: the buffers are cleared below) */
-    for (int i = 0; i < 2; i++) {
-        X->drv[i].init();
-        X->eq[i].init(fs);
-        X->mod[i].init(X->mod_mem[i], fs);
-        fxt::Delay &d = X->dly[i];                         /* (its line: cleared by clear_absent, not here) */
-        d.fs = fs; d.r.b = xdly_mem[i]; d.r.mask = fxt::Delay::LEN - 1; d.r.w = 0;
-        d.type = -1; d.amt = 0; d.send = d.mix = d.fb = 0; d.d = -1;
-    }
-    X->rev[0].init(X->rev_mem, fs);
-    clr[0] = {6, delay_mem, fxt::Delay::LEN, 0, false};
-    clr[1] = {DSP_X0 + 6, xdly_mem[0], fxt::Delay::LEN, 0, true};   /* (SDRAM holds anything at power-on) */
-    clr[2] = {DSP_X0 + 7, xdly_mem[1], fxt::Delay::LEN, 0, true};
-    clr[3] = {7, rev_mem, (uint32_t)fxt::ARENA, 0, false};
-    clr[4] = {DSP_X0 + 8, X->rev_mem, (uint32_t)fxt::ARENA, 0, false};
+    X = new (xraw) XMem;
+    for (int i = 0; i < 2; i++) X->eq[i].init(fs);
+    fxh_init(fs);
+    static const int kinds[FXH_SLOTS] = {fxe::K_OD, fxe::K_OD, fxe::K_OD, fxe::K_MOD, fxe::K_MOD, fxe::K_MOD,
+                                         fxe::K_DLY, fxe::K_DLY, fxe::K_DLY, fxe::K_REV, fxe::K_REV};
+    for (int i = 0; i < FXH_SLOTS; i++) fxs[i] = {kinds[i], -1, 1.0f, false};
+    fx_flags = 0;
     /* the smoothed controls start where they do at power-on, so a second dsp_init gives the same output */
     s_level = 0.0f;
     s_gate_on = 1.0f;
@@ -284,9 +194,7 @@ extern "C" void dsp_reset(void)
     present = 0;
     for (int k = 0; k < n; k++) { chain[k] = keep[k]; present |= 1u << keep[k]; }   /* (no duck: the level fades in
                                                                                          from 0 anyway) */
-    chain_len = n;
-    for (Clr &k : clr)                                      /* a copy's line in the chain: clear now (out: later) */
-        if (k.dirty && (present >> k.inst & 1u)) { for (uint32_t j = 0; j < k.len; j++) k.mem[j] = 0.0f; k.dirty = false; }
+    chain_len = n;                                         /* (every engine slot is empty again: they start afresh) */
     nam_reset();
     light_reset();
 }
@@ -315,73 +223,67 @@ void st_gate(const Ctx &c)
     s_gate_on = go1;
 }
 
-void drive_run(DriveSt &d, float on, float drv, float tn, float mx, float type, const float *od_k, const Ctx &c)
+inline int tidx(float t, int n) { int v = (int)(t + 0.5f); return v < 0 || v >= n ? 0 : v; }
+
+int slot_of(int inst)                                      /* an instance's engine slot (fx_host.h), or -1 */
 {
-    const int n = c.n;
-    const float inv = c.inv;
-    float drive = drv < 0 ? 0 : drv > 1 ? 1 : drv;
-    float t_gain = osm::pow10(2.0f * drive);               /* 0..40 dB */
-    float t_comp = osm::pow10(-0.8f * drive);              /* = t_gain^-0.4: rough loudness compensation */
-    float t_mix = mx < 0 ? 0 : mx > 1 ? 1 : mx;
-    float t_byp = 1.0f - onoff(on);
-    d.s_tone = glide(d.s_tone, tn, c.k_ctl);
-    d.tone.set(d.s_tone);
-    float g0 = d.s_drive_gain, g1 = glide(g0, t_gain, c.k_ctl);
-    float c0 = d.s_comp, c1 = glide(c0, t_comp, c.k_ctl);
-    float m0 = d.s_mix, m1 = glide(m0, t_mix, c.k_ctl);
-    float b0 = d.s_bypass, b1 = glide(b0, t_byp, c.k_byp);
-    if (t_byp >= 1.0f && b0 >= 0.9999f) {                  /* v59e: off (and faded out): the signal as it is, nothing
-                                                              to run (an off OD/FX cost its full ~10 % before) */
-        d.s_drive_gain = g1; d.s_comp = c1; d.s_mix = m1; d.s_bypass = 1.0f;
-        return;
+    switch (inst) {
+    case 1: return 0;
+    case DSP_X0 + 0: return 1;
+    case DSP_X0 + 1: return 2;
+    case 5: return 3;
+    case DSP_X0 + 4: return 4;
+    case DSP_X0 + 5: return 5;
+    case 6: return 6;
+    case DSP_X0 + 6: return 7;
+    case DSP_X0 + 7: return 8;
+    case 7: return 9;
+    case DSP_X0 + 8: return 10;
+    default: return -1;
     }
-    for (int i = 0; i < n; i++) {
-        float x = pre[i];
-        dry[i] = x;
-        float g = g0 + (g1 - g0) * (float)(i + 1) * inv;
-        wet[i] = x * g;
-    }
-    /* type: a new one fades in from the clean signal after the old one has faded out (8 ms each) */
-    int want = (int)(type + 0.5f);
-    if (want < 0 || want >= odfx::T_COUNT) want = 0;
-    float step = (float)n / fs_ / 0.008f, f0 = d.s_od_fade, f1;
-    if (want != d.s_od_active) {
-        f1 = f0 - step;
-        if (f1 <= 0.0f) { f1 = 0.0f; d.s_od_active = want; }
-    } else {
-        f1 = f0 + step > 1.0f ? 1.0f : f0 + step;
-    }
-    if (d.s_od_active == odfx::T_DRIVE) {
-        /* drive at 4x */
-        arm_fir_interpolate_f32(&d.ovs.up, wet, up_buf, (uint32_t)n);
-        for (int i = 0; i < OS * n; i++) up_buf[i] = softclip(up_buf[i] + BIAS) - bias_out;
-        arm_fir_decimate_f32(&d.ovs.down, up_buf, wet, (uint32_t)(OS * n));
-        /* tone */
-        arm_biquad_cascade_df2T_f32(&d.tone.bq, wet, wet, (uint32_t)n);
-        /* blend */
-        for (int i = 0; i < n; i++) {
-            float f = (float)(i + 1) * inv;
-            float cc = c0 + (c1 - c0) * f, m = m0 + (m1 - m0) * f;
-            od_buf[i] = dry[i] * (1.0f - m) + wet[i] * cc * m;
-        }
-    } else {
-        d.od.process(d.s_od_active, od_k, dry, od_buf, n, c.k_ctl, &d.ovs.up, &d.ovs.down, up_buf);
-    }
-    /* type fade, drive on/off */
-    bool fading = f0 != 1.0f || f1 != 1.0f;
-    for (int i = 0; i < n; i++) {
-        float f = (float)(i + 1) * inv, b = b0 + (b1 - b0) * f;
-        float processed = od_buf[i];
-        if (fading) processed = dry[i] + (processed - dry[i]) * (f0 + (f1 - f0) * f);
-        pre[i] = processed * (1.0f - b) + dry[i] * b;
-    }
-    d.s_drive_gain = g1; d.s_comp = c1; d.s_mix = m1; d.s_bypass = b1;
-    d.s_od_fade = f1;
 }
+
+/* an engine instance, in place on pre[]: type t (as the params give it), its knobs k */
+void fx_run(int inst, bool on, float type, const float *k, const Ctx &c)
+{
+    int s = slot_of(inst);
+    if (s < 0) return;
+    FxSlot &f = fxs[s];
+    int t = tidx(type, fxe::types_of(f.kind));
+    int st = fxh_state(s);
+    if (f.want < 0 || (st != FXH_READY && t != f.want)) {  /* none yet, or loading / failed another type: this one */
+        fxh_want(s, f.kind, t);
+        f.want = t; f.out = false;
+        st = fxh_state(s);
+    }
+    if (st != FXH_READY) return;                           /* loading, or it failed: dry */
+    if (t == f.want && !f.out) { fxh_process(s, pre, c.n, on, k, c.k_ctl, fx_flags); return; }
+    /* a type change: the old engine fades out (8 ms), then the new one is made */
+    if (!f.out) { f.out = true; f.g = 1.0f; }
+    for (int i = 0; i < c.n; i++) fx_dry[i] = pre[i];
+    if (!fxh_process(s, pre, c.n, on, k, c.k_ctl, fx_flags))
+        for (int i = 0; i < c.n; i++) pre[i] = fx_dry[i];
+    float g0 = f.g, g1 = g0 - (float)c.n / (0.008f * fs_);
+    if (g1 < 0.0f) g1 = 0.0f;
+    for (int i = 0; i < c.n; i++) pre[i] = fx_dry[i] + (pre[i] - fx_dry[i]) * (g0 + (g1 - g0) * (float)(i + 1) * c.inv);
+    f.g = g1;
+    if (g1 <= 0.0f) { f.out = false; fxh_want(s, f.kind, t); f.want = t; }
+}
+void fx_drop(int inst)                                     /* it left the chain */
+{
+    int s = slot_of(inst);
+    if (s < 0) return;
+    fxh_drop(s);
+    fxs[s].want = -1; fxs[s].out = false;
+}
+
 void st_drive(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    drive_run(drv0, p->drive_on, p->drive, p->tone, p->mix, p->od_type, p->od_k, c);
+    /* type 0, the original drive, takes its own three; the others od_k (whichever is playing: fading out, the old) */
+    const float dk[4] = {p->drive, p->tone, p->mix, 0.0f};
+    int playing = fxs[0].want >= 0 ? fxs[0].want : tidx(p->od_type, fxe::TYPES_OD);
+    fx_run(1, p->drive_on > 0.5f, p->od_type, playing == 0 ? dk : p->od_k, c);
 }
 
 /* amp: NAM on the whole block, input/output gain ramped, crossfaded with the dry path */
@@ -453,26 +355,26 @@ void st_eq(const Ctx &c)
 void st_mod(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    modfx.process(pre, c.n, p->mod_on > 0.5f, (int)(p->mod_type + 0.5f), p->mod_k, c.k_ctl);
+    fx_run(5, p->mod_on > 0.5f, p->mod_type, p->mod_k, c);
 }
 
 /* delay: off stops feeding it, so the echoes ring out; time glides */
 void st_delay(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    dly.process(pre, c.n, p->delay_on > 0.5f, (int)(p->delay_type + 0.5f), p->delay_ms, p->delay_k, c.k_ctl);
+    const float dk[fxe::MAX_NK] = {p->delay_k[0], p->delay_k[1], p->delay_k[2], p->delay_k[3], p->delay_ms};
+    fx_run(6, p->delay_on > 0.5f, p->delay_type, dk, c);
 }
 
 void st_rev(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    rev.process(pre, c.n, p->rev_on > 0.5f, (int)(p->rev_type + 0.5f), p->rev_k, c.k_ctl);
+    fx_run(7, p->rev_on > 0.5f, p->rev_type, p->rev_k, c);
 }
 
 void (*const stage[DSP_BLOCKS])(const Ctx &) = {st_gate, st_drive, st_amp, st_cab, st_eq, st_mod, st_delay, st_rev};
 
 /* v58: a chain instance: one of the eight, or extra instance i with its own params (p->x[i]) and state */
-inline int tidx(float t, int n) { int v = (int)(t + 0.5f); return v < 0 || v >= n ? 0 : v; }
 
 void run_inst(int inst, const Ctx &c)
 {
@@ -481,35 +383,10 @@ void run_inst(int inst, const Ctx &c)
     const dsp_params::dsp_x &x = c.p->x[i];
     bool on = x.on > 0.5f;
     switch (DSP_XKIND(i)) {
-    case 1: drive_run(X->drv[i], x.on, x.k[0], x.k[1], x.k[2], x.type, x.k, c); break;
     case 4: X->eq[i - 2].process(pre, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl); break;
-    case 5: X->mod[i - 4].process(pre, c.n, on, tidx(x.type, fxt::MOD_TYPES), x.k, c.k_ctl); break;
-    case 6: X->dly[i - 6].process(pre, c.n, on, tidx(x.type, fxt::DLY_TYPES), x.k[4], x.k, c.k_ctl); break;
     case 8: wah.run(pre, c.n, x, c.k_ctl, c.inv); break;   /* v60e */
-    default: X->rev[0].process(pre, c.n, on, tidx(x.type, fxt::REV_TYPES), x.k, c.k_ctl); break;
+    default: fx_run(inst, on, x.type, x.k, c); break;      /* OD/FX, Mod, Delay (k[4]: its time), Reverb */
     }
-}
-fxt::Delay *dly_of(int inst) { return inst == 6 ? &dly : &X->dly[inst - DSP_X0 - 6]; }
-fxt::Rev *rev_of(int inst) { return inst == 7 ? &rev : &X->rev[0]; }
-fxt::Mod *mod_of(int inst) { return inst == 5 ? &modfx : inst == DSP_X0 + 4 ? &X->mod[0] : inst == DSP_X0 + 5 ? &X->mod[1] : nullptr; }
-/* an instance comes into the chain: a delay / reverb starts from scratch (a line not clear yet: it waits, bypassed,
- * v59d); a mod starts again (its own short line is cleared at once) */
-void came_in(int inst)
-{
-    for (Clr &k : clr) {
-        if (k.inst != inst) continue;
-        /* v59d: its line not clear yet (it left the chain not long ago, or since power-on): not all at once here (1 MB in
-         * one block: the DSP overloaded and its relief switched the Amp off on a preset change); it sits out (bypassed)
-         * while clear_absent finishes it, a few slices a block, ~60 ms for a delay line */
-        if (inst == 6 || inst == DSP_X0 + 6 || inst == DSP_X0 + 7) {
-            fxt::Delay *d = dly_of(inst);
-            d->type = -1; d->amt = 0; d->send = d->mix = d->fb = 0; d->d = -1; d->r.w = 0;
-        } else {
-            fxt::Rev *r = rev_of(inst);
-            r->type = -1; r->amt = 0; r->send = r->mix = 0; r->idle = 0; r->clr = -1;
-        }
-    }
-    if (fxt::Mod *m = mod_of(inst)) { m->type = -1; m->amt = 0.0f; }
 }
 /* the chain now holds want[0..n) */
 void chain_set(const int8_t *want, int n)
@@ -517,32 +394,10 @@ void chain_set(const int8_t *want, int n)
     uint32_t now = 0;
     for (int k = 0; k < n; k++) { chain[k] = want[k]; now |= 1u << want[k]; }
     chain_len = n;
-    uint32_t in = now & ~present, out = present & ~now;
-    for (int b = 0; b < DSP_INST; b++) if (in >> b & 1u) came_in(b);
-    for (Clr &k : clr) if (out >> k.inst & 1u) { k.dirty = true; k.pos = 0; }
+    uint32_t out = present & ~now;
+    for (int b = 0; b < DSP_INST; b++) if (out >> b & 1u) fx_drop(b);
     present = now;
 }
-void clear_absent(void)                                    /* a slice of the first line not clear yet: one in the */
-{                                                          /* chain waiting for it first (two slices), else one out */
-    for (int pass = 0; pass < 2; pass++)
-        for (Clr &k : clr) {
-            bool in = present >> k.inst & 1u;
-            if (!k.dirty || in != (pass == 0)) continue;
-            uint32_t e = k.pos + CLR_SLICE * (in ? 2u : 1u);
-            if (e > k.len) e = k.len;
-            for (uint32_t j = k.pos; j < e; j++) k.mem[j] = 0.0f;
-            k.pos = e;
-            if (e >= k.len) k.dirty = false;
-            return;                                        /* (one slice a block: ~1.5 % of it) */
-        }
-}
-static bool waiting(int inst)                              /* v59d: in the chain, its line still being cleared */
-{
-    for (Clr &k : clr) if (k.inst == inst && k.dirty) return true;
-    return false;
-}
-
-
 bool valid_order(const int8_t *o)
 {
     unsigned seen = 0;
@@ -586,18 +441,13 @@ extern "C" void dsp_process(const float *in, float *out, int n, const struct dsp
 static void cut_off(const dsp_params *p)                   /* v59e: (a preset change, silent) off blocks: off at once */
 {
     if (p->gate_on <= 0.5f) s_gate_on = 0.0f;
-    if (p->drive_on <= 0.5f) drv0.s_bypass = 1.0f;
     if (p->amp_on <= 0.5f) s_amp_on = 0.0f;
     s_light = p->amp_light > 0.5f ? 1.0f : 0.0f;             /* v73: (the app prewarmed Native if it was idle) */
     if (p->cab_on <= 0.5f) s_cab_on = 0.0f;
-    if (p->mod_on <= 0.5f) { modfx.amt = 0.0f; modfx.warm = 0; }
-    if (p->rev_on <= 0.5f) { rev.send = 0.0f; rev.idle = 2000; }
+    fx_flags = fxe::F_CUT;                                 /* (the engines: off now, this block) */
     for (int i = 0; i < DSP_NX; i++) {
         if (p->x[i].on > 0.5f) continue;
         switch (DSP_XKIND(i)) {
-        case 1: X->drv[i].s_bypass = 1.0f; break;
-        case 5: X->mod[i - 4].amt = 0.0f; X->mod[i - 4].warm = 0; break;
-        case 7: X->rev[0].send = 0.0f; X->rev[0].idle = 2000; break;
         case 8: wah.mix = 0.0f; break;                     /* v60e */
         default: break;
         }
@@ -606,6 +456,7 @@ static void cut_off(const dsp_params *p)                   /* v59e: (a preset ch
 static void dsp_process_(const float *in, float *out, int n, const struct dsp_params *p)
 {
     if (n > DSP_MAX_BLOCK) n = DSP_MAX_BLOCK;
+    fxh_tick();                                            /* (engines asked for: made, where the host does it here) */
     float blk = (float)n / fs_;
     Ctx c = {p, n, 1.0f / (float)n, blk / (blk + 0.010f), blk / (blk + 0.008f)};   /* ~10 ms / 8 ms per block */
 
@@ -645,9 +496,8 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
     for (int i = 0; i < n; i++) pre[i] = dc.Process(in[i]);
     if (d0 != 1.0f || d1 != 1.0f)                                           /* fade the chain's input too, so every block's */
         for (int i = 0; i < n; i++) pre[i] *= d0 + (d1 - d0) * (float)(i + 1) * c.inv;   /* input glides */
-    for (int k = 0; k < chain_len; k++)                    /* (v59d: waiting: bypassed) */
-        if (!waiting(chain[k])) { uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t; }
-    clear_absent();
+    for (int k = 0; k < chain_len; k++) { uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t; }
+    fx_flags = 0;
 
     if (p->tap) {                                          /* before the level, with the output's duck */
         for (int i = 0; i < n; i++) p->tap[i] = pre[i] * (o0 + (o1 - o0) * (float)(i + 1) * c.inv);

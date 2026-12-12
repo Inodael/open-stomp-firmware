@@ -217,18 +217,22 @@ static void tx(uint32_t b, int s)
     }
 }
 
-static void (*volatile watch)(const uint32_t *frame);
-void audio_set_watch(void (*fn)(const uint32_t *frame)) { watch = fn; }
+static void (*volatile watch)(const uint32_t *frame, uint32_t exc_return);
+void audio_set_watch(void (*fn)(const uint32_t *frame, uint32_t exc_return)) { watch = fn; }
 /* frame: the stacked registers of whatever SAI1 interrupted (MSP at entry; this app uses only MSP) */
-__attribute__((used)) static void sai1_irq(const uint32_t *frame)
+__attribute__((used)) static void sai1_irq(const uint32_t *frame, uint32_t exc_return)
 {
     rx(SAI1, 0);
     tx(SAI1, 0);
-    if (watch) watch(frame);
+    if (watch) watch(frame, exc_return);
 }
 __attribute__((naked)) void SAI1_IRQHandler(void)
 {
-    __asm volatile("mrs r0, msp\n"
+    __asm volatile("tst lr, #4\n"                       /* v75: the frame of what it interrupted: a module runs on PSP */
+                   "ite eq\n"
+                   "mrseq r0, msp\n"
+                   "mrsne r0, psp\n"
+                   "mov r1, lr\n"
                    "b sai1_irq\n");
 }
 void SAI3_RX_IRQHandler(void) { rx(SAI3, 1); }

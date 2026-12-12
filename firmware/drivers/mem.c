@@ -80,7 +80,9 @@ int mpu_region(int region, uint32_t base, int size_log2, int type)
     MPU_RNR = (uint32_t)region;
     MPU_RASR = 0;                                         /* off while its base changes */
     MPU_RBAR = base & ~((1u << size_log2) - 1u);
-    MPU_RASR = (1u << 28) | (3u << 24) | attr[type] | ((uint32_t)(size_log2 - 1) << 1) | 1u;   /* XN, read / write, on */
+    /* XN, read / write for privileged code only (v75: AP 001; was 011, everyone: unprivileged code is the effect
+     * modules', which may write their own RAM only, drivers/modfx.h), on */
+    MPU_RASR = (1u << 28) | (1u << 24) | attr[type] | ((uint32_t)(size_log2 - 1) << 1) | 1u;
     dsb(); isb();
     dcache_clean_inval_all();
     __asm volatile("msr primask, %0" :: "r"(pm) : "memory");   /* (interrupts as they were) */

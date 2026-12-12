@@ -886,6 +886,14 @@ if "command" in sym and "accept_upload" in sym:
     check("app: preset list: a press loads the preset and goes back to Home", sl0 == f"presets:{pc0}" and
           sh == "home:preset" and pc1 == other, f"{sl0} {sh} {pc0} -> {pc1} (want {other})")
     call("p_load", pc0)
+    # v76: a preset load leaves the DSP resting until the main loop has run the model / IR pickers: one silence
+    # (before, the DSP ran in between, and a USB reply there made two or three dropouts)
+    h0, z0 = rd(sym["preset_hold"]), rd(sym["paused"])
+    call("pk_update", pk_nam); call("pk_update", pk_ir)
+    h1, z1 = rd(sym["preset_hold"]), rd(sym["paused"])
+    check("app: a preset load rests the DSP through the model / IR pickers (the main loop ends it)",
+          (h0, z0, h1, z1) == (1, 1, 1, 1), f"hold/paused after the load {h0}/{z0}, after the pickers {h1}/{z1}")
+    wr(sym["preset_hold"], 0); wr(sym["paused"], 0)        # (what the main loop does next)
     odt = sym["od_type"]; t0 = fl(odt)
     call("ui_block_button", 1, 0); call("ui_input", 1, 0, 0); wh = call("ui_wants_hold")   # OD/FX > Type
     call("ui_hold"); sp0 = ustr()

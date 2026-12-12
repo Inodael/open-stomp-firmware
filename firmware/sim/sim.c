@@ -167,7 +167,25 @@ void audio_set_processor(audio_proc_fn fn) { (void)fn; }
 void audio_set_processor2(audio_proc2_fn fn) { (void)fn; }
 void audio_aux(const float **l, const float **r) { *l = *r = 0; }
 void audio_set_tick(void (*fn)(void)) { tick_fn = fn; }
-void audio_set_watch(void (*fn)(const uint32_t *frame)) { (void)fn; }
+void audio_set_watch(void (*fn)(const uint32_t *frame, uint32_t exc_return)) { (void)fn; }
+
+/* ---- the effect modules (v75): none here; the engines are compiled in (dsp/fx_host_builtin.cpp) ------------------ */
+#include "fxmods.h"
+#include "modfx.h"
+#include "fx_host.h"
+volatile uint32_t fxmods_fails;
+volatile int fxmods_fail_slot;
+int fxmods_init(void) { return 1; }                        /* (no sandbox: the app never polls) */
+int fxmods_poll(void) { return 0; }
+void fxmods_slot(int slot, struct fxmods_info *o)
+{
+    memset(o, 0, sizeof *o);
+    o->state = fxh_state(slot); o->type = fxh_type(slot); o->name = "";
+}
+const char *fxmods_why(int why) { (void)why; return ""; }
+uint32_t fxmods_code_free(void) { return 0; }
+uint32_t fxmods_code_size(void) { return 0; }
+void modfx_tick(uint32_t *frame, uint32_t exc_return) { (void)frame; (void)exc_return; }
 void audio_monitor(int ch) { (void)ch; }
 void audio_set_gain(float g) { (void)g; }
 uint32_t sim_dsp_cycles(void);                             /* (sim_main.c) */

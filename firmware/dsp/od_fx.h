@@ -137,7 +137,9 @@ struct OnePole {                                          /* low-pass; high-pass
     inline float tick(float x) { y += a * (x - y); return y; }
 };
 
-struct OdFx {
+/* ONLY: -1 any type (OdFx); a type number builds just that type's code (dsp/fx_engine.h: one type per module) */
+template <int ONLY = -1> struct OdFxT {
+    static constexpr bool COMP_KNOWN = ONLY >= 0, IS_COMP = ONLY == T_RED_COMP || ONLY == T_RS_COMP;
     float fs = 48000.0f;
     int type = -1;
     float sk[4] = {0, 0, 0, 0};                           /* glided knobs */
@@ -180,7 +182,7 @@ struct OdFx {
     /* coefficients and filter corners for the current knobs */
     __attribute__((cold)) void make()
     {
-        configure(type, sk, cfg);
+        configure(ONLY >= 0 ? ONLY : type, sk, cfg);
         hp_lp.set(cfg.hp_hz, fs);
         lp_pre.set(cfg.lp_pre_hz > 0.45f * fs ? 0.45f * fs : cfg.lp_pre_hz, fs);
         if (cfg.lp_pre_hz >= 20000) lp_pre.a = 1;
@@ -231,7 +233,7 @@ struct OdFx {
         if (moved) make();                                /* (the biquad keeps its state, only coefficients change) */
         float inv = 1.0f / (float)n;
         float o0 = out, o1 = out + (osm::pow10(cfg.out_db * 0.05f) - out) * k_ctl;
-        if (cfg.comp) {
+        if (COMP_KNOWN ? IS_COMP : cfg.comp) {
             float thr = cfg.thr_db, kn = cfg.knee_db, slope = 1.0f / cfg.ratio - 1.0f;
             for (int i = 0; i < n; i++) {
                 float a = x[i] < 0 ? -x[i] : x[i];
@@ -271,5 +273,6 @@ struct OdFx {
         out = o1;
     }
 };
+using OdFx = OdFxT<>;
 
 } // namespace odfx
