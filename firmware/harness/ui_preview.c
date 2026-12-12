@@ -78,7 +78,7 @@ static volatile float eq_on = 1, eq_type = 0;
 static volatile float eq_par[16] = {20, 3, 100, 0, 250, 1, -2, 800, 0.9f, 0, 2500, 1, 0, 3000, 20000, 0};
 static volatile float eq_g6[7] = {3, 1, -2, 0, 2, 4, 0}, eq_g10[11] = {-6, 2, 4, 1, -3, -2, 0, 3, 5, -4, 0};
 static volatile float geq_on = 1, geq[16] = {40, 0, 100, 0, 250, 1, -4, 400, 1.5f, 0, 2500, 1, 2, 4000, 12000, 0};
-static volatile float mod_on = 0, mod_type = 0, rev_on = 1, rev_type = 0, delay_type = 0, delay_note = 1;
+static volatile float mod_on = 0, mod_type = 0, rev_on = 1, rev_type = 0, delay_type = 0, delay_note = 1, delay_sync = 0;
 static volatile float mod_kv[9][5] = {
     {0.8f, 0.5f, 0.5f}, {4, 0.4f}, {0.3f, 0.7f, 0.5f, 0.5f}, {0.5f, 0.8f, 0.4f, 1}, {2, 0.7f, 0}, {5, 0.6f, 0.3f},
     {0, 0.7f, 1}, {0.6f, 0.7f, 0.5f, 0, 1}, {10, 0.5f}};

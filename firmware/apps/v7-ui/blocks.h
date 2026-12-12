@@ -288,18 +288,21 @@ LABELS2(note_label, "1/4", "Dotted 1/8", "1/8", "1/8 triplet", "1/16")
 #define DLY_TYPE {"Type", &delay_type, 0, 4, 1, UI_LIST, 0, dly_label}
 #define DLY_TIME {"Time", &delay_time, 20, 2000, 10, UI_MS, 0, 0}
 #define DLY_NOTE {"Tap note", &delay_note, 0, 4, 1, UI_LIST, 0, note_label}
+LABELS2(sync_label, "Tempo", "Own")                        /* build 86: Tempo: time = tempo x Tap note; Own: Time */
+#define DLY_SYNC {"Sync", &delay_sync, 0, 1, 1, UI_LIST, 0, sync_label}
 #define DLY_FB(t, hi) {"Feedback", &dly_kv[t][0], 0, hi, 0.02f, UI_PCT, 0, 0}
-static const struct ui_param dly0[] = {DLY_TYPE, DLY_TIME, DLY_FB(0, 0.95f), PCT("Mix", &dly_kv[0][1]), DLY_NOTE};
-static const struct ui_param dly1[] = {DLY_TYPE, DLY_TIME, DLY_FB(1, 1.05f), PCT("Mix", &dly_kv[1][1]), PCT("Tone", &dly_kv[1][2]), DLY_NOTE};
+static const struct ui_param dly0[] = {DLY_TYPE, DLY_TIME, DLY_FB(0, 0.95f), PCT("Mix", &dly_kv[0][1]), DLY_SYNC, DLY_NOTE};
+static const struct ui_param dly1[] = {DLY_TYPE, DLY_TIME, DLY_FB(1, 1.05f), PCT("Mix", &dly_kv[1][1]), PCT("Tone", &dly_kv[1][2]), DLY_SYNC,
+                                       DLY_NOTE};
 static const struct ui_param dly2[] = {DLY_TYPE, DLY_TIME, DLY_FB(2, 1.05f), PCT("Mix", &dly_kv[2][1]), PCT("Wow/flutter", &dly_kv[2][2]),
-                                       PCT("Age", &dly_kv[2][3]), DLY_NOTE};
+                                       PCT("Age", &dly_kv[2][3]), DLY_SYNC, DLY_NOTE};
 static const struct ui_param dly3[] = {DLY_TYPE, DLY_TIME, DLY_FB(3, 0.95f), PCT("Mix", &dly_kv[3][1]), RATE(&dly_kv[3][2], 0.1f, 3),
-                                       PCT("Depth", &dly_kv[3][3]), DLY_NOTE};
-static const struct ui_param dly4[] = {DLY_TYPE, DLY_TIME, DLY_FB(4, 0.95f), PCT("Mix", &dly_kv[4][1]), DLY_NOTE};
+                                       PCT("Depth", &dly_kv[3][3]), DLY_SYNC, DLY_NOTE};
+static const struct ui_param dly4[] = {DLY_TYPE, DLY_TIME, DLY_FB(4, 0.95f), PCT("Mix", &dly_kv[4][1]), DLY_SYNC, DLY_NOTE};
 static const struct ui_param *dly_rows(int t, uint8_t *n)
 {
     static const struct ui_param *const pg[5] = {dly0, dly1, dly2, dly3, dly4};
-    static const uint8_t cnt[5] = {5, 6, 7, 7, 5};
+    static const uint8_t cnt[5] = {6, 7, 8, 8, 6};
     if (t < 0 || t > 4) t = 0;
     *n = cnt[t];
     return pg[t];
@@ -335,6 +338,6 @@ static const struct ui_block blocks[NBLOCKS] = {
     {"Cab", &cab_on, cab_params, 5, RGB565(200, 160, 90), 0, cab_variant, 0, 0, 0},
     {"EQ", &eq_on, eq_params, 18, RGB565(150, 210, 90), 0, eq_variant, &eq_curve, 0, 0},
     {"Mod", &mod_on, mod0, 4, RGB565(180, 120, 255), 0, mod_variant, 0, 0, 0},
-    {"Delay", &delay_on, dly0, 5, RGB565(96, 150, 255), 0, dly_variant, 0, 0, 0},
+    {"Delay", &delay_on, dly0, 6, RGB565(96, 150, 255), 0, dly_variant, 0, 0, 0},
     {"Reverb", &rev_on, rev0, 4, RGB565(120, 200, 255), "Rev", rev_variant, 0, 0, 0},
 };

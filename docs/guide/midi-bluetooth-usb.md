@@ -11,7 +11,10 @@ work the same way.
 **Settings > MIDI:**
 
 - **Receive on**: **All channels** (default) or **Channel 1** to **Channel 16**.
-- **Clock sets the tempo** (off by default): MIDI clock sets the tap tempo; the delay follows its Tap note.
+- **Clock sets the tempo** (off by default): MIDI clock sets the tap tempo; each Delay on Sync: Tempo follows it
+  by its Tap note.
+- **Delays at a load**: **Take the tempo** (default): a Delay on Sync: Tempo takes the tempo as soon as its preset or
+  scene loads. **Keep saved time**: it plays the saved time until the next tap or clock change, as before.
 - **Send the pedal's changes** (on by default): the pedal sends what you change on it (see below), on the receive
   channel (channel 1 when receiving on all).
 

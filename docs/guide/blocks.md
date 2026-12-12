@@ -335,7 +335,7 @@ new preset. MIDI CC 85 switches the first one.
 
 ## Delay
 
-Every type has **Time** (20 to 2000 ms), **Feedback**, **Mix** and **Tap note**.
+Every type has **Time** (20 to 2000 ms), **Feedback**, **Mix**, **Sync** and **Tap note**.
 
 | Type | Extra controls |
 |---|---|
@@ -352,10 +352,11 @@ Every type has **Time** (20 to 2000 ms), **Feedback**, **Mix** and **Tap note**.
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
-| **Time** | 20 to 2000 ms, in 10 ms steps | 350 ms | The time between repeats. Tap tempo sets it too. |
+| **Time** | 20 to 2000 ms, in 10 ms steps | 350 ms | The time between repeats. On **Sync: Tempo**, once there is a tempo, the tempo sets it and the row is greyed. |
 | **Feedback** | 0 to 95 % (Analog and Tape: 105 %) | Digital 35 %, Analog and Tape 50 %, Mod 40 %, Reverse 30 % | How much of each repeat comes back: more is more repeats. |
 | **Mix** | 0 to 100 % | Digital 35 %, Analog, Tape and Mod 40 %, Reverse 50 % | How loud the repeats are. Your dry signal stays at full level whatever the Mix. |
-| **Tap note** | 1/4, Dotted 1/8, 1/8, 1/8 triplet, 1/16 | Dotted 1/8 | What the tapped beat becomes: tap 120 BPM on Dotted 1/8 and the time is 375 ms. See [Tap tempo](#tap-tempo). |
+| **Sync** | Tempo, Own | Tempo | **Tempo**: once there is a tempo (tapped, MIDI clock, or the drums' Tempo), the time is always the tempo times the Tap note, also when a preset or scene loads. **Own**: Time is yours; taps and MIDI clock leave it, and the Tap note row goes. |
+| **Tap note** | 1/4, Dotted 1/8, 1/8, 1/8 triplet, 1/16 | Dotted 1/8 | What the beat becomes: at 120 BPM on Dotted 1/8 the time is 375 ms. See [Tap tempo](#tap-tempo). |
 
 | Type | Its own controls | How it works |
 |---|---|---|
@@ -376,8 +377,9 @@ on doesn't cut them.
 **Changing the time** (the knob, a tap, a scene) glides to the new time instead of jumping, so there are no
 clicks; on Tape it glides slowly and bends the pitch. Changing the type fades the old repeats out over 10 ms.
 
-**In the chain.** Up to 3 Delays in a Free chain, each with its own Time and Tap note: tap once and they all follow,
-each by its own note. A Fixed chain starts with the Delay after Mod, before the Reverb. Off in a new preset. MIDI CC
+**In the chain.** Up to 3 Delays in a Free chain, each with its own Time, Sync and Tap note: tap once and the ones
+on Tempo follow, each by its own note. Two Delays on Tempo in a Split's rows stay on the same beat; set one to Own
+to give it a time of its own. A Fixed chain starts with the Delay after Mod, before the Reverb. Off in a new preset. MIDI CC
 86 switches the first one.
 
 **Cost.** Small.
@@ -512,7 +514,12 @@ Tap tempo sets the delay time from your taps. Ways to tap:
 - MIDI CC 64, or MIDI clock (see [MIDI](midi-bluetooth-usb.md#midi)).
 
 The tempo is the average of the last three gaps between taps. Taps must be 0.1 to 2 s apart; a longer gap starts
-over. The delay time is the beat times the Delay's **Tap note**: **1/4**, **Dotted 1/8** (default), **1/8**,
-**1/8 triplet** or **1/16**. The pedal shows **Tempo N BPM, delay N ms**. The footswitch bar shows **Tap** and the
-BPM, and a Tap footswitch's light flashes on the beat. Delay copies in a Free chain follow too, each by its own Tap
-note.
+over. A Delay on **Sync: Tempo** (the default) takes the beat times its **Tap note**: **1/4**, **Dotted 1/8**
+(default), **1/8**, **1/8 triplet** or **1/16**. It keeps following: a new Tap note, another preset or another scene
+takes the tempo at once. A Delay on **Own** keeps its time. The pedal shows **Tempo N BPM, delay N ms**. The
+footswitch bar shows **Tap** and the BPM, and a Tap footswitch's light flashes on the beat. Delay copies in a Free
+chain follow too, each by its own Sync and Tap note.
+
+Until you tap (or MIDI clock or the drums set a tempo) after switching on, every Delay plays its saved time. To have
+a preset load with its saved time even then, set **Settings > MIDI > Delays at a load** to **Keep saved time**: the
+saved time plays until the next tap or clock change, as before.

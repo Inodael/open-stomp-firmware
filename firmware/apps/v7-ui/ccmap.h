@@ -60,7 +60,7 @@ static int cc_kind(int t)
 {
     volatile float *v = cc_tptr(t);
     for (unsigned b = 0; b < NBLOCKS; b++) if (blocks[b].on == v) return CK_SW;
-    if (v == &geq_on || v == &s_dr_run || v == &s_loop_on || v == &s_dr_tap) return CK_SW;
+    if (v == &geq_on || v == &s_dr_run || v == &s_loop_on || v == &s_dr_tap || v == &delay_sync) return CK_SW;
     static const char *const ints[] = {"eq_type", "mod_type", "delay_type", "delay_note", "rev_type", "od_type",
                                        "vibe_mode", "rot_speed", "env_mode", "dr_pat", "dr_bpm"};
     for (unsigned i = 0; i < sizeof ints / sizeof ints[0]; i++) if (keyeq(cc_tname(t), ints[i])) return CK_INT;

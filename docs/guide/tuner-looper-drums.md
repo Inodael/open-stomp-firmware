@@ -84,7 +84,7 @@ Waltz, Country, Reggae, Bossa nova.
 - **Tempo**: 40 to 240 BPM (default 100).
 - **Level**: -24 to +6 dB (default -6 dB), times the master volume.
 - **Tempo follows tap** (on by default): one tempo shared with tap tempo and MIDI clock. A tap changes the drum tempo;
-  changing the drum tempo changes the tap tempo but not the delay time.
+  changing the drum tempo changes the tap tempo, and the Delays on Sync: Tempo follow it.
 
 The drums are not recorded by the looper or into USB recording, and they are muted in the tuner. While they play,
 the status bar shows the tempo and a dot on each beat (green on the first beat of the bar).

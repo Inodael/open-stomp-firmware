@@ -102,6 +102,10 @@ static volatile float geq_on = 0, geq[EQ_K] = EQ_PAR_DEFAULT;
 /* Mod / Delay / Reverb (dsp/fx_types.h): the type and each type's knobs in natural units, kept per type. The type-0
  * knobs (Chorus, Digital, Room) keep the v33 keys (mod_rate ..., delay_fb, delay_mix, rev_decay ...). */
 static volatile float mod_on = 0, mod_type = 0, rev_on = 0, rev_type = 0, delay_type = 0, delay_note = 1;
+static volatile float delay_sync = 0;                      /* build 86: Sync: 0 Tempo (time = tempo x Tap note), 1 Own */
+static volatile float s_dly_keep = 0;                      /* build 86: 1: a load keeps its delays' saved times (as before) */
+static int dly_hold;                                       /* (s_dly_keep: since the load, until the next tap or clock) */
+static int dly_follows(int x);                             /* build 86: (with the tap tempo, below) */
 static volatile float mod_kv[9][5] = {
     {0.8f, 0.5f, 0.5f}, {4, 0.4f}, {0.3f, 0.7f, 0.5f, 0.5f}, {0.5f, 0.8f, 0.4f, 1}, {2, 0.7f, 0}, {5, 0.6f, 0.3f},
     {0, 0.7f, 1}, {0.6f, 0.7f, 0.5f, 0, 1}, {10, 0.5f}};
@@ -882,6 +886,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     {"det_cents", &mod_kv[8][0], 0, 30, 38}, {"det_mix", &mod_kv[8][1], 0, 1, 38},
     {"delay", &delay_on, 0, 1, 0},
     {"delay_ms", &delay_time, 20, 2000, 0}, {"delay_type", &delay_type, 0, 4, 0}, {"delay_note", &delay_note, 0, 4, 0},
+    {"delay_sync", &delay_sync, 0, 1, 0},
     {"delay_fb", &dly_kv[0][0], 0, 0.95f, 50}, {"delay_mix", &dly_kv[0][1], 0, 1, 50},
     {"ana_fb", &dly_kv[1][0], 0, 1.05f, 51}, {"ana_mix", &dly_kv[1][1], 0, 1, 51}, {"ana_tone", &dly_kv[1][2], 0, 1, 51},
     {"tape_fb", &dly_kv[2][0], 0, 1.05f, 52}, {"tape_mix", &dly_kv[2][1], 0, 1, 52}, {"tape_wow", &dly_kv[2][2], 0, 1, 52},
@@ -1062,15 +1067,20 @@ static void scene_capture(void)
         else sc_live[scene_cur][k] = v;
     }
 }
+/* build 86: a delay's time while it follows the tempo: the tempo's, not an edit */
+static int dly_tempo_key(const volatile float *v)
+{
+    return (v == &delay_time && dly_follows(-1)) || (v == &xk[6][4] && dly_follows(6)) || (v == &xk[7][4] && dly_follows(7));
+}
 static int p_edited(void)
 {
     if (preset_cur < 0 || preset_settle) return 0;
     if (cc_preset_edited()) return 1;                      /* v55: its CC map */
     for (unsigned k = 0; k < NKEYS; k++)                   /* (v60e: moving the pedal is not an edit) */
-        if (*keys[k].v != sc_saved[scene_cur][k] && keys[k].v != &xk[DSP_WAH][0]) return 1;
+        if (*keys[k].v != sc_saved[scene_cur][k] && keys[k].v != &xk[DSP_WAH][0] && !dly_tempo_key(keys[k].v)) return 1;
     for (int c = 0; c < SCENES; c++)
         if (c != scene_cur)
-            for (unsigned k = 0; k < NKEYS; k++) if (sc_live[c][k] != sc_saved[c][k]) return 1;
+            for (unsigned k = 0; k < NKEYS; k++) if (sc_live[c][k] != sc_saved[c][k] && !dly_tempo_key(keys[k].v)) return 1;
     return 0;
 }
 
@@ -1163,6 +1173,7 @@ static int p_load_(int i, int record)                     /* record: remember it
     preset_cur = i;
     cc_preset_saved();
     x_sync();                                              /* v58: the copies' types as loaded (no reset to defaults) */
+    dly_hold = s_dly_keep > 0.5f;                          /* build 86: (the old way: the saved delay times) */
     chain_normalize();                                     /* v59e: the new chain before the DSP runs again */
     amp_sync();                                            /* v73: (Native warmed while silent, if it was idle) */
     preset_cut = 1;
@@ -1367,7 +1378,8 @@ LABELS(lab_ko_fs, "As on Home", "Left: back, right: Home", "Left: back, right: p
 LABELS(lab_show_scn, "Always", "When the preset has them")
 LABELS(lab_lcd_whole, "Faster", "Whole frames")
 LABELS(lab_loop_keep, "On its page only", "Until switched off")   /* v52b */
-LABELS(lab_dr_via, "Start / stop drums", "Their blocks only")   /* v51 (the other: as v50, no wait) */
+LABELS(lab_dr_via, "Start / stop drums", "Their blocks only")
+LABELS(lab_dly_keep, "Take the tempo", "Keep saved time")  /* build 86 (the other: as before) */   /* v51 (the other: as v50, no wait) */
 static const char *lab_dr_pat(int i) { return drums_name(i); }
 static const char *lab_bpm(int i)                          /* "120 BPM" */
 {
@@ -1582,6 +1594,7 @@ static const struct ui_param g_tuner[] = {
 static const struct ui_param g_midi[] = {
     {"Receive on", &s_midi_ch, 0, 16, 1, UI_LIST, 0, lab_midi_ch},
     {"Clock sets the tempo", &s_midi_clock, 0, 1, 1, UI_ONOFF, 0, 0},
+    {"Delays at a load", &s_dly_keep, 0, 1, 1, UI_LIST, 0, lab_dly_keep},   /* build 86 */
     {"Send the pedal's changes", &s_midi_out, 0, 1, 1, UI_ONOFF, 0, 0},
 };
 static const struct ui_param g_bt[] = {                    /* v49: its own group (v47..48: Bluetooth was in MIDI) */
@@ -1736,7 +1749,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"rec_src", &s_rec_src, 0, 2}, {"rec_db", &s_rec_db, -12, 12}, {"play_level", &s_play, 0, 1},
     {"play_knob", &s_play_knob, 0, 1}, {"low_bat", &s_low_bat, 0, 3},
     {"tuner_out", &s_tun_out, 0, 1}, {"tuner_ref", &s_tun_ref, 430, 450},
-    {"midi_ch", &s_midi_ch, 0, 16}, {"midi_clock", &s_midi_clock, 0, 1}, {"midi_out", &s_midi_out, 0, 1}, {"ble", &s_ble, 0, 1},
+    {"midi_ch", &s_midi_ch, 0, 16}, {"midi_clock", &s_midi_clock, 0, 1}, {"dly_keep", &s_dly_keep, 0, 1}, {"midi_out", &s_midi_out, 0, 1}, {"ble", &s_ble, 0, 1},
     {"bt_audio", &s_bt_audio, 0, 1}, {"screen_share", &s_screen_share, 0, 1},   /* (v64b) */
     {"geq", &geq_on, 0, 1}, {"geq_lcut", &geq[0], 20, 1000}, {"geq_bass", &geq[1], -15, 15}, {"geq_bass_hz", &geq[2], 40, 500},
     {"geq_lmid", &geq[3], -15, 15}, {"geq_lmid_hz", &geq[4], 50, 1000}, {"geq_lmid_q", &geq[5], 0.3f, 6},
@@ -2096,6 +2109,7 @@ __attribute__((noipa)) static int ctl_scene_go(int c, int dir, int src)   /* noi
         for (unsigned k = 0; k < NKEYS; k++)
             if (key_scened(k) && *keys[k].v != sc_live[c][k]) *keys[k].v = sc_live[c][k];
         x_sync();                                          /* v58: (a copy's type from the scene: its values too) */
+        dly_hold = s_dly_keep > 0.5f;                      /* build 86 */
         scene_cur = c;
         ctl_src_scene = src;
     }
@@ -3172,22 +3186,38 @@ static int info_line(int i, char *l, char *v)
 /* A footswitch (side 0 left, 1 right), as Settings > Footswitches says: previous / next preset, or a block on / off */
 /* Tap tempo (a footswitch set to it): the beat is the average of the last three intervals between taps (0.1..2 s
  * apart; a longer gap starts over); the delay time = the beat x Delay > Tap note. */
-static void tempo_set(uint32_t beat, int show)             /* a beat in ms (100..2000): the delay follows (Tap note) */
+/* Build 86: each factory Delay's Sync. Tempo (0): once there is a tempo (tapped, MIDI clock, the drums' Tempo while
+ * it follows tap: tap_beat), its time is the tempo x its Tap note, always: a load, a scene, a new Tap note. Own (1):
+ * its Time; taps and clock leave it. x: -1 the main Delay, 6 / 7 the copies (an installed module: its own knobs). */
+static int dly_follows(int x)
+{
+    if (!tap_beat || dly_hold) return 0;
+    if ((x < 0 ? delay_type : x_type[x]) >= (float)OSFX_NUM_BASE) return 0;
+    return (x < 0 ? delay_sync : xk[x][6]) < 0.5f;
+}
+static float dly_ms(float note)
+{
+    static const float nt[5] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f};
+    int n = (int)(note + 0.5f);
+    float t = (float)tap_beat * nt[n < 0 || n > 4 ? 1 : n];
+    return t < 20.0f ? 20.0f : t > 2000.0f ? 2000.0f : (float)(int)(t + 0.5f);
+}
+__attribute__((noipa)) static void dly_sync_poll(void)    /* every main-loop pass (noipa: tests call it) */
+{
+    if (dly_follows(-1)) { float t = dly_ms(delay_note); if (delay_time != t) delay_time = t; }
+    for (int i = 6; i < 8; i++)
+        if (dly_follows(i)) { float t = dly_ms(xk[i][5]); if (xk[i][4] != t) xk[i][4] = t; }
+}
+static void tempo_set(uint32_t beat, int show)             /* a beat in ms (100..2000): the delays on Tempo follow */
 {
     tap_beat = beat;
-    static const float note[5] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f};
-    float t = (float)tap_beat * note[sidx(&delay_note) % 5];
-    delay_time = t < 20.0f ? 20.0f : t > 2000.0f ? 2000.0f : (float)(int)(t + 0.5f);
+    dly_hold = 0;
     fxmods_bpm = 60000.0f / (float)tap_beat;               /* v77: the modules' tempo */
-    for (int i = 6; i < 8; i++) {                          /* v58: the delay copies, by their own Tap note */
-        if (x_type[i] >= (float)OSFX_NUM_BASE) continue;   /* (v77: an installed module's knobs are its own) */
-        int nt = (int)(xk[i][5] + 0.5f);
-        float u = (float)tap_beat * note[nt < 0 || nt > 4 ? 1 : nt];
-        xk[i][4] = u < 20.0f ? 20.0f : u > 2000.0f ? 2000.0f : (float)(int)(u + 0.5f);
-    }
+    dly_sync_poll();
     if (!show) return;
     char msg[40], *o = put(msg, "Tempo ");
-    o = fmt_u(o, 60000u / tap_beat); o = put(o, " BPM, delay "); o = fmt_u(o, (uint32_t)delay_time); put(o, " ms");
+    o = fmt_u(o, 60000u / tap_beat); o = put(o, " BPM");
+    if (dly_follows(-1)) { o = put(o, ", delay "); o = fmt_u(o, (uint32_t)delay_time); put(o, " ms"); }
     ui_message(msg, "");
 }
 __attribute__((noipa)) static void tap_tempo(uint32_t now)       /* noipa: tests call it */
@@ -3736,6 +3766,7 @@ int main(void)
         if (preset_hold) { preset_hold = 0; audio_dsp_pause(0); }   /* v76: a preset load: the model / IR are in */
         cab_len_rows();
         tv_poll();                                         /* v77: the effect blocks' Type rows (fxtypes.h) */
+        dly_sync_poll();                                   /* build 86: the delays on Tempo */
         pk_rows_out(&pk_nam); pk_rows_out(&pk_ir);
         if (preset_settle && !up.active) {                 /* the pickers have followed the preset */
             preset_settled();

@@ -587,8 +587,8 @@ if "command" in sym and "accept_upload" in sym:
     setf = lambda k, v: mu.mem_write(keyaddr[k], struct.pack("<f", v))
     check("app: keys[] found (v33's 96 + Mod type and 29 knobs, Delay type, note and 13, Reverb type and 15; v39 cab cuts; "
           "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len; build 83: the Split's 6, rows 15, "
-          "Stereo / Mono 11)",
-          len(keyaddr) == 258 + 54 + 32 and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
+          "Stereo / Mono 11; build 86: delay_sync)",
+          len(keyaddr) == 258 + 54 + 33 and "delay_sync" in keyaddr and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
           and "cab_lcut" in keyaddr and "cab_hcut" in keyaddr and "shim_mix" in keyaddr and "env_mode" in keyaddr and "tape_age" in keyaddr and "rev_mix" in keyaddr and "stdrive_filter" in keyaddr and "eq10_level" in keyaddr
           and "eq_bass" in keyaddr and "eq_mid_hz" in keyaddr, f"({len(keyaddr)})")
     # power-on defaults, as main() records them (v58: after the copies get their types' defaults; then their UI table)
@@ -1177,6 +1177,46 @@ if "command" in sym and "accept_upload" in sym:
     mu.mem_write(sym["s_fs_r"], struct.pack("<f", 1.0)); setf("delay_ms", 350); setf("delay_note", 1)
     check("app: tap tempo: 4 taps at 120 BPM, dotted 1/8 -> 375 ms; a tap after a long gap changes nothing",
           tms == 375 and tms2 == 375, f"{tms} {tms2}")
+    # build 86 (issue #16): each factory Delay's Sync. Tempo (0, the default): once there is a tempo, its time is the
+    # tempo x Tap note, always (a load, a scene, a new Tap note); Own (1): its Time, taps and clock leave it.
+    beat0 = rd(sym["tap_beat"]); d2 = {k_: getf(k_) for k_ in ("delay2_type", "delay2_k4", "delay2_k5", "delay2_k6")}
+    setf("delay2_type", 0); setf("delay2_k4", 600); setf("delay2_k5", 1); setf("delay2_k6", 1)   # Delay 2: Own, 600 ms
+    mu.mem_write(sym["s_fs_r"], struct.pack("<f", 10.0))
+    for t_ in (30000, 30500, 31000, 31500):
+        wr(sym["main_ms"], t_); call("fs_action", 1)
+    mu.mem_write(sym["s_fs_r"], struct.pack("<f", 1.0))
+    s1 = (getf("delay_ms"), getf("delay2_k4"))
+    setf("delay_note", 0); call("dly_sync_poll"); s2 = getf("delay_ms")                  # a new Tap note: 1/4 = 500
+    setf("delay_ms", 350); call("dly_sync_poll"); s3 = getf("delay_ms")                  # (as a load sets it): back to 500
+    check("app (build 86): Sync: taps set the Delay on Tempo (375 ms), not Delay 2 on Own (600); a new Tap note and a "
+          "loaded time follow the tempo at once", s1 == (375, 600) and s2 == 500 and s3 == 500, f"{s1} {s2} {s3}")
+    RS = 28                                                # struct ui_param: name, v, min, max, step, fmt, readonly, label
+    def page_rows():                                       # the main Delay's page: (name, readonly) per row
+        a_ = call("tv_page", 2, BUF) & 0xFFFFFFFF; n_ = bytes(mu.mem_read(BUF, 1))[0]
+        out = []
+        for j_ in range(n_):
+            r_ = bytes(mu.mem_read(a_ + RS * j_, RS))
+            out.append((bytes(mu.mem_read(struct.unpack("<I", r_[:4])[0], 12)).split(b"\0")[0].decode(), r_[21]))
+        return out
+    tempo_rows = page_rows()
+    setf("delay_sync", 1); own_rows = page_rows()
+    setf("delay_ms", 420); call("dly_sync_poll"); s4 = getf("delay_ms")                  # Own: its Time stays
+    ro_ = dict(tempo_rows)
+    check("app (build 86): the Delay page: Sync before Tap note; on Tempo the Time row is read-only; on Own the Tap "
+          "note row goes and the Time is its own",
+          [n_ for n_, _ in tempo_rows][-2:] == ["Sync", "Tap note"] and ro_.get("Time") == 1 and ro_.get("Mix") == 0
+          and len(own_rows) == len(tempo_rows) - 1 and "Tap note" not in dict(own_rows) and dict(own_rows).get("Time") == 0
+          and s4 == 420, f"{tempo_rows} {own_rows} {s4}")
+    setf("delay_sync", 0); wr(sym["dly_hold"], 1); setf("delay_ms", 350); call("dly_sync_poll"); s5 = getf("delay_ms")
+    mu.mem_write(sym["s_fs_r"], struct.pack("<f", 10.0))
+    for t_ in (50000, 50500, 51000, 51500):
+        wr(sym["main_ms"], t_); call("fs_action", 1)
+    mu.mem_write(sym["s_fs_r"], struct.pack("<f", 1.0))
+    s6 = getf("delay_ms"); h6 = rd(sym["dly_hold"])
+    check("app (build 86): Settings > MIDI > Delays at a load: Keep saved time holds a load's time until the next "
+          "tempo (taps)", s5 == 350 and s6 == 500 and h6 == 0, f"{s5} {s6} {h6}")
+    for k_, v_ in d2.items(): setf(k_, v_)
+    wr(sym["tap_beat"], beat0); setf("delay_note", 1); setf("delay_ms", 350); setf("delay_sync", 0)
     # the Mod page follows its type (Type row, then that type's controls)
     call("ui_block_button", 5, 0); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0)
     for _ in range(6): call("ui_input", 1, 0, 0)                         # (one detent at a time: no fast turn)

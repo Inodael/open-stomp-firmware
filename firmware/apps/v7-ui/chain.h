@@ -87,6 +87,7 @@ static int xslot(int kind, const volatile float *v)
     case 6:
         if (v == &delay_time) return 4;
         if (v == &delay_note) return 5;
+        if (v == &delay_sync) return 6;                    /* build 86 */
         return v >= &dly_kv[0][0] && v < &dly_kv[0][0] + 20 ? (int)(v - &dly_kv[0][0]) % 4 : -1;
     case 8: return v >= &xk[DSP_WAH][0] && v < &xk[DSP_WAH][0] + DSP_XK ? (int)(v - &xk[DSP_WAH][0]) : -1;
     default: return v >= &rev_kv[0][0] && v < &rev_kv[0][0] + 20 ? (int)(v - &rev_kv[0][0]) % 4 : -1;

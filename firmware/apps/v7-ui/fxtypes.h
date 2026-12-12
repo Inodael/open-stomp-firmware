@@ -139,12 +139,16 @@ static const struct ui_param *tv_page(int i, uint8_t *n)
     if (cur >= 0 && cur < tv_nfactory(kind) && !(g && g->where == FXR_HIDDEN)) {   /* a factory type: its own page */
         uint8_t m;
         const struct ui_param *src = kind_rows(kind, cur, &m);
+        /* build 86: a Delay on Tempo shows the tempo's Time (read-only, once there is a tempo); on Own, no Tap note */
+        int dl = kind == 6, fol = dl && dly_follows(x < 0 ? -1 : x), own = dl && (x < 0 ? delay_sync : xk[x][6]) > 0.5f;
         for (int j = 1; j < m && k < 24; j++) {
-            if (x < 0) { r[k++] = src[j]; continue; }
-            int sl = xslot(kind, src[j].v);
+            if (own && src[j].v == &delay_note) continue;
+            int sl = x < 0 ? 0 : xslot(kind, src[j].v);
             if (sl < 0) continue;
             r[k] = src[j];
-            r[k++].v = &xk[x][sl];
+            if (x >= 0) r[k].v = &xk[x][sl];
+            if (fol && src[j].v == &delay_time) r[k].readonly = 1;
+            k++;
         }
     } else if (g && g->where == FXR_INSTALLED)
         for (int j = 0; j < g->nknobs && k < 24; j++) r[k++] = tv_knob_row(i, g, j);
