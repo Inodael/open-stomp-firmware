@@ -129,6 +129,11 @@ struct dsp_params {
      * Appended: zero-filled params are the main chain, stereo effects in stereo, as before. */
     int8_t row[DSP_INST];
     int8_t st_mono[DSP_INST];
+    /* build 88 (issue #1): delay and reverb tails at a preset change (cut): 0 Ring out (the engines of the blocks the
+     * new chain has, on or off, carry on: no F_CUT for them), 1 Cut (every delay and reverb engine starts over from
+     * silence), 2 As before (F_CUT to every engine: an off reverb drops its tail, an off delay rings on). Appended:
+     * zero-filled params ring out. */
+    uint8_t tails;
 };
 
 void dsp_init(float fs);

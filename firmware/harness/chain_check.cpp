@@ -6,7 +6,8 @@
  *   - build 77, the output: Mono as before, its right the left; Stereo: nothing wide in the chain, both sides the mono
  *     output; a stereo effect, two sides; a mono block after one plays their mix to both; switching ducks
  *   - build 83, the Split: empty rows change nothing (Mono, bit for bit); a delay per row, one per side; Mono output
- *     their mix; off passes the signal; a stereo effect switched to Mono plays one sound on both sides */
+ *     their mix; off passes the signal; a stereo effect switched to Mono plays one sound on both sides
+ *   - build 88, tails at a preset change: Ring out (delay and reverb), Cut (neither), As before (the delay only) */
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -493,6 +494,36 @@ int main()
         q.st_mono[5] = 1;
         Two n1 = run2(in, q, 1);
         check("a stereo Chorus: two sides; switched to Mono: one", maxdiff(w.l, w.r) > 0.01 && n1.l == n1.r, maxdiff(w.l, w.r));
+    }
+    {   /* build 88 (issue #1): a preset change (cut) to a preset with the block off: Ring out, Cut, As before */
+        auto tail = [](int inst, int tails) {
+            dsp_init(48000.0f);
+            dsp_params q = base();
+            q.gate_on = 0; q.drive_on = 0; q.eq_on = 0; q.mod_on = 0; q.geq_on = 0;
+            q.delay_ms = 200; q.delay_k[0] = 0.6f; q.delay_k[1] = 1.0f;
+            q.rev_k[0] = 0.9f; q.rev_k[2] = 1.0f;
+            q.chain_n = 1; q.chain[0] = (int8_t)inst; q.tails = (uint8_t)tails;
+            std::vector<float> zero(32, 0.0f), imp(32, 0.0f), y(32);
+            imp[0] = 0.5f;
+            for (int k = 0; k < 150; k++) dsp_process(zero.data(), y.data(), 32, &q);   /* (the start's fade-in) */
+            dsp_process(imp.data(), y.data(), 32, &q);
+            for (int k = 0; k < 150; k++) dsp_process(zero.data(), y.data(), 32, &q);   /* 0.1 s */
+            q.delay_on = 0; q.rev_on = 0; q.cut = 1;       /* the new preset: the block in its chain, off */
+            dsp_process(zero.data(), y.data(), 32, &q);
+            q.cut = 0;
+            double t = 0;
+            for (int k = 0; k < 600; k++) {                /* 0.4 s after the change (from 50 ms: past the fade-in) */
+                dsp_process(zero.data(), y.data(), 32, &q);
+                if (k >= 75) for (int j = 0; j < 32; j++) t = std::fmax(t, std::fabs(y[j]));
+            }
+            return t;
+        };
+        double dr = tail(6, 0), rr = tail(7, 0), dc = tail(6, 1), rc = tail(7, 1), db = tail(6, 2), rb = tail(7, 2);
+        printf("  tails after a preset change (peak 50..400 ms): ring out %.4f %.4f, cut %.2e %.2e, as before %.4f %.2e\n",
+               dr, rr, dc, rc, db, rb);
+        check("preset change, Ring out: an off delay's repeats and an off reverb's tail both ring on", dr > 0.01 && rr > 0.001, rr);
+        check("preset change, Cut: neither rings on", dc < 1e-4 && rc < 1e-4, std::fmax(dc, rc));   /* (2e-5: the DC blocker after the impulse) */
+        check("preset change, As before: the delay rings on, the reverb's tail is dropped", db > 0.01 && rb < 1e-4, rb);
     }
     return fails ? 1 : 0;
 }

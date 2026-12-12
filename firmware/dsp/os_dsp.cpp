@@ -131,6 +131,8 @@ struct FxSlot { int kind; int32_t want; float g; bool out; float w; };   /* w: s
 FxSlot fxs[FXH_SLOTS];
 float fx_dry[DSP_MAX_BLOCK], fx_dry_r[DSP_MAX_BLOCK];
 unsigned fx_flags;                                         /* this block's (fx_engine.h F_CUT) */
+unsigned fx_flags_tail;                                    /* build 88: the delays' and reverbs' (dsp_params tails) */
+inline unsigned flags_of(const FxSlot &f) { return f.kind == fxe::K_DLY || f.kind == fxe::K_REV ? fx_flags_tail : fx_flags; }
 
 /* build 83: the Split (DSP_SPLIT): each chain entry's row (0 main, 1 A, 2 B: only right after the Split), the rows
  * running (their engines mono), and the Split's on and the Merge's four gains (smoothed: A left, A right, B left,
@@ -327,11 +329,11 @@ void fx_run(int inst, bool on, float type, const float *k, const Ctx &c)
     /* (build 83: in a row of the Split, or switched to Mono, a stereo engine plays mono) */
     if (stereo_out) { fx_run2(s, f, t, on, k, c, st, in_row || c.p->st_mono[inst] != 0); return; }
     if (st != FXH_READY) return;                           /* loading, or it failed: dry */
-    if (t == f.want && !f.out) { fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, fx_flags); return; }
+    if (t == f.want && !f.out) { fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, flags_of(f)); return; }
     /* a type change: the old engine fades out (8 ms), then the new one is made */
     if (!f.out) { f.out = true; f.g = 1.0f; }
     for (int i = 0; i < c.n; i++) fx_dry[i] = pre[i];
-    if (!fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, fx_flags))
+    if (!fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, flags_of(f)))
         for (int i = 0; i < c.n; i++) pre[i] = fx_dry[i];
     float g0 = f.g, g1 = g0 - (float)c.n / (0.008f * fs_);
     if (g1 < 0.0f) g1 = 0.0f;
@@ -366,12 +368,12 @@ void fx_run2(int s, FxSlot &f, int32_t t, bool on, const float *k, const Ctx &c,
     f.w = w1;
     float *y = two ? preR : nullptr;
     if (ready) {
-        if (t == f.want && !f.out) fxh_process(s, pre, y, n, on, k, c.k_ctl, fx_flags);
+        if (t == f.want && !f.out) fxh_process(s, pre, y, n, on, k, c.k_ctl, flags_of(f));
         else {                                             /* a type change: the old engine fades out (8 ms), then the new one */
             if (!f.out) { f.out = true; f.g = 1.0f; }
             for (int i = 0; i < n; i++) fx_dry[i] = pre[i];
             if (y) for (int i = 0; i < n; i++) fx_dry_r[i] = preR[i];
-            if (!fxh_process(s, pre, y, n, on, k, c.k_ctl, fx_flags)) {
+            if (!fxh_process(s, pre, y, n, on, k, c.k_ctl, flags_of(f))) {
                 for (int i = 0; i < n; i++) pre[i] = fx_dry[i];
                 if (y) for (int i = 0; i < n; i++) preR[i] = fx_dry_r[i];
             }
@@ -653,6 +655,12 @@ static void cut_off(const dsp_params *p)                   /* v59e: (a preset ch
     s_light = p->amp_light > 0.5f ? 1.0f : 0.0f;             /* v73: (the app prewarmed Native if it was idle) */
     if (p->cab_on <= 0.5f) s_cab_on = 0.0f;
     fx_flags = fxe::F_CUT;                                 /* (the engines: off now, this block) */
+    fx_flags_tail = p->tails == 2 ? fxe::F_CUT : 0;        /* build 88 (#1): delays and reverbs ring out, or as before */
+    if (p->tails == 1)                                     /* Cut: every delay and reverb starts over from silence */
+        for (int b = 0; b < DSP_INST; b++) {
+            int s = slot_of(b);
+            if (s >= 0 && (fxs[s].kind == fxe::K_DLY || fxs[s].kind == fxe::K_REV)) fx_drop(b);
+        }
     for (int i = 0; i < DSP_NX; i++) {
         if (p->x[i].on > 0.5f) continue;
         switch (DSP_XKIND(i)) {
@@ -742,7 +750,7 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
         }
         uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t;
     }
-    fx_flags = 0;
+    fx_flags = fx_flags_tail = 0;
     if (st) { stereo_end(out, n, p, c, d1, o0, o1); return; }
 
     if (p->tap) {                                          /* before the level, with the output's duck */

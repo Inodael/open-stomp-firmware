@@ -50,6 +50,9 @@ The Tiny Stomp only, after Footswitches: **Open the menu** and **Footswitches in
 
 - **Overload guard** [On] and **Overload: wait after switch** [On]: see [DSP load](dsp-load.md).
 - **Wah in fixed chains** [On]: Fixed chains hold the Wah block (first, until you move it). Off: the eight only.
+- **Tails across presets** [Ring out]: what delay repeats and reverb tails do when you load another preset.
+  **Ring out**: they ring on after the load gap if the new preset's chain has that block, on or off. **Cut**: every
+  preset change starts without them. **As before**: an off Delay's repeats ring on, an off Reverb's tail is dropped.
 
 (The preset's own chain settings are on the Preset page: the gear on Home.)
 
@@ -182,4 +185,5 @@ Where a feature changed how the pedal behaves, a setting brings back the earlier
 | Display > **Battery: Icon and % (as before)** | The percentage beside the battery icon. |
 | Display > **Edited mark: The word (as before)** | "Edited" in the status bar instead of a \* after the name. |
 | Chain > **Wah in fixed chains: Off** | Fixed chains of the eight blocks, no Wah. |
+| Chain > **Tails across presets: As before** | An off Delay's repeats ring on after a preset change, an off Reverb's tail is dropped. |
 | Expression pedal > **Expression pedal: Off** | The full Dual Stomp's pedal and its button do nothing (as before v60). |

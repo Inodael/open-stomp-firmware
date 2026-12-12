@@ -403,6 +403,8 @@ static volatile float delay_on = 0, delay_time = 350, level = 0;
 static volatile float chain_pos[NINST] = {0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 #define WAH_I (DSP_X0 + DSP_WAH)                            /* v60e: the Wah block's instance (fixed chain: first while -1) */
 static volatile float s_wah_fixed = 1;                      /* v60e: Settings > Chain > Wah in fixed chains (0: as before) */
+static volatile float s_tails = 0;                         /* build 88 (#1): Settings > Chain > Tails across presets:
+                                                              0 Ring out, 1 Cut, 2 As before (dsp_params tails) */
 static volatile float chain_free = 0;
 static volatile int8_t chain_list[DSP_CHAIN] = {0, 1, 2, 3, 4, 5, 6, 7};
 static volatile int chain_len = DSP_BLOCKS;
@@ -600,7 +602,8 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
                                rev_on, 0, 0, 0, {0}, rec_tap, od_type, {0, 0, 0, 0},
                                0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0},     /* (EQ, global EQ, mod / delay / reverb: below) */
                                cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run,
-                               two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}, {0}, {0}};   /* (mk, row, st_mono: below) */
+                               two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}, {0}, {0},
+                               (uint8_t)(s_tails + 0.5f)};   /* (mk, row, st_mono: below) */
         for (int b = 0; b < 4; b++)                        /* v77: installed modules' knobs on the main blocks */
             for (int j = 0; j < OSFX_MAX_KNOBS; j++) p.mk[b][j] = mk[b][j];
         if (preset_cut) { p.cut = 1; preset_cut = 0; }     /* v59e: the first block after a preset change */
@@ -1379,7 +1382,8 @@ LABELS(lab_show_scn, "Always", "When the preset has them")
 LABELS(lab_lcd_whole, "Faster", "Whole frames")
 LABELS(lab_loop_keep, "On its page only", "Until switched off")   /* v52b */
 LABELS(lab_dr_via, "Start / stop drums", "Their blocks only")
-LABELS(lab_dly_keep, "Take the tempo", "Keep saved time")  /* build 86 (the other: as before) */   /* v51 (the other: as v50, no wait) */
+LABELS(lab_dly_keep, "Take the tempo", "Keep saved time")
+LABELS(lab_tails, "Ring out", "Cut", "As before")          /* build 88 (#1) */  /* build 86 (the other: as before) */   /* v51 (the other: as v50, no wait) */
 static const char *lab_dr_pat(int i) { return drums_name(i); }
 static const char *lab_bpm(int i)                          /* "120 BPM" */
 {
@@ -1614,6 +1618,7 @@ static const struct ui_param g_chain[] = {                  /* (v59: the preset'
     {"Overload guard", &s_ovl_guard, 0, 1, 1, UI_ONOFF, 0, 0},
     {"Overload: wait after switch", &s_ovl_grace, 0, 1, 1, UI_ONOFF, 0, 0},   /* v59g (off: as before) */
     {"Wah in fixed chains", &s_wah_fixed, 0, 1, 1, UI_ONOFF, 0, 0},   /* v60e (off: the eight, as before) */
+    {"Tails across presets", &s_tails, 0, 2, 1, UI_LIST, 0, lab_tails},   /* build 88 (#1; As before: v59e..87) */
 };
 /* v73: Settings > Amp and Cab: what a new preset, or an Amp or Cab added to a chain, starts with */
 static const struct ui_param g_ampcab[] = {
@@ -1725,7 +1730,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"def_amp_mode", &s_def_amp, 0, 1}, {"def_cab_len", &s_def_cab, 0, CAB_LENS - 1},               /* v73 */                           /* v58, v59g */
     {"exp_en", &s_exp_en, 0, 2}, {"exp_slot", &s_exp_slot, 0, 1}, {"exp_lo", &s_exp_lo, 0, 4095},       /* v60: expr.h */
     {"exp_hi", &s_exp_hi, 0, 4095}, {"exp_btn", &s_exp_btn, 0, 9},
-    {"wah_fixed", &s_wah_fixed, 0, 1},                                                                   /* v60e */
+    {"wah_fixed", &s_wah_fixed, 0, 1}, {"tails", &s_tails, 0, 2},   /* (tails: build 88) */                                                                   /* v60e */
     {"btn_back", &bmap[BA_BACK], 0, BB_ALL}, {"btn_settings", &bmap[BA_SET], 0, BB_ALL},   /* v56: Settings > Buttons */
     {"btn_save", &bmap[BA_SAVE], 0, BB_ALL}, {"btn_geq", &bmap[BA_GEQ], 0, BB_ALL}, {"btn_home", &bmap[BA_HOME], 0, BB_ALL},
     {"btn_looper", &bmap[BA_LOOPER], 0, BB_ALL}, {"btn_drums", &bmap[BA_DRUMS], 0, BB_ALL},

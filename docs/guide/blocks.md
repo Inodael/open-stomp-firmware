@@ -370,9 +370,9 @@ Every type has **Time** (20 to 2000 ms), **Feedback**, **Mix**, **Sync** and **T
 on doesn't cut them.
 
 - **Changing scene** loads nothing, so the repeats always ring on, even when the new scene switches the delay off.
-- **Changing preset** goes silent for a moment while the new preset loads. After that, the old repeats carry on if
+- **Changing preset** goes silent for a moment while the new preset loads. After that, the old repeats ring on if
   the new preset's chain has that Delay, whether it is on or off there; they are gone if its chain doesn't have it.
-  A Fixed chain always has the Delay, so you can hear the last preset's repeats for a moment after the gap.
+  **Settings > Chain > Tails across presets** changes this: **Cut** drops them at every preset change.
 
 **Changing the time** (the knob, a tap, a scene) glides to the new time instead of jumping, so there are no
 clicks; on Tape it glides slowly and bends the pitch. Changing the type fades the old repeats out over 10 ms.
@@ -417,8 +417,9 @@ signal stays at full level.
 **Trails.** Switched off, the reverb stops taking in new sound and lets its tail ring out.
 
 - **Changing scene** loads nothing, so the tail always rings on, even when the new scene switches the reverb off.
-- **Changing preset** goes silent for a moment while the new preset loads. After that, the tail carries on only if
-  the new preset has that Reverb switched on; if it's off or not in the chain, the tail is gone.
+- **Changing preset** goes silent for a moment while the new preset loads. After that, the tail rings on if the
+  new preset's chain has that Reverb, whether it is on or off there; it is gone if its chain doesn't have it.
+  **Settings > Chain > Tails across presets** changes this: **Cut** drops it at every preset change.
 
 **Changing the type** fades the old one out (10 ms) and starts the new one empty.
 
