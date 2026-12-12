@@ -20,7 +20,7 @@ pedal: read [Install](install.md) first, risks included.
 | Live | Footswitch modes (Presets, Scenes, Stomp), tap tempo, a tuner on both footswitches, coloured footswitch lights |
 | Extras | A looper (about 135 s, overdub, undo), a drum machine (15 patterns) |
 | Control | MIDI over USB and Bluetooth, assignable CCs with MIDI learn, MIDI clock, the Dual Stomp's expression pedal |
-| Audio | Stereo or mono output, a USB audio interface (record the processed or dry sound), Bluetooth audio from a phone |
+| Audio | Stereo or mono output, a USB audio interface (record the processed or dry sound), Bluetooth audio from a phone, a Mixer page with level meters |
 | Setup | Any action on any button, eight screen themes, and a switch back to the old way for every changed behaviour |
 
 Up to 100 NAM models and 100 IRs live on the pedal. You load them with

@@ -162,6 +162,18 @@ static void fmt_value(char *o, const struct ui_param *p, float v)
     case UI_TENTH: { int t = iround(v * 100.0f); o = put_u(o, (uint32_t)(t / 10)); *o++ = '.'; put_u(o, (uint32_t)(t % 10)); break; }
     case UI_PCT:   o = put_u(o, (uint32_t)iround(v * 100.0f)); put(o, "%"); break;
     case UI_DB:    o = put_i(o, iround(v)); put(o, " dB"); break;
+    case UI_DBOFF:                                         /* build 92: whole dB, Off at the bottom (the Mixer's Guitar) */
+        if (v <= p->min + 0.5f) { put(o, "Off"); break; }
+        o = put_i(o, iround(v)); put(o, " dB"); break;
+    case UI_DBH: {                                         /* build 92: to the half dB ("-2.5 dB", "+3 dB"... "0 dB") */
+        int t = iround(v * 2.0f), a = t < 0 ? -t : t;
+        if (t < 0) *o++ = '-';
+        else if (t > 0) *o++ = '+';
+        o = put_u(o, (uint32_t)(a / 2));
+        if (a & 1) { *o++ = '.'; *o++ = '5'; }
+        put(o, " dB");
+        break;
+    }
     case UI_MS:    o = put_u(o, (uint32_t)iround(v)); put(o, " ms"); break;
     case UI_HZ:
         if (v < 9.95f) { int t = iround(v * 10.0f); o = put_u(o, (uint32_t)(t / 10)); *o++ = '.'; o = put_u(o, (uint32_t)(t % 10)); put(o, " Hz"); }
@@ -402,6 +414,37 @@ static void logo(int x, int y, int s)
                 }
             if (cv) lcd_fill(x + px, y + py, 1, 1, cv == 16 ? LOGO_INK : mix(LOGO_BLUE, LOGO_INK, cv));
         }
+}
+/* ---- build 92 (#19): level meters --------------------------------------------------------------------------------
+ * A bar from -48 dBFS (empty) to 0 dBFS (full): green, yellow from -12, red from -3; each zone's unlit part a faint
+ * tint of it, the peak-hold a 1 px tick. Drawn over the region's own background (bg), dimmer for a block that's off. */
+static const struct ui_meters *M;  /* NULL: off */
+#define MTR_LO   (-480)            /* (tenths of a dB) */
+#define MTR_YEL  RGB565(240, 196, 64)
+static int mtr_px(int t10, int len) { return t10 <= MTR_LO ? 0 : t10 >= 0 ? len : (t10 - MTR_LO) * len / -MTR_LO; }
+static uint16_t mtr_col(int i, int len) { return i < mtr_px(-120, len) ? GREEN : i < mtr_px(-30, len) ? MTR_YEL : RED; }
+/* meter m along len px from (x, y) (vert: upward from y, the bottom), th px across */
+static void meter(int x, int y, int len, int th, int vert, int m, uint16_t bg, int dim)
+{
+    int lv = mtr_px(M->lv[m], len), hd = mtr_px(M->hold[m], len), z[4] = {0, mtr_px(-120, len), mtr_px(-30, len), len};
+    static const uint16_t zc[3] = {GREEN, MTR_YEL, RED};
+    for (int k = 0; k < 3; k++)
+        for (int part = 0; part < 2; part++) {             /* the lit part, then the rest */
+            int a = part ? (lv > z[k] ? lv : z[k]) : z[k], b = part ? z[k + 1] : (lv < z[k + 1] ? lv : z[k + 1]);
+            if (b <= a) continue;
+            uint16_t c = part ? mix(bg, zc[k], dim ? 2 : 3) : dim ? mix(bg, zc[k], 7) : zc[k];
+            if (vert) lcd_fill(x, y - b + 1, th, b - a, c); else lcd_fill(x + a, y, b - a, th, c);
+        }
+    if (hd > lv && hd > 1) {
+        uint16_t c = dim ? mix(bg, mtr_col(hd - 1, len), 7) : mtr_col(hd - 1, len);
+        if (vert) lcd_fill(x, y - hd + 1, th, 1, c); else lcd_fill(x + hd - 1, y, 1, th, c);
+    }
+}
+static uint32_t mtr_hash(uint32_t h, int m, int len) { return hu(h, (uint32_t)mtr_px(M->lv[m], len) | (uint32_t)mtr_px(M->hold[m], len) << 12); }
+void ui_set_meters(const struct ui_meters *m)
+{
+    if (!m != !M) need_full = 1;                           /* (the tiles' and the card's text make room for them) */
+    M = m;
 }
 /* the selected row's marker: a small upright pill at the row's left */
 static void row_mark(int y, int h) { rbox(7, y + 6, 3, h - 12, 1, ACCENT, SEL); }
@@ -733,15 +776,36 @@ static void draw_sv_head(void)                             /* build 83: the Spli
     text_right(LCD_W - 12, NAME_Y + 8, l1, s ? ACCENT : DIM, BG, F_SMALL);
     if (l2) text_right(LCD_W - 12, NAME_Y + 8 + F_SMALL->height + 2, l2, s ? ACCENT : DIM, BG, F_SMALL);
 }
+/* build 92 (#19): the preset's volume (the Mixer's This preset) by its name when it isn't 0 dB ("" otherwise) */
+static void pvol_label(char *o)
+{
+    *o = 0;
+    int cur = P ? P->current() : -1;
+    if (cur < 0 || !P->vol) return;
+    struct ui_param q = {0, 0, -24, 12, 0.5f, UI_DBH, 0, 0};
+    float v = *P->vol;
+    if (v > -0.25f && v < 0.25f) return;
+    fmt_value(o, &q, v);
+}
+#define PMTR_Y (NAME_Y + NAME_H + 7)   /* build 92: the preset's output meter, under the name (and its underline) */
+#define PMTR_H 2
+static uint32_t h_mname;
+static void pname_meter(void)
+{
+    meter(12, PMTR_Y, LCD_W - 24, PMTR_H, 0, UI_MTR_OUT, BG, 0);
+    h_mname = mtr_hash(H0, UI_MTR_OUT, LCD_W - 24) | 1u;
+}
 static void draw_pname(void)
 {
-    if (sv) { draw_sv_head(); return; }
+    if (sv) { draw_sv_head(); if (M) pname_meter(); return; }
     lcd_fill(0, NAME_Y, LCD_W, NAME_H + 6, BG);
     int cur = P ? P->current() : -1;
     const char *nm = cur >= 0 ? P->name(cur) : 0;
     int star = nm && P->edited() && !PF.edited_word;     /* v60g: edited: a "*" after the name */
     if (!nm) nm = "No preset";
-    int w = LCD_W - 24 - (PG ? GEAR_S + 8 : 0) - (star ? lcd_text_width("*", F_HUGE) + 2 : 0), tw;
+    char vl[16];
+    pvol_label(vl);
+    int w = LCD_W - 24 - (PG ? GEAR_S + 8 : 0) - (star ? lcd_text_width("*", F_HUGE) + 2 : 0) - (*vl ? lcd_text_width(vl, F_SMALL) + 8 : 0), tw;
     char t[36];
     int gx = LCD_W - 12 - GEAR_S;                          /* v59: the gear, right of the name (left of the scenes) */
     if (PF.scene) {                                        /* v42: the scenes, 1..4, the one in use filled */
@@ -768,7 +832,10 @@ static void draw_pname(void)
     int y = NAME_Y + (NAME_H - f->height) / 2;
     int nx = 12;                                           /* (v62c: the menu icon is in the status bar) */
     tw = text(nx, y, t, cur >= 0 ? TEXT : OFF, BG, f) - nx;
-    if (star) text(nx + tw + 2, y, "*", ACCENT, BG, f);
+    int ex = nx + tw;
+    if (star) ex = text(nx + tw + 2, y, "*", ACCENT, BG, f);
+    if (*vl) text(ex + 8, y + f->base - F_SMALL->base, vl, DIM, BG, F_SMALL);   /* (build 92: on the name's baseline) */
+    if (M) pname_meter();
     if (on_preset == 1 && mode == 0 && page < 0) rbox(nx, NAME_Y + NAME_H + 2, tw, 3, 1, ACCENT, BG);
     if (PG) {
         int gs = on_preset == 4 && mode == 0 && page < 0;
@@ -782,6 +849,9 @@ static uint32_t pname_hash(void)
     uint32_t h = hu(H0, (uint32_t)cur | (uint32_t)PF.scene << 8 | (uint32_t)(PG != 0) << 12 | (uint32_t)(MICON() != 0) << 13);
     if (cur >= 0 && P->name(cur)) h = hs(h, P->name(cur));
     h = hu(h, (uint32_t)(cur >= 0 && P->edited()) | (uint32_t)PF.edited_word << 1);   /* v60g */
+    char vl[16];
+    pvol_label(vl);
+    h = hs(h, vl);                                         /* build 92 */
     if (sv) h = hu(hu(h, 0x5F00u | (uint32_t)(sel == SP())), (uint32_t)(SP() >= 0 && is_on(SP())));   /* build 83 */
     return hu(h, (uint32_t)(mode == 0 && page < 0 ? on_preset : 0) | (uint32_t)sv << 8);
 }
@@ -995,6 +1065,9 @@ static void draw_links(void)
         }
     }
 }
+#define MTW_TILE 5                /* build 92: a tile's meters, 3 px in from its right (in, out: 3 px each, 1 apart): the
+                                   text gives up 5 px (its 7 px margin, then 5: 2 px from the bars) */
+static int tile_tw(int w) { return M ? w - MTW_TILE : w; }   /* the width a tile's text may use */
 static void tile_info(int b, char *o, int w)
 {
     if (placeholder(b)) { put(o, "-"); return; }
@@ -1062,38 +1135,62 @@ static void draw_add_tile(int which)                      /* v59b: small: "+" be
         lcd_fill(cx - 5, cy - 1, 10, 2, c); lcd_fill(cx - 1, cy - 5, 2, 10, c);
     } else text(x + (w - lcd_text_width("+ Add a block", F_BODY)) / 2, y + (h - F_BODY->height) / 2 + 1, "+ Add a block", c, BG, F_BODY);
 }
+static int tile_mtr(int b) { return M && b < NI && !placeholder(b); }
+static uint16_t tile_bg(int b, int d, int mv, int on)    /* (a tile's own colour) */
+{
+    return mv ? ACCENT : d == 0 ? (on ? mix(BG, bcol(b), 10) : TRACK) : on ? PANEL : TRACK;
+}
+static uint32_t h_mtile[UI_MAXB + 1];
+static void tile_meters(int b)                             /* build 92: input, output, at the tile's right */
+{
+    int x, y, w, hh, d = geom(b, &x, &y, &w, &hh);
+    int s = page < 0 && sel == b && !on_preset && (mode == 0 || mode == MODE_MOVE), mv = s && mode == MODE_MOVE, on = is_on(b);
+    uint16_t bg = tile_bg(b, d, mv, on);
+    int y0 = y + (d == 0 ? 7 : 10), y1 = y + hh - 7, xr = x + w - 3;
+    meter(xr - 7, y1 - 1, y1 - y0, 3, 1, UI_MTR_B(b), bg, !on || mv);
+    meter(xr - 3, y1 - 1, y1 - y0, 3, 1, UI_MTR_B(b) + 1, bg, !on || mv);
+    h_mtile[b] = mtr_hash(mtr_hash(H0, UI_MTR_B(b), y1 - y0), UI_MTR_B(b) + 1, y1 - y0) | 1u;
+}
+static uint32_t tile_mhash(int b)
+{
+    int x, y, w, hh, d = geom(b, &x, &y, &w, &hh), n = y + hh - 7 - (y + (d == 0 ? 7 : 10));
+    return mtr_hash(mtr_hash(H0, UI_MTR_B(b), n), UI_MTR_B(b) + 1, n) | 1u;
+}
 static void draw_tile(int b)
 {
     if (is_add(b) || b == SEL_BACK) { draw_add_tile(b); return; }
     int x, y, w, hh;
     int d = geom(b, &x, &y, &w, &hh);
     int s = page < 0 && sel == b && !on_preset && (mode == 0 || mode == MODE_MOVE), mv = s && mode == MODE_MOVE, on = is_on(b) && !placeholder(b);
-    uint16_t bg = mv ? ACCENT : d == 0 ? (on ? mix(BG, bcol(b), 10) : TRACK) : on ? PANEL : TRACK, out = BG;   /* (v59: the
-                                                              small tiles' colour darker: the selection frame shows) */
+    uint16_t bg = tile_bg(b, d, mv, on), out = BG;      /* (v59: the small tiles' colour darker: the selection frame
+                                                              shows) */
+    int tw = tile_tw(w);                                   /* (build 92: the meters' room) */
     int ix = x, iy = y, iw = w, ih = hh, r = 7;
     if (s && !mv) { rbox(x, y, w, hh, r, ACCENT, BG); ix += 2; iy += 2; iw -= 4; ih -= 4; r -= 2; out = ACCENT; }
     rbox(ix, iy, iw, ih, r, bg, out);
     char info[36], nm[24];
     if (d == 0) {                                          /* v58: many blocks: the name on the block's colour */
-        fit(nm, B[b].abbr && lcd_text_width(B[b].name, F_BODY) > w - 12 ? B[b].abbr : B[b].name, F_BODY, w - 12);
-        text(x + (w - lcd_text_width(nm, F_BODY)) / 2, y + (hh - F_BODY->height) / 2 + 1, nm, mv ? BG : on ? TEXT : OFF, bg, F_BODY);
+        fit(nm, B[b].abbr && lcd_text_width(B[b].name, F_BODY) > tw - 12 ? B[b].abbr : B[b].name, F_BODY, tw - 12);
+        text(x + (w - (M ? 8 : 0) - lcd_text_width(nm, F_BODY)) / 2, y + (hh - F_BODY->height) / 2 + 1, nm, mv ? BG : on ? TEXT : OFF, bg, F_BODY);
+        if (tile_mtr(b)) tile_meters(b);
         return;
     }
     rbox_rows(ix, iy, iw, ih, r, mv ? ACCENT : on ? bcol(b) : OFF, out, iy, iy + 4);   /* the colour strip */
-    tile_info(b, info, w);
-    fit(nm, B[b].abbr && lcd_text_width(B[b].name, F_BODY) > w - 14 ? B[b].abbr : B[b].name, F_BODY, w - 14);
+    tile_info(b, info, tw);
+    fit(nm, B[b].abbr && lcd_text_width(B[b].name, F_BODY) > tw - 14 ? B[b].abbr : B[b].name, F_BODY, tw - 14);
     char i2[36];
-    if (d == 2) tile_info2(b, i2, w); else *i2 = 0;
+    if (d == 2) tile_info2(b, i2, tw); else *i2 = 0;
     int two = *i2 && !(tile_has_curve(b) && !mv);          /* v58: a big tile: the name and the first setting on one line
                                                               (it at the right), the second setting under them */
     int nx = text(x + 7, PF.tiles == 2 ? y + (hh - F_BODY->height) / 2 + 1 : two ? y + 8 : y + 7, nm, mv ? BG : on ? TEXT : OFF, bg, F_BODY);
-    if (tile_has_curve(b) && !mv) tile_curve(b, x + 7, y + 29, w - 14, hh - 35);
+    if (tile_has_curve(b) && !mv) tile_curve(b, x + 7, y + 29, tw - 14, hh - 35);
     else if (two) {
         char i1[36];
-        fit(i1, info, F_SMALL, x + w - 7 - nx - 10);
-        text_right(x + w - 7, y + 11, i1, mv ? BG : on ? DIM : OFF, bg, F_SMALL);
+        fit(i1, info, F_SMALL, x + tw - 7 - nx - 10);
+        text_right(x + tw - 7, y + 11, i1, mv ? BG : on ? DIM : OFF, bg, F_SMALL);
         text(x + 7, y + 33, i2, mv ? BG : DIM, bg, F_SMALL);
     } else text(x + 7, y + 30, info, mv ? BG : on ? DIM : OFF, bg, F_SMALL);
+    if (tile_mtr(b)) tile_meters(b);
 }
 static uint32_t tile_hash(int b)
 {
@@ -1104,6 +1201,7 @@ static uint32_t tile_hash(int b)
     char info[36];
     int x, y, w, hh;
     geom(b, &x, &y, &w, &hh);
+    w = tile_tw(w);
     tile_info(b, info, w);
     uint32_t h = hs(hs(hu(H0, (uint32_t)posof(b) | (uint32_t)is_on(b) << 5 | (uint32_t)w << 8), info), B[b].name);
     tile_info2(b, info, w);
@@ -1117,6 +1215,7 @@ static void draw_tiles(int all)                            /* every tile in the 
         if (posof(b) < 0) continue;
         uint32_t h = tile_hash(b);
         if (all || h != h_tile[b]) { draw_tile(b); h_tile[b] = h; }
+        else if (tile_mtr(b) && tile_mhash(b) != h_mtile[b]) tile_meters(b);   /* build 92: just the meters */
     }
     for (int a = SEL_ADD; a <= SEL_BACK; a++) {
         if (sv ? a < SEL_ADDA || (a != SEL_BACK && !s_add(a == SEL_ADDA ? 1 : 2)) : a > SEL_ADD0 || (a == SEL_ADD ? !has_add() : !has_add0())) continue;
@@ -1214,10 +1313,26 @@ static void draw_panel(void)
     else if (B[page].panel == UI_PANEL_DRUMS) draw_drums_panel();
 }
 static int row_param(int b, int r) { return r - (has_on(b) ? 1 : 0); }   /* < 0: the header card */
+/* build 92 (#19): a chain block's page: its In and Out meters in the card, left of On / Off */
+#define CM_LEN 52               /* (the bars) */
+static int card_mtr(int b) { return M && b < NI && in_chain(b); }
+static int card_mx(int b) { return (has_on(b) ? LCD_W - 14 - 44 - 12 : LCD_W - 16) - CM_LEN; }   /* the bars' left */
+static int card_tw(int b, int w) { return card_mtr(b) ? card_mx(b) - lcd_text_width("Out", F_SMALL) - 6 - 12 - (28 + (KO(UI_KO_ON) ? BACK_W + 6 : 0)) : w; }
+static uint32_t h_mcard;
+static uint32_t card_mhash(int b) { return mtr_hash(mtr_hash(H0, UI_MTR_B(b), CM_LEN), UI_MTR_B(b) + 1, CM_LEN) | 1u; }
+static void card_meters(int b)
+{
+    int x = card_mx(b), on = is_on(b);
+    for (int k = 0; k < 2; k++) {
+        int ty = CARD_Y + 4 + k * 17;
+        meter(x, ty + 8, CM_LEN, 3, 0, UI_MTR_B(b) + k, PANEL, !on);
+    }
+    h_mcard = card_mhash(b);
+}
 static void card_title(int b, char *o)                     /* the card's big line: a type / model / IR, else "" */
 {
     *o = 0;
-    if (NP(b) && PRM(b)[0].fmt == UI_LIST) { char v[36]; fmt_value(v, &PRM(b)[0], *PRM(b)[0].v); fit(o, no_slot(v), F_BODY, KO(UI_KO_ON) ? 160 : 200); }
+    if (NP(b) && PRM(b)[0].fmt == UI_LIST) { char v[36]; fmt_value(v, &PRM(b)[0], *PRM(b)[0].v); fit(o, no_slot(v), F_BODY, card_tw(b, KO(UI_KO_ON) ? 160 : 200)); }
 }
 static void draw_card(void)
 {
@@ -1233,7 +1348,15 @@ static void draw_card(void)
         text(28 + o, CARD_Y + 3, B[b].name, DIM, PANEL, F_SMALL);
         text(28 + o, CARD_Y + 19, t, TEXT, PANEL, F_BODY);
     } else {
-        text(28 + o, CARD_Y + 7, B[b].name, TEXT, PANEL, F_TITLE);
+        char nm[36];
+        fit(nm, B[b].name, F_TITLE, card_tw(b, 260));      /* (build 92: the meters' room) */
+        text(28 + o, CARD_Y + 7, nm, TEXT, PANEL, F_TITLE);
+    }
+    if (card_mtr(b)) {                                     /* build 92 */
+        int x = card_mx(b);
+        text_right(x - 6, CARD_Y + 4, "In", DIM, PANEL, F_SMALL);
+        text_right(x - 6, CARD_Y + 21, "Out", DIM, PANEL, F_SMALL);
+        card_meters(b);
     }
     if (has_on(b)) {
         int on = is_on(b), w = 44, x = LCD_W - 14 - w, y = CARD_Y + 11;
@@ -1247,6 +1370,23 @@ static uint32_t card_hash(void)
     char t[36];
     card_title(page, t);
     return hs(hu(hs(hu(H0, (uint32_t)is_on(page)), t), (uint32_t)(sel == 0 && !editing) | (uint32_t)(sel < 0) << 1), B[page].name);
+}
+/* build 92 (#19): a page of rows with meters (the Mixer): row pi's meter, under its bar (-1: none) */
+static int row_mtr(int pi)
+{
+    if (!M || !M->rows || !M->row_mtr || page < 0 || PRM0(page) != M->rows || pi < 0 || pi >= NP(page)) return -1;
+    return M->row_mtr[pi];
+}
+#define RM_X 112
+#define RM_W 116
+static uint32_t h_mrow[32];
+static void row_meter(int r)
+{
+    int pi = row_param(page, r), vis = pi - rtop, m = row_mtr(pi);
+    if (m < 0 || vis < 0 || vis >= vis_rows()) return;
+    int y = row_y0() + vis * ROW_H;
+    meter(RM_X, y + 16, RM_W, 3, 0, m, sel == r ? SEL : BG, 0);
+    h_mrow[r & 31] = mtr_hash(H0, m, RM_W) | 1u;
 }
 static void draw_prow(int r)                               /* a control row (r: page row, >= 1 with on/off) */
 {
@@ -1277,10 +1417,12 @@ static void draw_prow(int r)                               /* a control row (r: 
         }
         return;
     }
-    int w = 116, h = ed ? 6 : 4, fw = (int)(frac(p, v) * (float)w + 0.5f);
-    lcd_fill(112, y + 13 - h / 2, fw, h, ed ? ACCENT : (p->readonly ? DIM : bcol(b)));
-    lcd_fill(112 + fw, y + 13 - h / 2, w - fw, h, TRACK);
+    int w = 116, h = ed ? 6 : 4, fw = (int)(frac(p, v) * (float)w + 0.5f), my = row_mtr(pi) >= 0;
+    int by = y + 13 - (my ? 2 : 0);                        /* (build 92: a meter under it: both centred) */
+    lcd_fill(112, by - h / 2, fw, h, ed ? ACCENT : (p->readonly ? DIM : bcol(b)));
+    lcd_fill(112 + fw, by - h / 2, w - fw, h, TRACK);
     text_right(308, y + 3, buf, ed ? ACCENT : TEXT, bg, F_BODY);
+    if (my) row_meter(r);
 }
 static uint32_t prow_hash(int r)
 {
@@ -2397,6 +2539,7 @@ void ui_refresh(void)
         fix_sel();
         h = pname_hash();
         if (h != h_name) { draw_pname(); h_name = h; }
+        else if (M && (mtr_hash(H0, UI_MTR_OUT, LCD_W - 24) | 1u) != h_mname) pname_meter();   /* build 92 */
         draw_tiles(0);
         h = bar_hash();
         if (h != h_bar) { draw_bar(); h_bar = h; }
@@ -2404,6 +2547,7 @@ void ui_refresh(void)
     }
     h = card_hash();
     if (h != h_row[0]) { draw_card(); h_row[0] = h; }
+    else if (card_mtr(page) && card_mhash(page) != h_mcard) card_meters(page);   /* build 92: just the meters */
     if (has_panel(page)) {
         h = panel_hash();
         if (h != h_curve) { draw_panel(); h_curve = h; }
@@ -2411,6 +2555,10 @@ void ui_refresh(void)
     for (int r = has_on(page) ? 1 : 0; r < rows(page); r++) {
         h = prow_hash(r);
         if (h != h_row[r & 31]) { draw_prow(r); h_row[r & 31] = h; }
+        else {                                             /* build 92: just the meter */
+            int m = row_mtr(row_param(page, r));
+            if (m >= 0 && (mtr_hash(H0, m, RM_W) | 1u) != h_mrow[r & 31]) row_meter(r);
+        }
     }
     static const struct ui_param *shown_list;
     static int shown_n = -1;

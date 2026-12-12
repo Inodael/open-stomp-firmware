@@ -24,7 +24,7 @@ buttons do is on the screen instead:
 - **Holding the edit knob is Back**, everywhere: in lists, on pages, in Settings, in the tuner. Lists and pages also
   have a **<** Back button as their first knob stop.
 - **The menu.** On Home, the menu icon (three bars, top left) is the first knob stop. Press it for **Settings**,
-  **Global EQ**, **Tuner**, **Looper** and **Drums**. Holding the knob on Home opens the menu too; on a block it
+  **Global EQ**, **Tuner**, **Looper**, **Drums** and **Mixer**. Holding the knob on Home opens the menu too; on a block it
   still picks the block up to move it.
 - **Saving.** The gear right of the preset name opens the Preset page; its **Save / rename** opens the save list.
   (With the menu icon or the gear selected, the footswitch bar says what they hold: **Settings, Tuner, Looper,
@@ -108,9 +108,9 @@ of buttons pressed together. The knob and the footswitches are not remapped here
 
 Actions: **Back**, **Settings**, **Save**, **Global EQ**, **Home page** (straight to Home), **Looper**, **Drums**,
 **Tuner**, **Tap tempo**, **Previous preset**, **Next preset**, **Previous scene**, **Next scene**, **Footswitch mode**
-(the next mode in the cycle), **Gate page** ... **Reverb page**, and **Gate on/off** ... **Reverb on/off**.
-**Home page**, **Tuner**, **Tap tempo**, the preset and scene steps, **Footswitch mode** and the on/off actions have
-no buttons until you give them some.
+(the next mode in the cycle), **Mixer** (the [Mixer](settings.md#mixer) page), **Gate page** ... **Reverb page**, and **Gate on/off** ... **Reverb on/off**.
+**Home page**, **Tuner**, **Tap tempo**, the preset and scene steps, **Footswitch mode**, **Mixer** and the on/off
+actions have no buttons until you give them some.
 
 To set one:
 

@@ -452,6 +452,29 @@ def screens(elf, nam):
         p.setf("set_theme", i); home(); shot(f"theme-{name}")
     p.setf("set_theme", 0)
 
+    # build 92 (#19): the Mixer and the level meters (Settings > Display > Level meters): peaks as the audio interrupt
+    # leaves them, read twice 0.3 s apart (a louder moment first: the peak-hold ticks above the bars)
+    def meters(db, ms=50000):
+        p.call("meters_poll", ms - 1000)                     # (the main loop's first pass: the meters at rest)
+        p.setf("s_meters", 1); p.call("meters_poll", ms - 500)
+        for t, lift in ((ms, 4.0), (ms + 300, 0.0)):
+            for k, v in db.items():
+                p.mu.mem_write(p.sym["mtr_pk"] + 4 * k, struct.pack("<f", 10 ** ((v + lift) / 20) if v > -90 else 0.0))
+            p.call("meters_poll", t)
+    INST = 19                                                # (os_dsp.h DSP_INST; DSP_MTR_CHAIN = 2 * INST, then
+    IN, PLAY, LOOP, DRUMS = 2 * INST + 1, 2 * INST + 2, 2 * INST + 3, 2 * INST + 4   # main.c's MTR_IN ..)
+    chain = {0: (-14, -15), 2: (-15, -9), 3: (-9, -13), 5: (-13, -12), 6: (-12, -10), 7: (-10, -7)}   # gate amp cab mod delay rev
+    lv = {IN: -14, 2 * INST: -7, PLAY: -21, LOOP: -99, DRUMS: -17}
+    for i, (a_, b_) in chain.items():
+        lv[2 * i], lv[2 * i + 1] = a_, b_
+    load(7)
+    p.cmd("p_vol -3"); p.cmd("preset_save 7 Ambient Swell")
+    meters(lv); home(); shot("home-meters")
+    page(AMP); shot("block-meters")
+    p.call("ui_page_button", p.sym["mixer_page"]); shot("mixer")
+    p.setf("s_meters", 0); p.call("meters_poll", 51000)
+    p.call("ui_page_button", p.sym["mixer_page"]); home()
+
     # last (its slot would show in the other pictures' footers): a new, empty Free chain
     assert p.call("p_create", 9, 1) == 0
     p.dsp = 40

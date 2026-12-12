@@ -3,7 +3,7 @@
  * (the cab only runs on multiples of 32).
  *
  * Chain: DC block -> the eight blocks in `order` (default Gate, Drive, Amp, Cab, EQ, Mod, Delay, Reverb)
- *        -> Output level -> global EQ -> safety limiter. The app loads the NAM model (nam_load) before audio starts.
+ *        -> the preset's volume (build 92) -> Output level -> global EQ -> safety limiter. The app loads the NAM model (nam_load) before audio starts.
  * Every field is read once per block and smoothed inside, so the UI may write them at any time.
  * On/off flags are floats (0 = off, 1 = on) so the UI treats every control the same way.
  *
@@ -134,7 +134,18 @@ struct dsp_params {
      * silence), 2 As before (F_CUT to every engine: an off reverb drops its tail, an off delay rings on). Appended:
      * zero-filled params ring out. */
     uint8_t tails;
+    /* build 92 (issue #19): the preset's own volume (the Mixer's This preset, key p_vol), dB: on the tap and on the
+     * output, after the chain and before the level, gliding as the level does. Appended: zero-filled params are 0 dB. */
+    float vol_db;
+    /* build 92: level meters (NULL: off, nothing measured). Each block raises meter[] to its peaks (max |x|, both sides
+     * when stereo): [DSP_MTR_IN(i)] / [DSP_MTR_OUT(i)] instance i's input / output (where it is in the chain; not in
+     * it: untouched), [DSP_MTR_CHAIN] the chain's output with vol_db, before the level. The reader zeroes them. */
+    float *meter;
 };
+#define DSP_MTR_IN(i)  (2 * (i))
+#define DSP_MTR_OUT(i) (2 * (i) + 1)
+#define DSP_MTR_CHAIN  (2 * DSP_INST)
+#define DSP_METERS     (2 * DSP_INST + 1)
 
 void dsp_init(float fs);
 /* Clear every block's history and tails (gate, drive, the amp model's history, cab, EQ, mod, delay, reverb) and start

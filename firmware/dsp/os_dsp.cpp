@@ -84,6 +84,7 @@ PeakLimiter limiter, tap_limiter;
 
 /* smoothed controls (per block, linear ramps inside the block) */
 float s_level = 0.0f;
+float s_vol = 1.0f;                       /* build 92: the preset's volume (dsp_params vol_db), as a gain */
 float s_gate_on = 1.0f;
 float s_amp_on = 0.0f, s_amp_in = 1.0f, s_amp_out = 1.0f;
 float s_light = 0.0f;                     /* v73: 0 Native .. 1 Light (the crossfade between them) */
@@ -145,6 +146,14 @@ float s_split_on = 0.0f, s_merge[4] = {1.0f, 0.0f, 0.0f, 1.0f};
 inline float glide(float cur, float target, float k) { return cur + (target - cur) * k; }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 inline float onoff(float v) { return v > 0.5f ? 1.0f : 0.0f; }
+/* build 92: level meters (dsp_params meter): the peak of x[0..n) and m; the chain's signal here (both sides) */
+inline float peak(const float *x, int n, float m)
+{
+    for (int i = 0; i < n; i++) m = __builtin_fmaxf(m, __builtin_fabsf(x[i]));
+    return m;
+}
+inline float sig_peak(int n) { float m = peak(pre, n, 0.0f); return st ? peak(preR, n, m) : m; }
+inline void mtr_up(float *mt, int i, float v) { if (v > mt[i]) mt[i] = v; }
 
 /* v60e: the Wah block (kind 8, extra instance 9): a resonant band-pass (TPT state-variable filter) swept by the pedal
  * (k[0], 0 heel .. 1 toe) from the model's heel to its toe frequency, its Q from the heel's to the toe's (real wahs
@@ -223,6 +232,7 @@ extern "C" __attribute__((cold)) void dsp_init(float fs)
     fresh = true;
     /* the smoothed controls start where they do at power-on, so a second dsp_init gives the same output */
     s_level = 0.0f;
+    s_vol = 1.0f;
     s_gate_on = 1.0f;
     s_amp_on = 0.0f; s_amp_in = 1.0f; s_amp_out = 1.0f; s_cab_on = 0.0f; s_cab_level = 1.0f;
     s_light = 0.0f;
@@ -634,7 +644,8 @@ extern "C" uint32_t dsp_prof(uint32_t *each, int reset)
     return t;
 }
 static void dsp_process_(const float *in, float *out, int n, const struct dsp_params *p);
-static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, float d1, float o0, float o1);
+static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, float d1, float o0, float o1, float v0,
+                       float v1);
 extern "C" void dsp_process(const float *in, float *out, int n, const struct dsp_params *p)
 {
     uint32_t t0 = cyc_now();
@@ -730,37 +741,56 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
     st = false;                                            /* (the chain starts mono: the input) */
     if (d0 != 1.0f || d1 != 1.0f)                                           /* fade the chain's input too, so every block's */
         for (int i = 0; i < n; i++) pre[i] *= d0 + (d1 - d0) * (float)(i + 1) * c.inv;   /* input glides */
+    /* build 92: the meters (p->meter): pk follows the signal; an instance's input is what the one before it left */
+    float *mt = p->meter, pk = mt ? sig_peak(n) : 0.0f;
     for (int k = 0; k < chain_len; k++) {
         if (chain[k] == DSP_X0 + DSP_SPLIT) {              /* build 83: its rows, then the Merge */
             uint32_t t = cyc_now();
-            int e = split_begin(k, c);
-            prof_cur[chain[k]] += cyc_now() - t;
+            int e = split_begin(k, c), sb = chain[k];
+            prof_cur[sb] += cyc_now() - t;
+            if (mt) mtr_up(mt, DSP_MTR_IN(sb), pk);
             if (e > 0) {
+                float ps = mt ? peak(pre, n, 0.0f) : 0.0f;  /* (each row starts from the Split's input) */
                 for (int r = 1; r <= 2; r++) {
                     if (r == 2) split_row_b(c);
+                    pk = ps;
                     for (int j = k + 1; j < e; j++) {
                         if (chrow[j] != r) continue;
                         t = cyc_now(); run_inst(chain[j], c); prof_cur[chain[j]] += cyc_now() - t;
+                        if (mt) { mtr_up(mt, DSP_MTR_IN(chain[j]), pk); pk = sig_peak(n); mtr_up(mt, DSP_MTR_OUT(chain[j]), pk); }
                     }
                 }
-                t = cyc_now(); split_end(c); prof_cur[chain[k]] += cyc_now() - t;
+                t = cyc_now(); split_end(c); prof_cur[sb] += cyc_now() - t;
+                if (mt) pk = sig_peak(n);
             }
+            if (mt) mtr_up(mt, DSP_MTR_OUT(sb), pk);
             k = (e > 0 ? e : -e) - 1;
             continue;
         }
         uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t;
+        if (mt) { mtr_up(mt, DSP_MTR_IN(chain[k]), pk); pk = sig_peak(n); mtr_up(mt, DSP_MTR_OUT(chain[k]), pk); }
     }
     fx_flags = fx_flags_tail = 0;
-    if (st) { stereo_end(out, n, p, c, d1, o0, o1); return; }
+    /* build 92: the preset's volume (1 exactly at 0 dB: the output as before, sample for sample) */
+    float v0 = s_vol, v1 = glide(v0, p->vol_db == 0.0f ? 1.0f : osm::pow10(clampf(p->vol_db, -60.0f, 24.0f) * 0.05f), c.k_ctl);
+    s_vol = v1;
+    if (mt) mtr_up(mt, DSP_MTR_CHAIN, pk * v1);
+    if (st) { stereo_end(out, n, p, c, d1, o0, o1, v0, v1); return; }
 
     if (p->tap) {                                          /* before the level, with the output's duck */
-        for (int i = 0; i < n; i++) p->tap[i] = pre[i] * (o0 + (o1 - o0) * (float)(i + 1) * c.inv);
+        for (int i = 0; i < n; i++) {
+            float f = (float)(i + 1) * c.inv;
+            p->tap[i] = pre[i] * (o0 + (o1 - o0) * f) * (v0 + (v1 - v0) * f);
+        }
         tap_limiter.process(p->tap, n);
         if (p->tap_r) for (int i = 0; i < n; i++) p->tap_r[i] = p->tap[i];
     }
     float t_level = p->level < 0 ? 0 : p->level > 1 ? 1 : p->level;
     float l0 = s_level, l1 = glide(l0, t_level, c.k_ctl);
-    for (int i = 0; i < n; i++) out[i] = pre[i] * (l0 + (l1 - l0) * (float)(i + 1) * c.inv);
+    for (int i = 0; i < n; i++) {
+        float f = (float)(i + 1) * c.inv;
+        out[i] = pre[i] * (l0 + (l1 - l0) * f) * (v0 + (v1 - v0) * f);
+    }
     if (o0 != 1.0f || o1 != 1.0f)
         for (int i = 0; i < n; i++) out[i] *= o0 + (o1 - o0) * (float)(i + 1) * c.inv;
     s_level = l1;
@@ -771,12 +801,13 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
     if (p->out_r) for (int i = 0; i < n; i++) p->out_r[i] = out[i];
 }
 /* the chain ended stereo: the tap, the level, the duck, the global EQ on both sides; the limiters linked */
-static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, float d1, float o0, float o1)
+static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, float d1, float o0, float o1, float v0,
+                       float v1)
 {
     if (p->tap) {
         float *tr = p->tap_r ? p->tap_r : side;            /* (no right tap: limited as a pair anyway, then dropped) */
         for (int i = 0; i < n; i++) {
-            float g = o0 + (o1 - o0) * (float)(i + 1) * c.inv;
+            float f = (float)(i + 1) * c.inv, g = (o0 + (o1 - o0) * f) * (v0 + (v1 - v0) * f);   /* (build 92: the volume) */
             p->tap[i] = pre[i] * g;
             tr[i] = preR[i] * g;
         }
@@ -786,7 +817,7 @@ static void stereo_end(float *out, int n, const dsp_params *p, const Ctx &c, flo
     float t_level = p->level < 0 ? 0 : p->level > 1 ? 1 : p->level;
     float l0 = s_level, l1 = glide(l0, t_level, c.k_ctl);
     for (int i = 0; i < n; i++) {
-        float g = l0 + (l1 - l0) * (float)(i + 1) * c.inv;
+        float f = (float)(i + 1) * c.inv, g = (l0 + (l1 - l0) * f) * (v0 + (v1 - v0) * f);
         out[i] = pre[i] * g;
         outr[i] = preR[i] * g;
     }

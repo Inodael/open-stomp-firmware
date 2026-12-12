@@ -30,6 +30,27 @@ listed in their default order (**Display > Settings order: Most used first**).
 - **At power-on** [Last used]: Last used (the last preset loaded or saved), First saved (the lowest saved slot), None
   (no preset loaded: the defaults play until you load one).
 
+## Mixer
+
+Opens the Mixer page: the levels that are not the master knob's, in one place. Each fader row has a level meter under
+it while **Level meters** is on.
+
+![The Mixer page](images/mixer.png)
+
+- **This preset** [0 dB]: the preset's own volume, -24 to +12 dB in half dB steps. It is saved with the preset (not
+  per scene; older presets are at 0 dB) and acts on the outputs and on USB's processed sound, before the master knob.
+  Use it to even out presets. Home shows it by the preset name when it is not 0 dB. Also on the Preset page as
+  **Volume**.
+- **Guitar** [0 dB]: the pedal's sound at the outputs, -39 to +6 dB, or **Off** at the bottom. The looper still
+  records it and USB still gets it: turn it down to hear only a backing track or a loop.
+- **Playback** [100%]: the USB and Bluetooth playback (the same as **USB > Playback level**).
+- **Looper** [0 dB]: the loop's level (the same as **Looper > Loop level**).
+- **Drums** [0 dB]: the drum machine's level (the same as **Drums > Level**).
+- **Level meters** [Off]: the same switch as in **Display**.
+
+The **Mixer** button action opens the page from anywhere (no button by default: **Settings > Buttons**); on the Tiny
+Stomp it is in the menu.
+
 ## Footswitch lights
 
 Not on the Tiny Stomp.
@@ -140,7 +161,9 @@ Opens the Global EQ page ([Global EQ](blocks.md#global-eq)). The list shows whet
 - **CPU data cache** [On]: leave on; it is there for troubleshooting.
 - **Settings order** [Most used first]: Most used first, or As before (Display, Knob and lists, Buttons, Expression
   pedal, Footswitches, Footswitch lights, Tuner, Audio, Global EQ, USB, Bluetooth, MIDI, MIDI CCs, Looper, Drums,
-  Power, Chain, Amp and Cab, Info, Reset all settings). Groups a pedal doesn't have are left out either way.
+  Power, Chain, Amp and Cab, Mixer, Info, Reset all settings). Groups a pedal doesn't have are left out either way.
+- **Level meters** [Off]: level meters on the screen (and for Open Stomp Manager): see
+  [Level meters](home.md#level-meters). Off, the screen is as before and the pedal measures nothing.
 
 ## Knob and lists
 

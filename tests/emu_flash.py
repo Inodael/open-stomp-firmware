@@ -587,8 +587,8 @@ if "command" in sym and "accept_upload" in sym:
     setf = lambda k, v: mu.mem_write(keyaddr[k], struct.pack("<f", v))
     check("app: keys[] found (v33's 96 + Mod type and 29 knobs, Delay type, note and 13, Reverb type and 15; v39 cab cuts; "
           "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len; build 83: the Split's 6, rows 15, "
-          "Stereo / Mono 11; build 86: delay_sync)",
-          len(keyaddr) == 258 + 54 + 33 and "delay_sync" in keyaddr and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
+          "Stereo / Mono 11; build 86: delay_sync; build 92: p_vol)",
+          len(keyaddr) == 258 + 54 + 34 and "p_vol" in keyaddr and "delay_sync" in keyaddr and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
           and "cab_lcut" in keyaddr and "cab_hcut" in keyaddr and "shim_mix" in keyaddr and "env_mode" in keyaddr and "tape_age" in keyaddr and "rev_mix" in keyaddr and "stdrive_filter" in keyaddr and "eq10_level" in keyaddr
           and "eq_bass" in keyaddr and "eq_mid_hz" in keyaddr, f"({len(keyaddr)})")
     # power-on defaults, as main() records them (v58: after the copies get their types' defaults; then their UI table)
@@ -781,6 +781,14 @@ if "command" in sym and "accept_upload" in sym:
     call("presets_scan")
     cmd("preset 13"); call("chain_normalize")
     check("app: a preset without pos_ keys gets the default order", order() == list(range(8)), str(order()))
+    # build 92 (#19): This preset (p_vol) is saved and loaded with a preset, is not a scene's; an old preset: 0 dB
+    pv0 = struct.unpack("<f", bytes(mu.mem_read(sym["key_default"] + 4 * list(keyaddr).index("p_vol"), 4)))[0]
+    cmd("preset 12"); setf("p_vol", -4.5); cmd("preset_save 12 Reversed"); setf("p_vol", 0.0)
+    cmd("preset 12"); pv12 = getf("p_vol")
+    cmd("preset 13"); pv13 = getf("p_vol")
+    psc = call("key_scened", list(keyaddr).index("p_vol"))
+    check("app (build 92): p_vol (default 0 dB) is saved and loaded with a preset; an old preset without it plays at "
+          "0 dB; not a scene key", pv0 == 0.0 and pv12 == -4.5 and pv13 == 0.0 and psc == 0, f"{pv0} {pv12} {pv13} {psc}")
     # the UI: Home, select Amp (position 2), hold, turn 3 left (stops at the start), press = placed first
     call("ui_init", sym["blocks"], 8); call("ui_set_presets", sym["ui_p"]); call("ui_set_chain", sym["chain_pos"])
     call("ui_input", 0, 0, 1)
@@ -788,7 +796,7 @@ if "command" in sym and "accept_upload" in sym:
     check("app: Home: left of the chain is the preset name; no hold there", sp == "home:preset" and call("ui_wants_hold") == 0, sp)
     call("ui_input", 0, 1, 0); sl = ustr()
     call("ui_input", 0, 0, 1); sb = ustr()
-    call("groups_order"); call("ui_set_settings", sym["groups"], 18)        # (v39: Tuner after Footswitches; v41: MIDI after USB; v49: Bluetooth; v51: Drums; v55: MIDI CCs)
+    call("groups_order"); call("ui_set_settings", sym["groups"], 19)        # (v39: Tuner after Footswitches; v41: MIDI after USB; v49: Bluetooth; v51: Drums; v55: MIDI CCs; build 92: Mixer second)
     call("ui_sys_button"); ss = ustr()
     call("ui_sys_button"); ss2 = ustr()
     check("app: pressing the preset name opens the preset list; HOME back; SYS opens Settings, again closes it",
@@ -796,7 +804,7 @@ if "command" in sym and "accept_upload" in sym:
           f"{sl} {sb} {ss} {ss2}")
     sv = sym["set_charge_usb"]
     fl = lambda a: struct.unpack("<f", bytes(mu.mem_read(a, 4)))[0]
-    call("ui_sys_button"); call("ui_input", 16, 0, 0); call("ui_input", 0, 1, 0); sp = ustr()   # Power (v49: 10, v51: 11, v55: 12, v56: 13, v58: 15, v73: 16)
+    call("ui_sys_button"); call("ui_input", 17, 0, 0); call("ui_input", 0, 1, 0); sp = ustr()   # Power (v49: 10, v51: 11, v55: 12, v56: 13, v58: 15, v73: 16, build 92: 17)
     call("ui_input", 0, 1, 0); on1 = fl(sv)
     call("ui_input", 0, 1, 0); on0 = fl(sv)
     call("ui_input", 0, 0, 1); su = ustr()                                # HOME: up to the group list
@@ -806,38 +814,38 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); sc = ustr()   # done; HOME, HOME
     check("app: Settings: groups (Power opens, press flips 'Charge from computer', HOME goes up); Display > Theme "
           "is a list (turn = next theme); HOME twice closes",
-          sp == "settings:16.0" and on1 == 1.0 and on0 == 0.0 and su == "settings:16" and se == "settings:9.0:edit"
+          sp == "settings:17.0" and on1 == 1.0 and on0 == 0.0 and su == "settings:17" and se == "settings:10.0:edit"
           and t2 == 2.0 and sc == "home:preset", f"{sp} {on1} {on0} {su} {se} {t2} {sc}")
-    call("ui_sys_button"); call("ui_input", 17, 0, 0); call("ui_input", 0, 1, 0); si = ustr()
+    call("ui_sys_button"); call("ui_input", 18, 0, 0); call("ui_input", 0, 1, 0); si = ustr()
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > Info opens", si == "settings:info", si)
-    call("ui_sys_button"); call("ui_input", 12, 0, 0); call("ui_input", 0, 1, 0); sm = ustr()     # MIDI > Receive on (v49: 8, v73: 12)
+    call("ui_sys_button"); call("ui_input", 13, 0, 0); call("ui_input", 0, 1, 0); sm = ustr()     # MIDI > Receive on (v49: 8, v73: 12, build 92: 13)
     call("ui_input", 0, 1, 0); call("ui_input", 3, 0, 0); call("ui_input", 0, 1, 0); mch = fl(sym["s_midi_ch"])
     lab = bytes(mu.mem_read(call("lab_midi_ch", 3), 16)).split(b"\0")[0].decode()
     lab0 = bytes(mu.mem_read(call("lab_midi_ch", 0), 16)).split(b"\0")[0].decode()
     wf_ = lambda a, v: mu.mem_write(a, struct.pack("<f", v)); wf_(sym["s_midi_ch"], 0.0)
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > MIDI: Receive on is a list (All channels, Channel 1..16)",
-          sm == "settings:12.0" and mch == 3.0 and lab == "Channel 3" and lab0 == "All channels", f"{sm} {mch} {lab!r} {lab0!r}")
+          sm == "settings:13.0" and mch == 3.0 and lab == "Channel 3" and lab0 == "All channels", f"{sm} {mch} {lab!r} {lab0!r}")
     # v49: Bluetooth has its own group (on / off, audio), after USB
     b0 = fl(sym["s_ble"])
-    call("ui_sys_button"); call("ui_input", 14, 0, 0); call("ui_input", 0, 1, 0); sb = ustr()
+    call("ui_sys_button"); call("ui_input", 15, 0, 0); call("ui_input", 0, 1, 0); sb = ustr()
     call("ui_input", 0, 1, 0); b1 = fl(sym["s_ble"]); call("ui_input", 0, 1, 0); b2 = fl(sym["s_ble"])
     call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); a1 = fl(sym["s_bt_audio"]); call("ui_input", 0, 1, 0)
     a2 = fl(sym["s_bt_audio"])
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > Bluetooth (v49): its own group; press flips Bluetooth, then Bluetooth audio",
-          sb == "settings:14.0" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
+          sb == "settings:15.0" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
     # the global EQ: a page opened from Settings (its On / Off in the card), HOME comes back to the list
     gq, gqon = sym["geq"], sym["geq_on"]
-    call("ui_sys_button"); call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); g0 = ustr()
+    call("ui_sys_button"); call("ui_input", 9, 0, 0); call("ui_input", 0, 1, 0); g0 = ustr()
     call("ui_input", 0, 1, 0); gon = fl(gqon)                            # the card: on
     call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); ge = ustr()                     # Mid: +3 dB (3 detents,
     for _ in range(3): call("ui_input", 1, 0, 0)                                            # not one fast turn)
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); gb = ustr(); gmid = fl(gq + 6 * 4)
     call("ui_input", 0, 0, 1); gc = ustr()
     check("app: Settings > Global EQ opens its page; the card switches it on; Mid edits geq[6]; HOME back to Settings",
-          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:8"
+          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:9"
           and gc == "home:preset", f"{g0} {gon} {ge} {gmid} {gb} {gc}")
     # the G-EQ button: opens the global EQ page from Home, again switches it off, HOME back Home
     call("ui_page_button", sym["geq_block"]); b0 = ustr(); on0 = fl(gqon)
@@ -847,7 +855,26 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 0, 1); bs2 = ustr(); call("ui_input", 0, 0, 1)
     check("app: G-EQ button: opens the global EQ page, again switches it off, HOME back Home; from Settings, back there",
           b0 == "Global EQ:0" and on0 == 1.0 and on1 == 0.0 and bh == "home:preset" and bs == "Global EQ:0"
-          and bs2 == "settings:8", f"{b0} {on0} {on1} {bh} {bs} {bs2}")
+          and bs2 == "settings:9", f"{b0} {on0} {on1} {bh} {bs} {bs2}")
+    # build 92 (#19): Settings > Mixer (second) is a page: This preset, Guitar, Playback, Looper, Drums, Level meters;
+    # Guitar edits mix_gtr, its bottom shows Off; HOME back to Settings; the Mixer button action opens it from Home
+    mdef = (fl(sym["s_mix_gtr"]), fl(sym["s_meters"]))                  # (the settings' defaults: 0 dB, Off)
+    call("ui_sys_button"); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); mx0 = ustr()
+    call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); mxe = ustr()
+    for _ in range(3): call("ui_input", -1, 0, 0)
+    call("ui_input", 0, 1, 0); mg3 = fl(sym["s_mix_gtr"])
+    for _ in range(5): call("ui_input", 1, 0, 0)
+    mxr = ustr(); call("ui_input", 0, 0, 1); mxb = ustr(); call("ui_input", 0, 0, 1)
+    wf(sym["s_mix_gtr"], 0.0)
+    mrows = [bytes(mu.mem_read(rd(sym["p_mixer"] + 28 * i_), 16)).split(b"\0")[0].decode() for i_ in range(6)]
+    call("bind_fire", 14); mxf = ustr(); call("ui_input", 0, 0, 1); mxh = ustr()
+    call("menu_do", 6); mxt = ustr(); call("ui_input", 0, 0, 1)          # (the Tiny Stomp's menu row)
+    check("app (build 92): Settings > Mixer opens its page (This preset, Guitar, Playback, Looper, Drums, Level meters); "
+          "Guitar edits mix_gtr; HOME back to Settings; the Mixer button action and the Tiny's menu row open it; "
+          "Guitar 0 dB and Level meters Off by default",
+          mdef == (0.0, 0.0) and mxt == "Mixer:0" and mx0 == "Mixer:0" and mxe == "Mixer:1:edit" and mg3 == -3.0 and mxr == "Mixer:5" and mxb == "settings:1"
+          and mrows == ["This preset", "Guitar", "Playback", "Looper", "Drums", "Level meters"] and mxf == "Mixer:0"
+          and mxh.startswith("home"), f"{mdef} {mxt} {mx0} {mxe} {mg3} {mxr} {mxb} {mrows} {mxf} {mxh}")
     # the EQ block: Type (a list, its own controls per type), a Graphic 10 band
     et, eg10 = sym["eq_type"], sym["eq_g10"]
     call("ui_block_button", 4, 0); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 2, 0, 0)
@@ -1034,7 +1061,7 @@ if "command" in sym and "accept_upload" in sym:
         mu.ctl_remove_cache(a0, a0 + 4)        # (code translated before the hook was added wouldn't see it)
         return hd
     def grab_dsp(uc):                                  # the input's first sample, and the dsp_params it got
-        seen["params"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R3), 1240))   # (sizeof (struct dsp_params))
+        seen["params"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R3), 1360))   # (sizeof (struct dsp_params), build 92)
         return rf(uc.reg_read(UC_ARM_REG_R0))
     hk = [stub("dsp_process", grab_dsp), stub("usb_audio_record"), stub("usb_audio_play")]
     IN, OL, OR = 0x2023C000, 0x2023C100, 0x2023C200
@@ -1063,6 +1090,42 @@ if "command" in sym and "accept_upload" in sym:
     check("app: the DSP gets the EQ type and that type's knobs (Graphic 6: 1.2 kHz +5, level -2), and the global EQ",
           pv[37] == 1.0 and pv[38 + 3] == 5.0 and pv[38 + 6] == -2.0 and pv[38 + 7] == 0.0 and pv[54] == 1.0
           and pv[55 + 6] == 3.0 and pv[55 + 7] == 800.0, f"{pv[37:54]} {pv[54:71]}")
+    # build 92 (#19): the Mixer's Guitar (mix_gtr) scales the outputs, not USB's Processed; its bottom (Off) mutes them;
+    # a change glides. This preset (p_vol) and, with Level meters on, the meters' array reach the DSP; the interrupt's
+    # own meters (the input after its trim); the status line's lv= / lvb= only while the meters are on
+    pf0 = bytes(mu.mem_read(sym["PF"], 24))                             # (the UI prefs the older tests set: kept)
+    def gtr(db_, settle=True):
+        wf(sym["s_mix_gtr"], db_); call("prefs_apply"); mu.mem_write(sym["PF"], pf0)
+        if settle: wf(sym["s_gtr"], fl(sym["gtr_gain"]))                  # (past its glide)
+        return run(0, 1.0, 1.0, 1.0)
+    g6, goff = gtr(-6.0), gtr(-40.0)
+    g0_ = gtr(0.0)
+    wf(sym["s_gtr"], 1.0); gg = gtr(-40.0, False); gtr(0.0)
+    MTR_IN = 2 * 19 + 1                                                  # (main.c: after os_dsp.h's DSP_METERS)
+    mpk = lambda k_: struct.unpack("<f", bytes(mu.mem_read(sym["mtr_pk"] + 4 * k_, 4)))[0]
+    mu.mem_write(sym["mtr_pk"], bytes(4 * 43))
+    wf(keyaddr["p_vol"], -4.5); run(0, 1.0, 1.0, 1.0); pv_off = seen["params"][1352:1360]; pk_off = mpk(MTR_IN)
+    wr(sym["mtr_on"], 1); run(0, 2.0, 1.0, 1.0); pv_on = seen["params"][1352:1360]; pk_on = mpk(MTR_IN)   # (vol_db, meter: the last)
+    wr(sym["mtr_on"], 0); wf(keyaddr["p_vol"], 0.0)
+    check("app (build 92): the Mixer's Guitar: -6 dB halves the outputs, not USB's Processed; Off mutes them; 0 dB as "
+          "before; a change glides (no jump)",
+          abs(g6[2] - 0.5 * 10 ** (-6 / 20)) < 1e-4 and g6[0] == r0[0] and goff[2] == 0.0 and goff[0] == r0[0]
+          and g0_[0] == r0[0] and g0_[2] == r0[2] and 0.45 < gg[2] < 0.5, f"{g6} {goff} {g0_} {gg}")
+    check("app (build 92): This preset (p_vol) reaches the DSP; the meters only while on (the DSP's array, the input "
+          "after its trim)",
+          pv_off == struct.pack("<fI", -4.5, 0) and pv_on == struct.pack("<fI", -4.5, sym["mtr_pk"]) and pk_off == 0.0
+          and abs(pk_on - 0.5) < 1e-6, f"{pv_off.hex()} {pv_on.hex()} {pk_off} {pk_on}")
+    SB = 0x2023C400
+    sstr = lambda: (call("meters_status", SB), bytes(mu.mem_read(SB, 600)).split(b"\0")[0].decode())[1]
+    call("meters_poll", 1000); so0 = sstr()
+    wf(sym["s_meters"], 1.0); call("meters_poll", 2000); run(0, 1.0, 1.0, 1.0); call("meters_poll", 2100); so1 = sstr()
+    call("meters_poll", 3200); so2 = sstr()                              # (1 s later (or more), nothing since: 20 dB down)
+    wf(sym["s_meters"], 0.0); call("meters_poll", 3300); so3 = sstr()
+    cl = rd(sym["chain_len"]) & 0xFF
+    check("app (build 92): status: no lv= while the meters are off; on: lv=in,out,play,loop,drums (dBFS, -99 silence) "
+          "and lvb= a pair per chain block; down 20 dB/s",
+          so0 == "" and so3 == "" and so1.startswith(" lv=-12,-99,-99,-99,-99 lvb=") and so1.count(":") == 2 * cl
+          and so2.startswith(" lv=-32,"), f"{so0!r} {so1!r} {so2[:30]!r} {so3!r} {cl}")
     for h in hk:
         mu.hook_del(h)
     wr(sym["rec_src"], 0); wf(sym["in_gain"], 1.0); wf(sym["rec_gain"], 1.0); wf(sym["monitor"], 1.0)
@@ -1489,14 +1552,14 @@ if "command" in sym and "accept_upload" in sym:
     b6tb = 150000
     def b6press(m_, t_):                                       # buttons m_ pressed together and let go 10 ms later
         call("btn_input", m_, m_, t_); call("btn_input", 0, 0, t_ + 10)
-    b6dflt = [b6bm(a_) for a_ in range(30)]
+    b6dflt = [b6bm(a_) for a_ in range(31)]              # (build 92: + Mixer, before the module buttons')
     wf(sym["s_module"], 0.0); call("prefs_apply")
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     b6press(b6SB, b6tb); b6s1 = ustr(); b6press(b6HB, b6tb + 100); b6s2 = ustr()
     check("app (v56): the buttons as they came (Back HOME, Settings SYS, Save, G-EQ, Looper EQ + Mod, Drums Delay + "
-          "Reverb, the module buttons their blocks, the rest none); SYS opens Settings, HOME closes it",
-          b6dflt[:7] == [1, 2, 4, 8, 0, 16 * 48, 16 * 192] and b6dflt[7:14] == [0] * 7
-          and b6dflt[14:22] == [16 << i_ for i_ in range(8)] and b6dflt[22:] == [0] * 8
+          "Reverb, the module buttons their blocks, the rest none (build 92: Mixer too)); SYS opens Settings, HOME closes it",
+          b6dflt[:7] == [1, 2, 4, 8, 0, 16 * 48, 16 * 192] and b6dflt[7:15] == [0] * 8
+          and b6dflt[15:23] == [16 << i_ for i_ in range(8)] and b6dflt[23:] == [0] * 8
           and b6s1 == "settings:0" and b6s2.startswith("home"), f"{b6dflt} {b6s1} {b6s2}")
     b6bset(7, b6MB(0) | b6MB(2)); b6bset(8, b6MB(0) | b6MB(2) | b6MB(3))     # Tuner: Gate + Amp; Tap tempo: Gate + Amp + Cab
     b6g0 = getf("gate")
@@ -1536,7 +1599,7 @@ if "command" in sym and "accept_upload" in sym:
     out.clear(); cmd("btn learn tuner"); b6bt_ = "".join(out).strip(); b6lt = b6lis()
     out.clear(); cmd("btn learn off"); b6bo = "".join(out).strip(); b6lo_ = b6lis()
     out.clear(); cmd("btn reset"); b6br = "".join(out).strip()
-    b6reset_ok = [b6bm(a_) for a_ in range(30)] == b6dflt
+    b6reset_ok = [b6bm(a_) for a_ in range(31)] == b6dflt
     check("app (v56): USB 'btn' lists the actions' buttons; 'btn learn tuner' listens, 'off' stops; 'btn reset': as "
           "they came", b6bl.startswith("btn learn=- back=1 settings=2 save=4 geq=8 home=0 looper=0 drums=3072 tuner=80 tap=208")
           and b6bt_ == "ok btn learn tuner" and b6lt == 7 and b6bo == "ok btn learn off" and b6lo_ == -1
@@ -1547,11 +1610,12 @@ if "command" in sym and "accept_upload" in sym:
     b6new_ = [b6gname(g_) for g_ in range(18)]
     wf(sym["s_set_order"], 1.0); call("groups_order"); b6old_ = [b6gname(g_) for g_ in range(18)]
     wf(sym["s_set_order"], 0.0); call("groups_order"); b6new2 = [b6gname(g_) for g_ in range(18)]
-    check("app (v56): Settings order: the most used first (Footswitches, Buttons, Looper, Drums, Tuner, Global EQ, "
+    check("app (v56): Settings order: the most used first (Footswitches, Mixer, Buttons, Looper, Drums, Tuner, Global EQ, "
           "Display ...); 'As before': v55's (Display, Knob and lists, Buttons, Footswitches ...)",
-          b6new_[:10] == ["Footswitches", "Footswitch lights", "Buttons", "Chain", "Amp and Cab", "Looper", "Drums", "Tuner", "Global EQ", "Display"]
+          b6new_[:11] == ["Footswitches", "Mixer", "Footswitch lights", "Buttons", "Chain", "Amp and Cab", "Looper", "Drums", "Tuner", "Global EQ", "Display"]
           and b6old_[:7] == ["Display", "Knob and lists", "Buttons", "Footswitches", "Footswitch lights", "Tuner", "Audio"]
-          and b6old_[12:14] == ["Looper", "Drums"] and b6new2 == b6new_, f"{b6new_} {b6old_}")
+          and b6old_[12:14] == ["Looper", "Drums"] and b6old_[15:18] == ["Chain", "Amp and Cab", "Mixer"]   # (build 92: Mixer
+          and b6new2 == b6new_, f"{b6new_} {b6old_}")                                                       # second; as before: after the others)
 
     # 8g4. v57: the footswitch lights' colours (lights.h): duties (left blue, left yellow, right blue, right yellow; 0..8)
     # by mode, brightness, unlit dim, Looper by state, Yellow (as before); the mode tag's box colour
@@ -2371,7 +2435,8 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_set_preset_page", sym["preset_page"]); call("ui_input", 0, 0, 1)
     call("ui_input", -9, 0, 0); q0 = ustr(); call("ui_input", 1, 0, 0); q1 = ustr(); call("ui_input", 1, 0, 0); q2 = ustr()
     call("ui_input", -1, 0, 0); call("ui_input", 0, 1, 0); q3 = ustr()
-    call("ui_input", 0, 1, 0); q4 = reply("chain")                           # the Chain row: Free -> Fixed
+    call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); q4 = reply("chain")   # the Chain row: Free -> Fixed (build 92:
+                                                                             # after Volume)
     call("ui_input", 0, 0, 1); q5 = ustr()
     call("ui_input", 0, 1, 0); call("ui_block_button", 2, 0); q6 = ustr(); call("ui_input", 0, 0, 1)
     call("ui_sys_button"); q7 = ustr(); call("ui_sys_button")

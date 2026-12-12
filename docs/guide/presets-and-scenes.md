@@ -33,6 +33,10 @@ holds another preset replaces it.
 
 ![The Preset page (the gear)](images/preset-page.png)
 
+**Volume.** The Preset page's first row is the preset's own volume, -24 to +12 dB (the same as **Mixer > This
+preset**): use it to even out presets. It is saved with the preset, the same in every scene; Home shows it after the
+name when it is not 0 dB.
+
 **Deleting.** On the Preset page (the gear on Home), press **Delete preset** (**Press again to delete it**), then
 press it again within 3 seconds.
 The preset in use is deleted and its slot becomes **Empty**; the sound stays as it is, with no preset loaded, until

@@ -396,6 +396,8 @@ static const char *cab_model_label(int g) { return pk_model_label(&pk_ir, g); }
 static const char *cab_var_label(int v) { return pk_variant_label(&pk_ir, v); }
 
 static volatile float delay_on = 0, delay_time = 350, level = 0;
+static volatile float p_vol = 0;                            /* build 92 (#19): the preset's own volume, dB (the Mixer's
+                                                              This preset): the chain's output and USB's Processed */
 /* chain order: position of each block instance, by id (blocks.h order = DSP_BLOCKS ids, then v58's extra copies;
  * -1: not in the chain). Any values (USB, presets) are turned into an order by chain_normalize(); the DSP gets
  * chain_list. v58: chain_free 0 = the fixed chain (the eight, always all there, no copies), 1 = free (chain.h). */
@@ -492,6 +494,27 @@ static volatile float s_loop_keep = 0;
 /* v55: assignable MIDI CCs (ccmap.h): the "volume" target (x the master knob, for the chain; 1 at power-on) */
 static volatile float cc_vol = 1.0f;
 static volatile float exp_vol = 1.0f;                       /* v60: the expression pedal (expr.h): x the level */
+/* build 92 (#19): the Mixer's Guitar (setting mix_gtr, dB; its bottom, -40, is Off): the chain's output to the outputs,
+ * after the looper took its input (so a loop records as before) and apart from USB's Processed */
+static volatile float gtr_gain = 1.0f;                      /* (prefs_apply) */
+static float s_gtr = 1.0f;                                  /* interrupt: the gain in use, gliding (~10 ms) */
+/* build 92: level meters (Settings > Display > Level meters; meters_poll, below). While on, the interrupt raises
+ * mtr_pk[] to its peaks: the DSP's (dsp_params meter: each instance's input and output, the chain's output with This
+ * preset), then the input after its trim, playback (USB and Bluetooth, at the Playback level), the loop and the drums
+ * at their levels; all before the master knob. The main loop reads and zeroes them. */
+static volatile int mtr_on;
+#define MTR_IN    DSP_METERS
+#define MTR_PLAY  (DSP_METERS + 1)
+#define MTR_LOOP  (DSP_METERS + 2)
+#define MTR_DRUMS (DSP_METERS + 3)
+#define MTR_PK    (DSP_METERS + 4)
+static float mtr_pk[MTR_PK] OCRAM_BUF;                      /* (not zeroed at start: meters_poll does it first) */
+static float pk_of(const float *x, int n, float m)
+{
+    for (int i = 0; i < n; i++) m = __builtin_fmaxf(m, __builtin_fabsf(x[i]));
+    return m;
+}
+static void mtr_up(int i, float v) { if (v > mtr_pk[i]) mtr_pk[i] = v; }
 #define SDRAM_CC __attribute__((section(".tuner.cc"), aligned(4)))   /* the CC map's tables: not zeroed (ccmap.h) */
 #define CC_G 32                                             /* entries: the global map, a preset's */
 #define CC_P 8
@@ -576,6 +599,8 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
     s_tun = x1;
     if (tun_req || x0 > 0.0f) tuner_feed(dry, n);
     float kn = level < 0 ? 0 : level > 1 ? 1 : level, tg = s_tun_out > 0.5f ? 0.0f : 1.0f;
+    int mo = mtr_on;
+    if (mo) mtr_up(MTR_IN, pk_of(dry, n, 0.0f) * in_gain);   /* build 92 (after the input trim) */
     float g0 = s_tun_g, g1 = g0 + (kn * tg - g0) * ((float)n / (48000.0f * 0.010f)), inv = 1.0f / (float)n;
     s_tun_g = g1;
     if (x0 >= 1.0f && x1 >= 1.0f) {                        /* the tuner alone: the chain rests */
@@ -592,6 +617,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
         if (loop_pre) {                                    /* the looper before the chain: records the input, plays in */
             looper_process(&LP, in, loop_out, n);
             float lg = loop_gain;
+            if (mo) mtr_up(MTR_LOOP, pk_of(loop_out, n, 0.0f) * lg);
             for (int i = 0; i < n; i++) tin[i] = in[i] + loop_out[i] * lg;
             in = tin;
         }
@@ -603,7 +629,8 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
                                0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0},     /* (EQ, global EQ, mod / delay / reverb: below) */
                                cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run,
                                two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}, {0}, {0},
-                               (uint8_t)(s_tails + 0.5f)};   /* (mk, row, st_mono: below) */
+                               (uint8_t)(s_tails + 0.5f), p_vol, mo ? mtr_pk : 0};   /* (mk, row, st_mono: below; build 92:
+                                                              the preset's volume, the meters) */
         for (int b = 0; b < 4; b++)                        /* v77: installed modules' knobs on the main blocks */
             for (int j = 0; j < OSFX_MAX_KNOBS; j++) p.mk[b][j] = mk[b][j];
         if (preset_cut) { p.cut = 1; preset_cut = 0; }     /* v59e: the first block after a preset change */
@@ -645,10 +672,25 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
             }
     }
     if (!loop_pre) {                                       /* the looper after the chain (stereo: records the mix) */
-        float k = kn > 0.05f ? kn : 0.05f, ik = 1.0f / k, lg = loop_gain * kn;
+        float k = kn > 0.05f ? kn : 0.05f, ik = 1.0f / k;
         if (two) for (int i = 0; i < n; i++) loop_in[i] = 0.5f * (out_l[i] + out_r[i]) * ik;
         else for (int i = 0; i < n; i++) loop_in[i] = out_l[i] * ik;
         looper_process(&LP, loop_in, loop_out, n);
+        if (mo) mtr_up(MTR_LOOP, pk_of(loop_out, n, 0.0f) * loop_gain);
+    }
+    {                                                      /* build 92: the Mixer's Guitar, gliding (1: as before) */
+        float a0 = s_gtr, a1 = a0 + (gtr_gain - a0) * ((float)n / ((float)n + 480.0f));
+        if (a1 - gtr_gain < 1e-5f && gtr_gain - a1 < 1e-5f) a1 = gtr_gain;
+        s_gtr = a1;
+        if (a0 != 1.0f || a1 != 1.0f)
+            for (int i = 0; i < n; i++) {
+                float g = a0 + (a1 - a0) * (float)(i + 1) * inv;
+                out_l[i] *= g;
+                if (two) out_r[i] *= g;
+            }
+    }
+    if (!loop_pre) {
+        float lg = loop_gain * kn;
         for (int i = 0; i < n; i++) out_l[i] += loop_out[i] * lg;
         if (two) for (int i = 0; i < n; i++) out_r[i] += loop_out[i] * lg;
     }
@@ -656,6 +698,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
      * them silent all the time with Output while tuning: Mute) */
     DR.level = dr_gain * kn * (1.0f - x1 * (1.0f - tg));
     drums_process(&DR, dr_out, n);
+    if (mo && g1 > 1e-3f) mtr_up(MTR_DRUMS, pk_of(dr_out, n, 0.0f) / g1);   /* (build 92: at their level, not the knob's) */
     const float *rl = rec_src == 1 ? dry : rec_tap, *rr = rec_src == 0 ? rec_tap : dry;   /* processed / dry / both */
     float rg = rec_gain;
     if (two && rec_src == 0) rr = rec_tap_r;               /* stereo: Processed is both sides */
@@ -668,6 +711,11 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
     float b0 = bt_level, b1 = bt_audio ? u1 * BT_GAIN : 0.0f, db = (b1 - b0) / (float)n;   /* v48c: as USB playback */
     const float *bl, *br;
     audio_aux(&bl, &br);
+    if (mo) {                                              /* build 92: playback at its level (not the knob's) */
+        float pu = pk_of(usb_r, n, pk_of(usb_l, n, 0.0f)) * play_gain;
+        if (bt_audio) pu = __builtin_fmaxf(pu, pk_of(br, n, pk_of(bl, n, 0.0f)) * play_gain * BT_GAIN);
+        mtr_up(MTR_PLAY, pu);
+    }
     for (int i = 0; i < n; i++) {
         float g = u0 + du * (float)(i + 1), gb = b0 + db * (float)(i + 1), x = out_l[i] * mon + dr_out[i];
         float xr = two ? out_r[i] * mon + dr_out[i] : x;
@@ -970,6 +1018,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     XKEY("mod2", 4, 5), XKEY("mod2", 4, 6), XKEY("mod2", 4, 7), XKEY("mod3", 5, 5), XKEY("mod3", 5, 6), XKEY("mod3", 5, 7),
     XKEY("delay2", 6, 6), XKEY("delay2", 6, 7), XKEY("delay3", 7, 6), XKEY("delay3", 7, 7),
     XKEY("rev2", 8, 4), XKEY("rev2", 8, 5), XKEY("rev2", 8, 6), XKEY("rev2", 8, 7),
+    {"p_vol", &p_vol, -24, 12, 0},                         /* build 92 (#19): This preset (older presets: 0 dB) */
 };
 /* v77: a block's type: a factory index (as the key's range says) or an installed module's number (exact in a float) */
 static int type_key(unsigned k)
@@ -1048,7 +1097,8 @@ static int key_scened(unsigned k)                          /* a key that scenes 
     volatile float *v = keys[k].v;
     return v != &amp_model && v != &cab_ir && v != &chain_free && !(v >= &chain_pos[0] && v < &chain_pos[NINST])
            && !(v >= &chain_row[0] && v < &chain_row[NINST]) && !(v >= &st_mono[0] && v < &st_mono[NINST])
-           && v != &xk[DSP_WAH][0];                        /* (v60e: the Wah's position: the pedal's, not a scene's) */
+           && v != &xk[DSP_WAH][0]                         /* (v60e: the Wah's position: the pedal's, not a scene's) */
+           && v != &p_vol;                                 /* (build 92: the preset's volume, the same in every scene) */
 }
 __attribute__((noipa)) static void scenes_reset(void)       /* all four = the values in use (no preset, or a load); tests call it */
 {
@@ -1284,7 +1334,7 @@ __attribute__((noipa)) static int p_create(int i, int fr)   /* noipa: tests call
     preset_cur = -1;
     return p_save_named(i, nm);
 }
-static const struct ui_presets ui_p = {PRESET_COUNT, p_name, p_current, p_edited, p_gen, p_load, p_save, p_create};
+static const struct ui_presets ui_p = {PRESET_COUNT, p_name, p_current, p_edited, p_gen, p_load, p_save, p_create, &p_vol};
 static int ctl_key_of(volatile float *v);
 static const struct ui_param *kind_rows(int kind, int t, uint8_t *n);   /* (chain.h) */
 static int xslot(int kind, const volatile float *v);
@@ -1310,6 +1360,8 @@ static volatile float s_ko_menu = 0, s_ko_fs = 0;
 /* Display */
 static volatile float s_name_size = 0, s_tiles = 0, s_bar = 1, s_dsp = 1, s_battery = 0, s_msg = 1;
 static volatile float s_edited_word = 0;                   /* v60g: Display > Edited mark */
+static volatile float s_meters = 0;                        /* build 92 (#19): Display > Level meters (Off: as before) */
+static volatile float s_mix_gtr = 0;                       /* build 92: the Mixer's Guitar, dB (-40: Off; gtr_gain) */
 /* Controls */
 static volatile float s_knob_rev = 0, s_accel = 1, s_hold = 2, s_list_load = 0, s_module = 0;
 /* Footswitches */
@@ -1461,7 +1513,7 @@ static const char *act_drums(int run);
 #define BB_ALL  0xFFFu
 #define BB_N    12
 enum { BA_BACK, BA_SET, BA_SAVE, BA_GEQ, BA_HOME, BA_LOOPER, BA_DRUMS, BA_TUNER, BA_TAP, BA_PPREV, BA_PNEXT, BA_SPREV,
-       BA_SNEXT, BA_FSMODE, BA_BLK0, BA_ON0 = BA_BLK0 + 8, BA_N = BA_ON0 + 8 };
+       BA_SNEXT, BA_FSMODE, BA_MIXER, BA_BLK0, BA_ON0 = BA_BLK0 + 8, BA_N = BA_ON0 + 8 };   /* (build 92: + Mixer) */
 static volatile float bmap[BA_N] SDRAM_BTN;                /* (bind_init: the defaults, before settings_defaults) */
 static volatile float s_set_order = 0;                    /* v56: Settings' groups: 0 most used first, 1 as before v56 */
 LABELS(lab_set_order, "Most used first", "As before")
@@ -1478,7 +1530,8 @@ static char *fsl_usb(char *o, const char *a);
 BIND_FN(0) BIND_FN(1) BIND_FN(2) BIND_FN(3) BIND_FN(4) BIND_FN(5) BIND_FN(6) BIND_FN(7) BIND_FN(8) BIND_FN(9)
 BIND_FN(10) BIND_FN(11) BIND_FN(12) BIND_FN(13) BIND_FN(14) BIND_FN(15) BIND_FN(16) BIND_FN(17) BIND_FN(18) BIND_FN(19)
 BIND_FN(20) BIND_FN(21) BIND_FN(22) BIND_FN(23) BIND_FN(24) BIND_FN(25) BIND_FN(26) BIND_FN(27) BIND_FN(28) BIND_FN(29)
-_Static_assert(BA_N == 30, "one act_bind function per action");
+BIND_FN(30)
+_Static_assert(BA_N == 31, "one act_bind function per action");
 static const char *act_bind_reset(int run);
 #define BROW(name, i) {name, 0, 0, 0, 0, UI_ACTION, 0, act_bind##i}
 static const struct ui_param g_display[] = {
@@ -1494,6 +1547,7 @@ static const struct ui_param g_display[] = {
     {"Screen updates", &s_lcd_whole, 0, 1, 1, UI_LIST, 0, lab_lcd_whole},   /* v44: Faster = before v44 (lines on fast turns) */
     {"CPU data cache", &s_dcache, 0, 1, 1, UI_ONOFF, 0, 0},   /* (a way back on the pedal itself, if USB misbehaves) */
     {"Settings order", &s_set_order, 0, 1, 1, UI_LIST, 0, lab_set_order},   /* v56 (As before: v55's) */
+    {"Level meters", &s_meters, 0, 1, 1, UI_ONOFF, 0, 0},  /* build 92 (#19) */
 };
 static const struct ui_param g_controls[] = {
     {"Knob direction", &s_knob_rev, 0, 1, 1, UI_LIST, 0, lab_dir},
@@ -1520,12 +1574,12 @@ static const struct ui_param g_buttons[] = {
     BROW("Back", 0), BROW("Settings", 1), BROW("Save", 2), BROW("Global EQ", 3), BROW("Home page", 4),
     BROW("Looper", 5), BROW("Drums", 6), BROW("Tuner", 7), BROW("Tap tempo", 8),
     BROW("Previous preset", 9), BROW("Next preset", 10), BROW("Previous scene", 11), BROW("Next scene", 12),
-    BROW("Footswitch mode", 13),
+    BROW("Footswitch mode", 13), BROW("Mixer", 14),        /* (build 92: Mixer) */
     {"Block buttons", &s_module, 0, 1, 1, UI_LIST, 0, lab_module},
-    BROW("Gate page", 14), BROW("OD/FX page", 15), BROW("Amp page", 16), BROW("Cab page", 17),
-    BROW("EQ page", 18), BROW("Mod page", 19), BROW("Delay page", 20), BROW("Reverb page", 21),
-    BROW("Gate on/off", 22), BROW("OD/FX on/off", 23), BROW("Amp on/off", 24), BROW("Cab on/off", 25),
-    BROW("EQ on/off", 26), BROW("Mod on/off", 27), BROW("Delay on/off", 28), BROW("Reverb on/off", 29),
+    BROW("Gate page", 15), BROW("OD/FX page", 16), BROW("Amp page", 17), BROW("Cab page", 18),
+    BROW("EQ page", 19), BROW("Mod page", 20), BROW("Delay page", 21), BROW("Reverb page", 22),
+    BROW("Gate on/off", 23), BROW("OD/FX on/off", 24), BROW("Amp on/off", 25), BROW("Cab on/off", 26),
+    BROW("EQ on/off", 27), BROW("Mod on/off", 28), BROW("Delay on/off", 29), BROW("Reverb on/off", 30),
     {"Reset the buttons", 0, 0, 0, 0, UI_ACTION, 0, act_bind_reset},
 };
 static const struct ui_param g_footswitch[] = {
@@ -1593,6 +1647,19 @@ static const struct ui_param p_drums[] = {
     {"Tempo follows tap", &s_dr_tap, 0, 1, 1, UI_ONOFF, 0, 0},
 };
 static const struct ui_block drums_page = {"Drums", &s_dr_run, p_drums, 4, RGB565(250, 120, 190), 0, 0, 0, UI_PANEL_DRUMS, 0};
+/* build 92 (#19): the Mixer: a page (Settings > Mixer, a button, the Tiny Stomp's menu) of the levels that are not the
+ * master knob's, each with a meter (Level meters on: mixer_mtr). This preset is a preset key, the rest settings; the
+ * others stay in their own groups too. */
+static const struct ui_param p_mixer[] = {
+    {"This preset", &p_vol, -24, 12, 0.5f, UI_DBH, 0, 0},
+    {"Guitar", &s_mix_gtr, -40, 6, 1, UI_DBOFF, 0, 0},
+    {"Playback", &s_play, 0, 1, 0.05f, UI_PCT, 0, 0},
+    {"Looper", &s_loop_level, -12, 6, 1, UI_DB, 0, 0},
+    {"Drums", &s_dr_level, -24, 6, 1, UI_DB, 0, 0},
+    {"Level meters", &s_meters, 0, 1, 1, UI_ONOFF, 0, 0},
+};
+static const int8_t mixer_mtr[] = {UI_MTR_OUT, UI_MTR_OUT, UI_MTR_PLAY, UI_MTR_LOOP, UI_MTR_DRUMS, -1};
+static const struct ui_block mixer_page = {"Mixer", 0, p_mixer, 6, 0, 0, 0, 0, 0, 0};
 static const struct ui_param g_tuner[] = {
     {"Output while tuning", &s_tun_out, 0, 1, 1, UI_LIST, 0, lab_tun_out},
     {"Reference A4", &s_tun_ref, 430, 450, 1, UI_LIST, 0, lab_hz},
@@ -1667,6 +1734,7 @@ __attribute__((noipa)) static const char *act_pp_delete(int k)
     return 0;
 }
 static const struct ui_param g_preset[] = {
+    {"Volume", &p_vol, -24, 12, 0.5f, UI_DBH, 0, 0},       /* build 92 (#19): the Mixer's This preset */
     {"Chain", 0, 0, 0, 0, UI_ACTION, 0, act_chain},
     {"Clear the chain", 0, 0, 0, 0, UI_ACTION, 0, act_chain_clear},
     {"Save / rename", 0, 0, 0, 0, UI_ACTION, 0, act_pp_save},
@@ -1678,11 +1746,13 @@ static const struct ui_group preset_page[] = {{"Preset", g_preset, sizeof g_pres
  * A row picked: menu_go = 1 + the row; the main loop closes the menu, then does it (menu_do). */
 static volatile int menu_go;
 #define MENU_ROW(i) static const char *act_menu##i(int k) { if (k) menu_go = i + 1; return k ? 0 : ""; }
-MENU_ROW(0) MENU_ROW(2) MENU_ROW(3) MENU_ROW(4) MENU_ROW(5)   /* (v62b: no Save preset: it is the gear's Save / rename) */
+MENU_ROW(0) MENU_ROW(2) MENU_ROW(3) MENU_ROW(4) MENU_ROW(5) MENU_ROW(6)   /* (v62b: no Save preset: it is the gear's
+                                                              Save / rename; build 92: + Mixer) */
 static const struct ui_param g_menu[] = {
     {"Settings", 0, 0, 0, 0, UI_ACTION, 0, act_menu0},
     {"Global EQ", 0, 0, 0, 0, UI_ACTION, 0, act_menu2}, {"Tuner", 0, 0, 0, 0, UI_ACTION, 0, act_menu3},
     {"Looper", 0, 0, 0, 0, UI_ACTION, 0, act_menu4}, {"Drums", 0, 0, 0, 0, UI_ACTION, 0, act_menu5},
+    {"Mixer", 0, 0, 0, 0, UI_ACTION, 0, act_menu6},
 };
 static const struct ui_group menu_page[] = {{"Menu", g_menu, sizeof g_menu / sizeof g_menu[0], 0}};
 static const struct ui_param g_menuset[] = {                /* Settings > Menu (the Tiny Stomp) */
@@ -1691,7 +1761,8 @@ static const struct ui_param g_menuset[] = {                /* Settings > Menu (
 };
 /* v56: the most used first (Settings order: As before = v55's order, groups_old) */
 static const struct ui_group groups_def[] = {
-    GRP("Footswitches", g_footswitch), GRP("Footswitch lights", g_fslights), GRP("Buttons", g_buttons), GRP("Chain", g_chain),
+    GRP("Footswitches", g_footswitch), {"Mixer", 0, 0, &mixer_page},   /* (build 92 (#19): the Mixer, its page) */
+    GRP("Footswitch lights", g_fslights), GRP("Buttons", g_buttons), GRP("Chain", g_chain),
     GRP("Amp and Cab", g_ampcab), {"Expression pedal", exp_rows, 6, 0}, GRP("Looper", g_looper), GRP("Drums", g_drums),
     GRP("Tuner", g_tuner), {"Global EQ", 0, 0, &geq_block}, GRP("Display", g_display), GRP("Knob and lists", g_controls),
     GRP("Audio", g_audio), GRP("MIDI", g_midi), {"MIDI CCs", cc_rows, CC_ROW0, 0}, GRP("Bluetooth", g_bt),
@@ -1699,9 +1770,9 @@ static const struct ui_group groups_def[] = {
     GRP("Menu", g_menuset),                                /* v62: the Tiny Stomp only, after Footswitches (groups_order) */
 };
 #define NGROUPS (sizeof groups_def / sizeof groups_def[0])
-static const uint8_t groups_old[NGROUPS] = {10, 11, 2, 5, 0, 1, 8, 12, 9, 16, 15, 13, 14, 6, 7, 17, 3, 4, 18, 19, 20};   /* (v57:
-                                                              + Footswitch lights; v58: + Chain; v60: + Expression pedal;
-                                                              v73: + Amp and Cab) */
+static const uint8_t groups_old[NGROUPS] = {11, 12, 3, 6, 0, 2, 9, 13, 10, 17, 16, 14, 15, 7, 8, 18, 4, 5, 1, 19, 20, 21};
+                                                           /* (v57: + Footswitch lights; v58: + Chain; v60: + Expression
+                                                              pedal; v73: + Amp and Cab; build 92: + Mixer) */
 static int ngroups;                                        /* as shown (v60: Expression pedal only where there is one) */
 static struct ui_group groups[NGROUPS];                    /* (as shown: v55: the MIDI CCs group's rows vary) */
 static const struct { const char *key; volatile float *v; float lo, hi; } skeys[] = {
@@ -1732,6 +1803,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"exp_en", &s_exp_en, 0, 2}, {"exp_slot", &s_exp_slot, 0, 1}, {"exp_lo", &s_exp_lo, 0, 4095},       /* v60: expr.h */
     {"exp_hi", &s_exp_hi, 0, 4095}, {"exp_btn", &s_exp_btn, 0, 9},
     {"wah_fixed", &s_wah_fixed, 0, 1}, {"tails", &s_tails, 0, 2},   /* (tails: build 88) */                                                                   /* v60e */
+    {"mix_gtr", &s_mix_gtr, -40, 6}, {"meters", &s_meters, 0, 1}, {"btn_mixer", &bmap[BA_MIXER], 0, BB_ALL},   /* build 92 */
     {"btn_back", &bmap[BA_BACK], 0, BB_ALL}, {"btn_settings", &bmap[BA_SET], 0, BB_ALL},   /* v56: Settings > Buttons */
     {"btn_save", &bmap[BA_SAVE], 0, BB_ALL}, {"btn_geq", &bmap[BA_GEQ], 0, BB_ALL}, {"btn_home", &bmap[BA_HOME], 0, BB_ALL},
     {"btn_looper", &bmap[BA_LOOPER], 0, BB_ALL}, {"btn_drums", &bmap[BA_DRUMS], 0, BB_ALL},
@@ -1928,6 +2000,7 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
     out_st = s_out_stereo > 0.5f;
     monitor = s_monitor > 0.5f ? 1.0f : 0.0f;
     play_gain = s_play;
+    gtr_gain = s_mix_gtr <= -39.5f ? 0.0f : db_gain(s_mix_gtr);   /* build 92 (#19): the Mixer's Guitar (-40: Off) */
 }
 static uint32_t set_change_ms;
 static int set_pending;
@@ -2280,6 +2353,73 @@ __attribute__((noipa)) static void preset_settled(void)  /* a loaded preset's mo
     }
     preset_settle = 0;
     if (scene_pend >= 0) { int c = scene_pend; scene_pend = -1; ctl_scene(c, scene_pend_src); }   /* (MIDI: PC, CC 69) */
+}
+
+/* ---- build 92 (#19): level meters -------------------------------------------------------------------------------
+ * Every ~66 ms (15 Hz) while Settings > Display > Level meters is on: the interrupt's peaks since the last read (mtr_pk)
+ * -> a value per meter in dBFS: up at once, down 20 dB/s, with a peak-hold that stays 1 s; -99 is silence. The screen
+ * draws them (ui_set_meters: Home's tiles and the preset's, a block's page, the Mixer) and the status line reports
+ * them (lv=, lvb=). Off: the interrupt measures nothing, the screen is as before. */
+#define MTR_SILENT -99.0f
+#define SDRAM_MTR __attribute__((section(".tuner.mtr"), aligned(4)))   /* (DTCM is full; not zeroed: meters_poll) */
+static struct { float db[MTR_PK], hold[MTR_PK]; uint32_t hold_ms[MTR_PK], at; struct ui_meters ui; } mtr SDRAM_MTR;
+static uint8_t mtr_ready;
+static int16_t mtr_t10(float db) { return (int16_t)(db * 10.0f + (db < 0 ? -0.5f : 0.5f)); }
+__attribute__((noipa)) static void meters_poll(uint32_t ms) /* every main-loop pass (tests call it) */
+{
+    int on = s_meters > 0.5f;
+    if (!mtr_ready || on != mtr_on) {                      /* (first, or switched on / off: from silence) */
+        mtr_on = 0;                                        /* (the interrupt leaves mtr_pk alone from its next block) */
+        for (int k = 0; k < MTR_PK; k++) { mtr_pk[k] = 0.0f; mtr.db[k] = mtr.hold[k] = MTR_SILENT; mtr.hold_ms[k] = ms; }
+        for (int i = 0; i < UI_MTR_N; i++) mtr.ui.lv[i] = mtr.ui.hold[i] = mtr_t10(MTR_SILENT);
+        mtr.ui.rows = p_mixer; mtr.ui.row_mtr = mixer_mtr;
+        mtr.at = ms;
+        mtr_ready = 1;
+        mtr_on = on;
+    }
+    if (!on) { ui_set_meters(0); return; }
+    ui_set_meters(&mtr.ui);
+    uint32_t dt = ms - mtr.at;
+    if (dt < 66u) return;
+    mtr.at = ms;
+    float pk[MTR_PK], fall = 0.02f * (float)(dt > 1000u ? 1000u : dt);   /* (20 dB/s) */
+    irq_off();
+    for (int k = 0; k < MTR_PK; k++) { pk[k] = mtr_pk[k]; mtr_pk[k] = 0.0f; }
+    irq_on();
+    for (int k = 0; k < MTR_PK; k++) {
+        float p = pk[k], d = p > 3.2e-5f && p < 1e6f ? 6.0206f * cc_log2(p) : MTR_SILENT;   /* (below -90 dB: silence; NaN) */
+        float v = mtr.db[k] - fall;
+        v = d > v ? d : v;
+        mtr.db[k] = v < -90.0f ? MTR_SILENT : v;
+        if (d >= mtr.hold[k]) { mtr.hold[k] = d; mtr.hold_ms[k] = ms; }
+        else if (ms - mtr.hold_ms[k] >= 1000u) mtr.hold[k] = mtr.db[k];
+    }
+    static const uint8_t fixed[UI_MTR_B0] = {MTR_IN, DSP_MTR_CHAIN, MTR_PLAY, MTR_LOOP, MTR_DRUMS};
+    for (int i = 0; i < UI_MTR_N; i++) {
+        int k = i < UI_MTR_B0 ? fixed[i] : i - UI_MTR_B0;   /* (UI_MTR_B(b) .. + 1 = DSP_MTR_IN(b), DSP_MTR_OUT(b)) */
+        mtr.ui.lv[i] = mtr_t10(mtr.db[k]);
+        mtr.ui.hold[i] = mtr_t10(mtr.hold[k]);
+    }
+}
+_Static_assert(UI_MAXB == DSP_INST && UI_MTR_B(0) + DSP_MTR_OUT(DSP_INST - 1) < UI_MTR_N, "a meter per instance's input and output");
+static char *mtr_db(char *o, float db) { return fmt_fix(o, (int32_t)(db + (db < 0 ? -0.5f : 0.5f)), 0); }
+/* the status line's " lv=in,out,play,loop,drums lvb=<inst>:<in>:<out>,..." (the chain in order; dBFS, -99: silence),
+ * while the meters are on (nothing otherwise) */
+__attribute__((noipa)) static char *meters_status(char *o)
+{
+    if (!mtr_on) { *o = 0; return o; }
+    static const uint8_t lvk[5] = {MTR_IN, DSP_MTR_CHAIN, MTR_PLAY, MTR_LOOP, MTR_DRUMS};
+    o = put(o, " lv=");
+    for (int i = 0; i < 5; i++) { if (i) *o++ = ','; o = mtr_db(o, mtr.db[lvk[i]]); }
+    o = put(o, " lvb=");
+    for (int k = 0, cn = chain_len; k < cn; k++) {
+        int b = chain_list[k];
+        if (k) *o++ = ',';
+        o = put(o, chain_name[b]); *o++ = ':';
+        o = mtr_db(o, mtr.db[DSP_MTR_IN(b)]); *o++ = ':'; o = mtr_db(o, mtr.db[DSP_MTR_OUT(b)]);
+    }
+    *o = 0;
+    return o;
 }
 
 __attribute__((noinline)) static void command(const char *c)
@@ -3370,6 +3510,7 @@ __attribute__((noipa)) static void menu_do(int a)         /* v62: the menu's row
     else if (a == 2) ui_page_button(&geq_block);
     else if (a == 3) tuner_set(1);
     else if (a == 4 || a == 5) chord_fire(a == 4);
+    else if (a == 6) ui_page_button(&mixer_page);          /* build 92 (#19) */
 }
 __attribute__((noipa)) static int fs_menus(int side)       /* v62: Settings > Menu > Footswitches in menus (away from Home) */
 {
@@ -3799,6 +3940,7 @@ int main(void)
         }
         theme_apply();                                     /* (Settings or USB may have changed it) */
         prefs_apply();
+        meters_poll(ms);                                   /* build 92 (#19): Level meters */
         perf_apply();
         eq_presets_poll();                                 /* an EQ Preset row moved: apply it; else name the values */
         ui_cyc += DWT_CYCCNT - t_ui;
@@ -3927,6 +4069,7 @@ int main(void)
                 o = fmt_val(o, *keys[i].v);                /* (v77: a module's number, whole) */
             }
             o = put(o, " level="); o = fmt_fix(o, (int32_t)(level * 1000.0f), 3);
+            o = meters_status(o);                          /* build 92 (#19) */
             o = put(o, " in="); { int dd = db10(pk_in); o = dd <= -999 ? put(o, "-inf") : fmt_fix(o, dd, 1); }
             o = put(o, " in4=");                           /* v48: SAI1 L, R, SAI3 L, R (dB) */
             for (int c = 0; c < AUDIO_CH; c++) {

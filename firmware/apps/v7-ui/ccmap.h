@@ -42,7 +42,7 @@ static int cc_tok(int t)                                   /* a target a CC may 
         return !cc_prefix(k, "pos_") && keys[t].v != &amp_model && keys[t].v != &cab_ir;
     if (t < (int)(NKEYS + NSKEYS))
         return cc_prefix(k, "geq") || keyeq(k, "dr_pat") || keyeq(k, "dr_bpm") || keyeq(k, "dr_level") ||
-               keyeq(k, "dr_tap") || keyeq(k, "loop_level");
+               keyeq(k, "dr_tap") || keyeq(k, "loop_level") || keyeq(k, "mix_gtr");   /* (build 92: the Guitar) */
     return 1;
 }
 static int cc_target_of(volatile float *v)                 /* the target with this value, -1: none */

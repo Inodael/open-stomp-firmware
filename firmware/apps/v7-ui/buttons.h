@@ -23,6 +23,7 @@ static struct bstate bst SDRAM_BTN;
 
 static const uint16_t bind_default[BA_N] = {
     BB_HOME, BB_SYS, BB_SAVE, BB_GEQ, 0, BB_MOD(4) | BB_MOD(5), BB_MOD(6) | BB_MOD(7), 0, 0, 0, 0, 0, 0, 0,
+    0,                                                     /* (build 92: Mixer, no buttons) */
     BB_MOD(0), BB_MOD(1), BB_MOD(2), BB_MOD(3), BB_MOD(4), BB_MOD(5), BB_MOD(6), BB_MOD(7),
 };
 __attribute__((noipa)) static void bind_init(void)                                /* (before settings_defaults: these are the defaults) */
@@ -90,6 +91,7 @@ static void bind_fire(int a)
     case BA_PPREV: case BA_PNEXT: ctl_preset_step(a == BA_PNEXT ? 1 : -1, SRC_PEDAL); break;
     case BA_SPREV: case BA_SNEXT: ctl_scene_go(0, a == BA_SNEXT ? 1 : -1, SRC_PEDAL); break;
     case BA_FSMODE: fs_mode_next(); break;
+    case BA_MIXER: ui_page_button(&mixer_page); break;     /* build 92 (#19) */
     default:
         if (a >= BA_BLK0 && a < BA_BLK0 + 8) ui_block_button(mod_btn[a - BA_BLK0].block, mod_btn[a - BA_BLK0].name);
         else if (a >= BA_ON0 && a < BA_ON0 + 8) {

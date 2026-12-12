@@ -12,7 +12,8 @@ From top to bottom:
   each beat while the drums play, a USB symbol while a computer is connected, a Bluetooth logo while a Bluetooth
   MIDI device (or Open Stomp Manager) is connected over Bluetooth, a bolt while charging, and the battery (its percentage turns red at 10 % or less when not
   charging). **Settings > Display** chooses what shows.
-- **Preset name** in large letters. To its right, a **gear** that opens the Preset page.
+- **Preset name** in large letters. To its right, a **gear** that opens the Preset page. When the preset's own
+  volume (**Mixer > This preset**) is not 0 dB, it shows small after the name, for example **-3 dB**.
 - **Scene boxes** **1 2 3 4**, the current scene filled.
 - **The chain**: one tile per block, in signal order, joined by arrows. Each tile shows the block's name and
   colour and, by default, its main setting (OD/FX type, amp model, IR, delay time, and so on; the EQ tile draws its
@@ -137,3 +138,20 @@ reverb in one row that should stay on its own side.
 
 The rows, the Path and the Output rows belong to the preset, not to a scene. Scenes can switch the Split on and off
 and change its levels and pans.
+
+## Level meters
+
+Switch on **Settings > Display > Level meters** (or the last row of the [Mixer](settings.md#mixer)) to see the
+levels while you play. The bars go from -48 dBFS (empty) to 0 dBFS (full): green, yellow from -12 dBFS, red from
+-3 dBFS. They rise at once and fall slowly; a thin mark holds the highest level for a second.
+
+- **Home**: two slim bars at the right of each tile, the block's input then its output (dimmed when the block is
+  off: the signal passes through). A bar across under the preset name shows the chain's output, with the preset's
+  volume, before the master knob.
+- **A block's page**: **In** and **Out** in the top card.
+- **The Mixer**: a meter under each fader.
+
+![Home with the level meters](images/home-meters.png) ![A block's In and Out](images/block-meters.png)
+
+All the meters are before the master knob, so they show what the pedal makes, not how loud the outputs are set.
+Measuring costs a little DSP time (about 1 %); with the meters off, nothing is measured.
