@@ -8,13 +8,19 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 [Betas](https://open-stomp.dev/firmware/install#betas)). This page lists what each stable version brings, and under
 **Betas** what came in which beta.
 
-## [Unreleased]
+## [1.1.1] - 2026-12-12
+
+Build 95. A fix for the Tiny Stomp.
 
 ### Fixed
 
 - Tiny Stomp: a saved CRASH or HANG screen shown at start can now be cleared with the edit knob. Before, the screen
   waited on a button the Tiny Stomp doesn't have, so the pedal never got past it (and didn't show up on USB);
   installing the firmware again from update mode was the only way out. ([#35](https://github.com/JackMechem/open-stomp-firmware/issues/35))
+- Guide: entering update mode needs the USB cable plugged in at power-on. On the Dual Stomp and the Tiny Stomp,
+  switching on from the battery with both footswitches held starts Open Stomp as usual (the pedal's own boot program
+  allows update mode only with USB power): see [Entering update mode](https://open-stomp.dev/firmware/install#entering-update-mode).
+  ([#33](https://github.com/JackMechem/open-stomp-firmware/issues/33))
 
 ### Added
 
