@@ -25,6 +25,19 @@ first when the pedal has a newer version than the file.
 
 From a terminal: `tools/oslink.py fx install EFFECT.osfx` (and `fx` to list them, `fx delete`, `fx restore`).
 
+### From the effects library
+
+The [Open Stomp effects library](https://open-stomp.dev/firmware/effects-library) collects effects that don't come
+with the firmware, written by anyone and checked before they're published. Open Stomp Manager 0.12.1 or newer lists
+them on its **Modules** page under **Available**, every one the pedal doesn't have yet, each with **Install**:
+one click downloads it, checks it and installs it as above. When the library has a newer version of an effect you
+have, it shows **Update**.
+
+The Manager's update channel (**Settings > About > Updates**) chooses what you see: **Stable** lists the library's
+newest release, **Beta** also lists effects added since. The Manager carries a copy of the library from when it was
+built, so this works without a network too. To add your own effect to the library, see
+[Contribute](https://open-stomp.dev/contribute/effects).
+
 The pedal checks a file before it stores it and refuses one that is damaged, made for another firmware version, or
 needs more memory than its block has. It doesn't ask who made an effect: anyone can install anything. A module runs
 in a sandbox, so a faulty one can't crash the pedal. If one misbehaves (it crashes, takes too long or makes no

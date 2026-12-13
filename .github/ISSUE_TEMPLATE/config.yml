@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/JackMechem/open-stomp-firmware/discussions
+    about: How do I…? Is it possible to…? Ask here, or share an idea before it becomes a feature request.
+  - name: User guide and FAQ
+    url: https://open-stomp.dev/firmware/faq
+    about: Most questions are answered in the guide. Start with the FAQ.
+  - name: Open Stomp Manager (the desktop app)
+    url: https://github.com/JackMechem/open-stomp-manager/issues
+    about: Problems with the app itself go in its own repository.
+  - name: Effects library
+    url: https://github.com/JackMechem/open-stomp-effects/issues
+    about: Problems with an effect from the library (Bit Crusher, Ring Modulator…).
+  - name: Security problem
+    url: https://github.com/JackMechem/open-stomp-firmware/security/advisories/new
+    about: Report security problems privately, not as an issue.

@@ -1,0 +1,37 @@
+name: Feature request
+description: An idea for something the firmware could do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Not sure yet, or want to talk it over first? Start a
+        [discussion](https://github.com/JackMechem/open-stomp-firmware/discussions) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: What it should do, from a player's point of view.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What you're trying to do that you can't today, or what it would make easier.
+    validations:
+      required: true
+  - type: dropdown
+    id: pedal
+    attributes:
+      label: Which pedal do you play?
+      multiple: true
+      options:
+        - Dual Stomp Lite
+        - Dual Stomp
+        - Tiny Stomp
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Other pedals or apps that do this well, sketches, links.

@@ -1,0 +1,55 @@
+name: Bug report
+description: Something on the pedal doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the [FAQ](https://open-stomp.dev/firmware/faq) and the
+        [open issues](https://github.com/JackMechem/open-stomp-firmware/issues) first.
+  - type: dropdown
+    id: pedal
+    attributes:
+      label: Pedal
+      options:
+        - Dual Stomp Lite
+        - Dual Stomp
+        - Tiny Stomp
+        - Other (say which below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version and build
+      description: On the pedal, Settings > Info. Also in Open Stomp Manager's top bar.
+      placeholder: "1.1.0 build 92"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. A photo of the screen helps.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. Load preset 05
+        2. Add a Split to the chain
+        3. …
+  - type: input
+    id: manager
+    attributes:
+      label: Open Stomp Manager version, if you used it
+      placeholder: "0.12.1 on Windows 11"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: >-
+        For a sound problem, which blocks and models the preset uses. You can attach the preset
+        (Open Stomp Manager > preset > Export) or a short recording.

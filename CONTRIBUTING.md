@@ -250,6 +250,11 @@ The website's docs follow the same split: [open-stomp.dev](https://open-stomp.de
 stable release, and [open-stomp.dev/beta/](https://open-stomp.dev/beta/) the guide from `main`. A guide change
 appears in the beta docs once it is merged, and in the stable docs with the next stable release.
 
+## Code of conduct and security
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Found a security problem? Please report it
+privately, as [SECURITY.md](SECURITY.md) explains, not in an issue.
+
 ## Licence
 
 Open Stomp is GPL-3.0-only (`LICENSE`). `flasher/` is MIT or Apache-2.0, at your option, like the Manager and
