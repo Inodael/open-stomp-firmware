@@ -46,15 +46,15 @@ arising from its use. If you are not comfortable with that, don't install it.
 
 ### Entering update mode
 
-1. Switch the pedal off and **unplug the USB cable**.
-2. **Hold both footswitches.**
-3. Plug the USB cable in (and switch the pedal on), and keep holding for about two seconds.
+1. Connect the pedal to the computer with the USB cable, and switch it off.
+2. **Hold both footswitches**, and switch the pedal on.
+3. Keep holding them for a second or two after it is on.
 
 The screen shows the update screen, not Open Stomp. **The USB cable must be plugged in at power-on**: on the Dual
 Stomp and the Tiny Stomp, switching on from the battery with both footswitches held starts Open Stomp as usual (the
-pedal's own boot program, from SORAN, only enters update mode with USB power). With the cable left in and the
-switch turned off, a battery pedal may not really power off; unplug the cable too. The Dual Stomp Lite has no battery:
-plugging the cable in is its power-on.
+pedal's own boot program, from SORAN, only enters update mode with USB power). It reads the footswitches only for a
+moment right at power-on: hold them before switching on, and let go only once the pedal is on. If it starts Open Stomp
+anyway, switch off and try again.
 
 The pedal starts with **Open Stomp** and the version on the screen. Next: [the controls](controls.md), and
 [your own amp models and IRs](amp-models-and-irs.md).
