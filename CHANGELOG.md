@@ -8,6 +8,18 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 [Betas](https://open-stomp.dev/firmware/install#betas)). This page lists what each stable version brings, and under
 **Betas** what came in which beta.
 
+## [Unreleased]
+
+### Fixed
+
+- The overload guard (Settings > Chain) now knows what an installed effect module costs, from the cost measured when
+  the module was built. Before, it counted any installed module as its kind's first factory type (a Chorus, a Room
+  reverb), so a heavy module could be switched on with the DSP already near its limit. The DSP then took almost all
+  of the processor and the screen stopped updating, which the pedal reported as a HANG. Probably what happened in
+  [#34](https://github.com/JackMechem/open-stomp-firmware/issues/34).
+- The HANG screen (and its saved record) now shows the DSP load, so a pedal that was overloaded can be told apart from
+  one that was stuck.
+
 ## [1.1.1] - 2026-12-12
 
 Build 95. A fix for the Tiny Stomp.

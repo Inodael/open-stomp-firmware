@@ -93,6 +93,8 @@ static void tv_sync(int i)                                 /* block i's row -> i
         }
         tv_ui[i] = (float)pos;
         tv_seen[i] = (int16_t)pos;
+        const struct fxreg *g = cur >= (int32_t)OSFX_NUM_BASE ? fxreg_find(tv_kind[i], cur) : 0;   /* (the guard's cost) */
+        ovl_mcost[tv_x[i] < 0 ? tv_kind[i] : DSP_X0 + tv_x[i]] = g ? (float)g->cost / OVL_INSTR_PCT : 0.0f;
     }
 }
 __attribute__((noipa)) static void tv_poll(void) { for (int i = 0; i < TV_N; i++) tv_sync(i); }   /* (every pass) */

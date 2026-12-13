@@ -3024,10 +3024,15 @@ if "command" in sym and "accept_upload" in sym:
     chorus_def = struct.unpack_from("<f", m3, 128 + 32 * 0 + 24)[0]
     check("app (v77): 'mod_type <num>' picks it: the Type row's last place, its knobs at their defaults",
           getf("mod_type") == num and fl(tvu + 4) == 9.0 and mk1[0] == chorus_def, f"{getf('mod_type')} {fl(tvu + 4)} {mk1}")
+    mcost = fl(sym["ovl_mcost"] + 4 * 5)                   # (issue #34: the Mod block, instance 5)
+    check("app: the overload guard costs an installed module by its file's own cost (instructions / 2000), not as the "
+          "kind's first factory type", abs(mcost - struct.unpack_from("<I", m3, 44)[0] / 2000.0) < 1e-3 and mcost > 0,
+          f"{mcost}")
     setf("mod_m0", 0.77)
     cmd("preset_save 9 Module Preset")
     setf("mod_type", 2); setf("mod_m0", 0.0); call("tv_poll")
-    check("app (v77): the row follows the type (Flanger: place 2)", fl(tvu + 4) == 2.0, str(fl(tvu + 4)))
+    check("app (v77): the row follows the type (Flanger: place 2); a factory type: the guard's own table again",
+          fl(tvu + 4) == 2.0 and fl(sym["ovl_mcost"] + 4 * 5) == 0.0, str(fl(tvu + 4)))
     cmd("preset 9"); call("tv_poll"); call("x_poll")
     check("app (v77): a preset keeps the module's number and its knobs", getf("mod_type") == num and abs(getf("mod_m0") - 0.77) < 1e-6
           and fl(tvu + 4) == 9.0, f"{getf('mod_type')} {getf('mod_m0')}")

@@ -538,8 +538,15 @@ static int dr_on;                                          /* the main loop's vi
  * slow. A preset change is not guarded: the preset ran when it was saved, and the costs' sum is above its real load. */
 #define OVL_LIMIT 92.0f
 static int ovl_t(float v, int n) { int t = (int)(v + 0.5f); return t >= 0 && t < n ? t : 0; }
+/* An installed module's cost, by instance (0: none, a factory type: the tables below). The main loop sets it from the
+ * module file's own measured cost (tools/osfx.py: instructions per block; OVL_INSTR_PCT of them are about 1 % of the
+ * DSP, on the high side), fxtypes.h tv_sync. Before (issue #34), an installed module was costed as its kind's first
+ * factory type, so a heavy one passed the guard and the DSP could take nearly all of the CPU. */
+#define OVL_INSTR_PCT 2000.0f
+static volatile float ovl_mcost[NINST];
 static float ovl_cost(int inst)                            /* (the audio interrupt: its tables ITCM_RO) */
 {
+    if (ovl_mcost[inst] > 0.0f) return ovl_mcost[inst];
     static const float ITCM_RO od[10] = {10.4f, 2.4f, 2.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f, 10.4f};
     static const float ITCM_RO eq[3] = {0.7f, 0.6f, 1.0f};
     static const float ITCM_RO mod[9] = {0.9f, 0.6f, 0.8f, 1.4f, 1.7f, 0.7f, 1.1f, 0.8f, 2.0f};
@@ -3151,6 +3158,8 @@ struct crash_rec {
     uint32_t magic, kind, exc, frame[8];   /* kind 0 fault, 1 hang; frame: r0 r1 r2 r3 r12 lr pc xpsr */
     uint32_t cfsr, hfsr, mmfar, bfar, icsr, shcsr, iabr[5], ms, ua_rec, ua_play, ua_fifo;
     uint32_t build, code_bad, code_first, code_last, code_got, code_want;   /* the code in ITCM vs flash */
+    uint32_t dsp10;                        /* the DSP load the main loop last measured, tenths of % (issue #34: a hang
+                                              at a high load can be the main loop starved, not stuck) */
 };
 
 static void crash_fill(struct crash_rec *r, uint32_t kind, const uint32_t *frame, uint32_t exc)
@@ -3161,6 +3170,7 @@ static void crash_fill(struct crash_rec *r, uint32_t kind, const uint32_t *frame
     r->bfar = REG32(0xE000ED38u); r->icsr = REG32(0xE000ED04u); r->shcsr = REG32(0xE000ED24u);
     for (int i = 0; i < 5; i++) r->iabr[i] = REG32(0xE000E300u + 4u * (uint32_t)i);   /* active interrupts */
     r->ms = main_ms;
+    r->dsp10 = ovl_load10;
     struct usb_audio_stats ua;
     usb_audio_get_stats(&ua);
     r->ua_rec = ua.rec; r->ua_play = ua.play; r->ua_fifo = ua.play_fifo;
@@ -3205,9 +3215,12 @@ static void crash_draw(const struct crash_rec *r, const char *l1, const char *l2
     o = put(o, " play "); o = fmt_u(o, r->ua_play); o = put(o, " fifo "); fmt_u(o, r->ua_fifo);
     lcd_text(4, 22 + 18 * 5, b, wh, bg, 1);
     o = put(b, "build "); o = fmt_u(o, r->build); o = put(o, "  code ");
-    if (r->code_bad == ~0u) put(o, "not checked");
-    else if (!r->code_bad) put(o, "intact");
-    else { o = put(o, "CHANGED: "); o = fmt_u(o, r->code_bad); put(o, " words"); }
+    if (r->code_bad && r->code_bad != ~0u) { o = put(o, "CHANGED: "); o = fmt_u(o, r->code_bad); put(o, " words"); }
+    else {                                                 /* (room for the DSP load: issue #34) */
+        o = put(o, r->code_bad ? "not checked" : "intact");
+        if (r->dsp10 <= 1000u) { o = put(o, "  dsp "); o = fmt_u(o, (r->dsp10 + 5u) / 10u); put(o, "%"); }   /* (an
+                                                              older record: none) */
+    }
     lcd_text(4, 22 + 18 * 6, b, r->code_bad && r->code_bad != ~0u ? red : wh, bg, 1);
     if (r->code_bad && r->code_bad != ~0u) {
         o = fmt_hex(b, r->code_first); o = put(o, ".."); fmt_hex(o, r->code_last);
