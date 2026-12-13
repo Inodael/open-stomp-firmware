@@ -2987,6 +2987,15 @@ __attribute__((noinline)) static void command(const char *c)
         o = buf; *o = 0;
         goto done;
     }
+    if ((r = word(c, "crashtest"))) {                     /* build 93: test the crash / hang screens on purpose. hang:
+                                                             the main loop stops (the hang watch shows and saves it
+                                                             after 2 s); fault: an undefined instruction (the fault handler) */
+        const char *a = *r ? r + 1 : r;
+        if (word(a, "hang")) { out_write("ok crashtest hang\r\n"); for (;;) { } }
+        if (word(a, "fault")) { out_write("ok crashtest fault\r\n"); __builtin_trap(); }
+        o = put(o, "err crashtest hang|fault");
+        goto done;
+    }
     if (word(c, "version")) {                             /* v63: ok version <MAJOR.MINOR.PATCH> build <n> model=<n> */
         o = put(o, "ok version " FW_VERSION " build "); o = fmt_u(o, FW_BUILD);
         o = put(o, " model="); o = fmt_u(o, (uint32_t)hw_model);
@@ -2996,7 +3005,7 @@ __attribute__((noinline)) static void command(const char *c)
         o = put(o, "params:");
         for (unsigned i = 0; i < NKEYS; i++) { ROOM(); *o++ = ' '; o = put(o, keys[i].key); }
         out_write(buf); o = buf;                           /* (the usage text below: the whole of buf) */
-        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | datawrite <offset> <len> <crc32>");
+        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | datawrite <offset> <len> <crc32>");
         goto done;
     }
     o = put(o, "? "); o = put(o, c);
@@ -3245,15 +3254,18 @@ static void hang_watch(const uint32_t *frame, uint32_t exc_return)
     crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
 }
 
-/* At start: a saved record is shown until the edit knob is pressed, then erased. */
-static void crash_show_saved(void)
+/* At start: a saved record is shown until the edit knob is pressed, then erased. (Build 93: the knob's own pin,
+ * bt_pin, which tiny_setup sets: build 92 read the Lite's pin, which floats low on the Tiny Stomp, so the screen there
+ * never went away, and USB, started after it, never came up. noipa: tests.) */
+__attribute__((noipa)) static void crash_show_saved(void)
 {
     static struct crash_rec r;
     if (!flash_ok || flash_read(CRASH_OFF, &r, sizeof r) || r.magic != CRASH_MAGIC) return;
     crash_draw(&r, "(saved from the last run)", "Press the edit knob to continue.");
-    while (!pin_low(KEY_EDIT_PORT, KEY_EDIT_BIT)) { }                   /* (released at start: wait for a press) */
+    uint32_t port = bt_pin[BT_EDIT].port, bit = bt_pin[BT_EDIT].bit;
+    while (!pin_low(port, bit)) { }                                     /* (released at start: wait for a press) */
     delay_ms(30);
-    while (pin_low(KEY_EDIT_PORT, KEY_EDIT_BIT)) { }
+    while (pin_low(port, bit)) { }
     flash_erase_4k(CRASH_OFF);
 }
 

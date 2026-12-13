@@ -8,6 +8,18 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 [Betas](https://open-stomp.dev/firmware/install#betas)). This page lists what each stable version brings, and under
 **Betas** what came in which beta.
 
+## [Unreleased]
+
+### Fixed
+
+- Tiny Stomp: a saved CRASH or HANG screen shown at start can now be cleared with the edit knob. Before, the screen
+  waited on a button the Tiny Stomp doesn't have, so the pedal never got past it (and didn't show up on USB);
+  installing the firmware again from update mode was the only way out. ([#35](https://github.com/JackMechem/open-stomp-firmware/issues/35))
+
+### Added
+
+- USB command `crashtest hang|fault`: shows the HANG or CRASH screen on purpose, to test it.
+
 ## [1.1.0] - 2026-12-12
 
 Build 92. The biggest update yet. Use it with Open Stomp Manager 0.12.1 or newer to see all of it in the app.

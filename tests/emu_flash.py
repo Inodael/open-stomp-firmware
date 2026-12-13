@@ -2250,6 +2250,22 @@ if "command" in sym and "accept_upload" in sym:
     check("app (v63): 'version' = version.mk's VERSION and BUILD; vector words 10 / 13 hold them",
           re.fullmatch(r"ok version %s build %s model=\d" % (re.escape(vv), vb), vr) is not None
           and rd(40) == vmaj << 16 | vmin << 8 | vpat and rd(52) == int(vb), f"{vr!r} {rd(40):#x} {rd(52)}")
+    # build 94: 'crashtest hang' replies, then stops the main loop (here: the emulation stops at its reply); a wrong
+    # or missing word is an error (build 93 never saw the word after the space)
+    ct_bad = [reply("crashtest"), reply("crashtest boom")]
+    ct_pc = {"last": 0, "loop": 0}
+    def ct_spin(uc, a_, sz_, d_):                      # (the main loop stopped: one instruction branching to itself)
+        if a_ == ct_pc["last"]:
+            ct_pc["loop"] = 1; uc.reg_write(UC_ARM_REG_PC, STOP | 1); uc.emu_stop()   # (as if it returned)
+        ct_pc["last"] = a_
+    a_c = sym["command"] & ~1
+    hk_ct = mu.hook_add(UC_HOOK_CODE, ct_spin, begin=a_c, end=a_c + 0x4000)
+    mu.ctl_remove_cache(a_c, a_c + 0x4000)
+    ct_hang = reply("crashtest hang")
+    mu.hook_del(hk_ct)
+    check("app (build 94): 'crashtest hang' is recognised (it replies, then the main loop stops); others are errors",
+          ct_bad == ["err crashtest hang|fault"] * 2 and ct_hang == "ok crashtest hang" and ct_pc["loop"],
+          f"{ct_bad} {ct_hang!r} {ct_pc}")
     # v64: screen mirroring: 'fbsum' = 30 FNV-1a checksums of the 8-line bands, 'fb 3 2' = bands 3..4 as base64 RGB565
     import base64
     FBA = 0x80000000
@@ -2769,6 +2785,23 @@ if "command" in sym and "accept_upload" in sym:
           and cw == 1 and ccw == 0xFFFFFFFF and lite_knob == 0 and rd(sym["vol_ch"]) == 12 and rd(sym["bat_ch"]) == 7
           and gd1 & 0x00018400 == 0x00018400 and gd1 & 0x00BA4000 == 0 and gd2 >> 25 & 1 and ex_on == 0,
           f"{d_(p0, p1)} {d_(p1, p2)} {d_(p2, p3)} {d_(p3, p4)} cw {cw} ccw {ccw:#x} lite {lite_knob} gdir {gd1:#x} {gd2:#x} exp {ex_on}")
+    # build 93: a saved crash record, shown at start, goes away with the Tiny Stomp's own knob press (GPIO1_20), the
+    # Lite's knob pin (GPIO2_24) floating low there (build 92 waited on it for ever: no screen change, no USB)
+    mu.mem_write(BUF2, bytes(64)); call("crash_fill", BUF, 1, BUF2, 0); call("crash_save", BUF)
+    saved_ = struct.unpack_from("<I", bytes(flash[0xF5A000:0xF5A004]))[0]
+    knob_ = {"n": 0}
+    def knob_read(uc, acc, a, size, v, d):                 # GPIO1_DR: released, pressed, then released again
+        knob_["n"] += 1
+        n_ = knob_["n"]
+        wr(G1, 0xFFFFFFFF & ~(1 << 20) if 20 <= n_ < 40 else 0xFFFFFFFF)
+    hk_ = mu.hook_add(UC_HOOK_MEM_READ, knob_read, begin=G1, end=G1 + 3)
+    wr(G2, 0)                                              # (the Lite's knob pin: low, as it floats on the Tiny)
+    call("crash_show_saved")
+    mu.hook_del(hk_)
+    gone_ = struct.unpack_from("<I", bytes(flash[0xF5A000:0xF5A004]))[0]
+    check("app (build 93): on the Tiny Stomp a saved crash record goes away with its own knob press (GPIO1_20), not "
+          "the Lite's pin (low there)", saved_ == 0x3243534F and knob_["n"] >= 40 and gone_ == 0xFFFFFFFF,
+          f"saved {saved_:#x} reads {knob_['n']} after {gone_:#x}")
     # 8n. v62: knob only (the Tiny): Settings shows Menu after Footswitches, not Buttons / Footswitch lights; Home's
     # menu icon (after the preset name) opens the menu; a row picked closes it, then does it; a hold is Back (Home: the
     # menu; a block tile: still moves it); the Name page's hold: Store / Delete letter / Back to the list (on its slot);
