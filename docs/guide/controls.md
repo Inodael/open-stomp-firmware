@@ -31,7 +31,8 @@ buttons do is on the screen instead:
   Drums** and **This preset: save, chain**.) On
   the Name page, hold the knob for **Store the preset**, **Delete letter** and **Back to the list**.
 - **Blocks on and off.** Open the block's page and press its top card, or use a footswitch in Stomp mode.
-- **Updating the firmware.** Update mode is the same as on the other pedals: hold both footswitches while powering on.
+- **Updating the firmware.** Update mode is the same as on the other pedals: hold both footswitches while plugging in
+  the USB cable (see [Entering update mode](install.md#entering-update-mode)).
 
 ![The Tiny Stomp's Home: the menu icon selected](images/tiny-home.png) ![The menu](images/tiny-menu.png)
 

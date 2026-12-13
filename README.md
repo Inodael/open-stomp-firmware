@@ -75,7 +75,7 @@ open an issue with what you found.
 Install [Open Stomp Manager](https://github.com/JackMechem/open-stomp-manager/releases) **0.11 or newer**, connect the
 pedal (on SORAN's firmware V1.1.1) over USB and open **Install** (Settings > Firmware). The Manager downloads the
 newest release, backs up the pedal's flash (your way back to stock), runs the safety check against that backup, and
-installs the file through the pedal's update mode (power off, hold both footswitches, power on). Later updates go the
+installs the file through the pedal's update mode (unplugged and off, hold both footswitches, plug the USB cable in and power on: [details](docs/guide/install.md#entering-update-mode)). Later updates go the
 same way and keep your presets, settings, NAM models and IRs.
 
 **Betas:** new features come out first as pre-releases (`1.1.0-beta.1`, marked *Pre-release* on
@@ -106,7 +106,7 @@ The same steps with the tools in this repository. You need Python 3, Rust and [N
    `python3 -I tools/mkupdate.py solo firmware/build/v7-ui.bin -o open-stomp.bin`
 3. **Check it** against your backup. It must end with `PASS: safe to flash.`
    `python3 -I tools/stompflash.py --backup my-backup.bin check open-stomp.bin`
-4. **Enter update mode** (power off, hold both footswitches, power on) and check that the pedal answers:
+4. **Enter update mode** (unplugged and off, hold both footswitches, plug the USB cable in and power on: [details](docs/guide/install.md#entering-update-mode)) and check that the pedal answers:
    `python3 -I tools/stompflash.py --backup my-backup.bin info`
 5. **Flash.** It runs the check again and asks you to type `FLASH`:
    `python3 -I tools/stompflash.py --backup my-backup.bin flash open-stomp.bin`

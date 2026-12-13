@@ -72,7 +72,8 @@ or Reverb in its chain cuts them. **Settings > Chain > Tails across presets** ch
 - On Linux, the Manager needs USB access: see [USB access on Linux](install.md#usb-access-on-linux).
 - On Windows, right after installing: see [If something goes wrong](install.md#if-something-goes-wrong).
 - A pedal powered on with both footswitches held is in update mode: it is then a different device, for installing
-  only. Power it off and on without holding them.
+  only. Power it off and on without holding them. Entering it needs the USB cable plugged in at power-on: see
+  [Entering update mode](install.md#entering-update-mode).
 - Open Stomp Manager can also connect over Bluetooth (installing firmware and effects needs USB).
 
 ### MIDI doesn't do anything

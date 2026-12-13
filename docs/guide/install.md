@@ -41,8 +41,20 @@ arising from its use. If you are not comfortable with that, don't install it.
    - **a full backup of the pedal's flash** (16 MB, read-only, a few minutes). It is your way back to stock, and the
      safety check is made against it. Keep it private: it holds your unit's identifiers.
    - **the safety check**: the install only goes ahead if it passes;
-   - **update mode:** power the pedal off, hold both footswitches, and power it on;
+   - **update mode:** see [Entering update mode](#entering-update-mode) just below;
    - **the install** itself (a few seconds), then a power-cycle.
+
+### Entering update mode
+
+1. Switch the pedal off and **unplug the USB cable**.
+2. **Hold both footswitches.**
+3. Plug the USB cable in (and switch the pedal on), and keep holding for about two seconds.
+
+The screen shows the update screen, not Open Stomp. **The USB cable must be plugged in at power-on**: on the Dual
+Stomp and the Tiny Stomp, switching on from the battery with both footswitches held starts Open Stomp as usual (the
+pedal's own boot program, from SORAN, only enters update mode with USB power). With the cable left in and the
+switch turned off, a battery pedal may not really power off; unplug the cable too. The Dual Stomp Lite has no battery:
+plugging the cable in is its power-on.
 
 The pedal starts with **Open Stomp** and the version on the screen. Next: [the controls](controls.md), and
 [your own amp models and IRs](amp-models-and-irs.md).
@@ -105,8 +117,8 @@ package (`services.udev.packages`), not `services.udev.extraRules`: those come a
 - **The pedal doesn't start Open Stomp, or crashes:** update mode still works. Install a known-good Open Stomp
   release, or go back to stock.
 - **The screen says "Update incomplete. Power on holding both footswitches, then flash again."** The install didn't
-  finish (the app and its fonts don't match). Do just that: power off, hold both footswitches, power on, and install
-  again with the Manager.
+  finish (the app and its fonts don't match). [Enter update mode](#entering-update-mode) and install again with the
+  Manager.
 - **A CRASH or HANG screen** (red title, numbers below): see
   [The pedal shows a CRASH or HANG screen](faq.md#the-pedal-shows-a-crash-or-hang-screen).
 - **The Manager doesn't find the pedal on Windows after an install:** Windows may still use what it remembered about
