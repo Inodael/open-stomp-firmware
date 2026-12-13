@@ -19,6 +19,8 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
   [#34](https://github.com/JackMechem/open-stomp-firmware/issues/34).
 - The HANG screen (and its saved record) now shows the DSP load, so a pedal that was overloaded can be told apart from
   one that was stuck.
+- USB command `ui cw` / `ui ccw` without a count turns the knob one step again. It turned it by none, so the turn
+  buttons on the Manager's Screen page did nothing ([Manager #56](https://github.com/JackMechem/open-stomp-manager/issues/56)).
 
 ## [1.1.1] - 2026-12-12
 

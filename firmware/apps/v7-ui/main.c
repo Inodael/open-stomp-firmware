@@ -2494,10 +2494,11 @@ __attribute__((noinline)) static void command(const char *c)
         goto done;
     }
     if ((r = word(c, "ui"))) {
-        float n = 1;
         const char *a;
-        if ((a = word(r + 1, "cw"))) { parse_float(a, &n); rem_turn += (int)n; }
-        else if ((a = word(r + 1, "ccw"))) { parse_float(a, &n); rem_turn -= (int)n; }
+        int dir = (a = word(r + 1, "cw")) ? 1 : (a = word(r + 1, "ccw")) ? -1 : 0;
+        float n;
+        if (dir) rem_turn += dir * (parse_float(a, &n) ? (int)n : 1);   /* (no count: one step. Before, none: the
+                                                              Manager's Screen page didn't turn, Manager issue #56) */
         else if (word(r + 1, "press")) rem_press = 1;
         else if (word(r + 1, "back")) rem_back = 1;
         else if (word(r + 1, "sys")) rem_sys = 1;

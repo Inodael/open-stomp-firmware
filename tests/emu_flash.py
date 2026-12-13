@@ -484,6 +484,12 @@ if "command" in sym and "accept_upload" in sym:
     lo3, hi3 = LO + 2 * 0x4000, LO + 3 * 0x4000
     check("app: 'save 3' writes slot 3 (index 2) only", st["ops"] and all(lo3 <= a and a + n <= hi3 for _, a, n, _w in st["ops"]))
     check("app: slot 3 holds the upload", bytes(flash[lo3:lo3 + len(img2)]) == img2)
+    turns = []
+    for c_ in ("ui cw", "ui ccw", "ui cw 3", "ui ccw 2"):
+        wr(sym["rem_turn"], 0); cmd(c_); turns.append(rd(sym["rem_turn"]) - (1 << 32 if rd(sym["rem_turn"]) >> 31 else 0))
+    wr(sym["rem_turn"], 0)
+    check("app: 'ui cw' / 'ui ccw' turn one step without a count (Manager issue #56), n steps with one", turns == [1, -1, 3, -2],
+          str(turns))
     def label(pk, i):                                  # as slot_label() makes it
         si = rd(pk + PK_SLOT) + SI * i
         name = bytes(mu.mem_read(si + 16, 48)).split(b"\0")[0].decode()
