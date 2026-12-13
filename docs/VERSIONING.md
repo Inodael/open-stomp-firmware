@@ -43,10 +43,13 @@ only on its Beta update channel. The final release is tagged `v1.1.0` on a later
 
 ## Making a release
 
-1. Set `VERSION`, bump `BUILD`, build into `firmware/build<BUILD>` (`make OUT=build63 build63/v7-ui.bin`), run the tests.
-2. `mkupdate.py solo`, named as it prints: `open-stomp-<VERSION>.bin` (one file for every model since build 68;
+1. Add the version to [CHANGELOG.md](../CHANGELOG.md) (features, changes and fixes, in plain words: it is also the
+   site's [Changelog](https://open-stomp.dev/firmware/changelog) page). A beta adds its line under **Betas** of the
+   coming version.
+2. Set `VERSION`, bump `BUILD`, build into `firmware/build<BUILD>` (`make OUT=build63 build63/v7-ui.bin`), run the tests.
+3. `mkupdate.py solo`, named as it prints: `open-stomp-<VERSION>.bin` (one file for every model since build 68;
    builds 63..67 had a `-dual` and a `-tiny` file).
-3. Tag the commit `v<VERSION>` (a beta: `v<VERSION>-beta.<N>`) and push the tag: the workflow (`.github/workflows/firmware.yml`) builds the file,
+4. Tag the commit `v<VERSION>` (a beta: `v<VERSION>-beta.<N>`) and push the tag: the workflow (`.github/workflows/firmware.yml`) builds the file,
    checks it and makes a draft release with the file, its SHA-256 and the manifest. Compare the SHA-256 with your
    own build or flash the draft's file, fill in the release notes (a beta's start from
    `.github/release-notes-beta.md`, with a "What's new" to write), then publish the release.

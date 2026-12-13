@@ -8,4 +8,4 @@ BUILD = 92
 MIN_MANAGER = 0.11.0
 #   RECOMMENDED_MANAGER  the Manager this firmware was made for (it shows all of its features); older ones from
 #   MIN_MANAGER on still install it, and say some features may not show. Also in the manifest.
-RECOMMENDED_MANAGER = 0.12.1-beta.2
+RECOMMENDED_MANAGER = 0.12.1

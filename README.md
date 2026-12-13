@@ -54,7 +54,7 @@ the desktop app for Linux, macOS and Windows, which also installs the firmware, 
 the pedal's screen, and backs up the pedal's data.
 
 How to play it: the **[user guide](docs/guide/README.md)**, with pictures of every screen (also at
-[open-stomp.dev/firmware](https://open-stomp.dev/firmware/)).
+[open-stomp.dev/firmware](https://open-stomp.dev/firmware/)). What's new in each version: the **[changelog](CHANGELOG.md)**.
 
 ## Supported pedals
 

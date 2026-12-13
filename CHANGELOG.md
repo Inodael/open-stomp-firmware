@@ -1,0 +1,111 @@
+# Changelog
+
+What's new in each version of the Open Stomp firmware: new features, changes and fixes. Every release, with its
+update file, is also on [GitHub Releases](https://github.com/JackMechem/open-stomp-firmware/releases). On the pedal,
+**Settings > Info** shows the version you have and its build number.
+
+New features come out first in betas: pre-releases like `1.1.0-beta.1`, for trying things early (see
+[Betas](https://open-stomp.dev/firmware/install#betas)). This page lists what each stable version brings, and under
+**Betas** what came in which beta.
+
+## [1.1.0] - 2026-12-12
+
+Build 92. The biggest update yet. Use it with Open Stomp Manager 0.12.1 or newer to see all of it in the app.
+
+### Added
+
+- **Effect modules.** Every OD/FX, Mod, Delay and Reverb type is now a module: a small effect file the pedal loads
+  only when a block uses it, so an effect that isn't in the chain uses no memory or processor.
+  - **Install** more effects from Open Stomp Manager's **Modules** page: from the
+    [effects library](https://github.com/JackMechem/open-stomp-effects) (Bit Crusher, Ring Modulator and Auto Swell
+    to start), or a `.osfx` file anyone can write with the [effect SDK](https://open-stomp.dev/firmware/sdk).
+  - **Delete** effects, built-in ones too, and put them back. Installing or deleting one only affects the blocks
+    that play it.
+  - See [Effect modules](https://open-stomp.dev/firmware/effect-modules).
+- **Stereo output** (**Settings > Audio > Output**).
+  - Chorus, Rotary, Mod Delay and every reverb play in real stereo; the delays and Tremolo pass stereo through.
+  - The chain is mono until its first stereo effect.
+  - Mod, Delay and Reverb (and OD/FX playing a stereo module) have their own **Output** row: Mono turns off that one
+    effect's stereo spread.
+- **Split**: a block for Free chains that opens two rows playing side by side, mixed back by its Merge with a **Level**
+  and **Pan** for each row. With Stereo output you get one row per side. Up to four blocks per row.
+- **Mixer** (**Settings > Mixer**, a button of your own, or the Tiny Stomp's menu). Faders:
+  - **This preset**: a volume for each preset, -24 to +12 dB, saved with it and separate from the master knob.
+  - **Guitar**: the chain's sound, down to Off. The looper and USB recording still get the full guitar.
+  - **Playback**, **Looper** and **Drums**.
+- **Level meters** (**Settings > Display > Level meters**, Off to start).
+  - Each block's input and output show on its Home tile and its page.
+  - Home shows the preset's output.
+  - Each Mixer fader has a meter.
+- **Fitted Filter amp engine**: a lighter version of a NAM model, made by Open Stomp Manager, that uses about a quarter
+  of the processor. The Amp's **Engine** row switches between it and the full model, also per scene.
+- **Cab Length**: play 43, 21, 11 or 5 ms of the IR instead of all of it, for less processor. **Settings > Amp and
+  Cab** sets what a new Amp or Cab starts with.
+- **Delay Sync**: each Delay follows the tempo (**Tempo**, the default) or keeps its own time (**Own**).
+- **Tails across presets** (**Settings > Chain**): delay repeats and reverb tails ring on into the next preset
+  (**Ring out**), stop (**Cut**), or behave as before.
+- **Expression pedal mapping** (full Dual Stomp).
+  - **Settings > Expression pedal** shows what each slot drives.
+  - To map a slot to any control, press **Slot A** or **Slot B**, select the control and rock the pedal.
+  - Each mapped slot gets **heel** and **toe** values and **Clear**.
+- **The guide** covers every setting and screen, with an [FAQ](https://open-stomp.dev/firmware/faq).
+
+### Changed
+
+Each has a setting that brings back the old way (see
+[Switches back to the old way](https://open-stomp.dev/firmware/settings#switches-back-to-the-old-way)).
+
+- The output is **Stereo**. **Settings > Audio > Output: Mono** sends the same sound to both jacks, as before.
+- Delay and reverb tails ring on across presets. **Settings > Chain > Tails across presets: As before** brings back
+  the old way.
+- A preset loaded after you've tapped a tempo takes that tempo instead of its saved delay time. **Settings > MIDI >
+  Delays at a load: Keep saved time** keeps the saved time.
+
+### Fixed
+
+- A preset change had two short silences; now it has one.
+- The drums were silent all the time while the tuner's output was set to **Mute**. Now they're muted only while the
+  tuner is open.
+
+### Betas
+
+- **1.1.0-beta.1** (build 82): effect modules, stereo output, the Fitted Filter engine, Cab Length, one silence per
+  preset change.
+- **1.1.0-beta.2** (build 87): Split, Stereo/Mono per block, Delay Sync.
+- **1.1.0-beta.3** (build 92): the Mixer, level meters, Tails across presets, expression pedal mapping, the drums fix.
+
+## [1.0.1] - 2026-12-11
+
+Build 72.
+
+### Fixed
+
+- Long replies to text commands over USB and Bluetooth (`help`, `settings`) ran past the end of their buffer. Asking
+  for the settings right after a restore, while many were not yet saved, could crash the pedal.
+
+## [1.0.0] - 2026-12-11
+
+Build 71. The first public release, for the Dual Stomp Lite, Dual Stomp and Tiny Stomp, in one update file:
+
+- **Sound**:
+  - a Neural Amp Modeler (NAM) amp, with up to 100 models on the pedal;
+  - an IR cab with low and high cut, with up to 100 IRs;
+  - 10 OD/FX types, a gate, parametric, 6-band and 10-band EQ, 9 modulation types, 5 delays, 5 reverbs, a wah and a
+    global EQ.
+- **Chain**: the 8 classic blocks in a fixed order, or a free chain per preset of up to 12 blocks in any order.
+- **Presets**: 100, with 4 scenes each, switched without a gap.
+- **Playing live**: footswitch modes (Presets, Scenes, Stomp), tap tempo, a tuner, coloured footswitch lights.
+- **Looper and drums**:
+  - a looper with record, overdub, undo and redo, about 140 s;
+  - a drum machine with 15 patterns.
+- **Control**:
+  - USB and Bluetooth MIDI: program change, assignable CCs, MIDI learn, MIDI clock;
+  - the expression pedal on the full Dual Stomp;
+  - any action on any button or combination of buttons.
+- **Audio**: a USB audio interface (record the processed sound, play back from the computer) and Bluetooth audio
+  playback.
+- **Safety**: DSP load on screen, overload protection and a guard when adding blocks.
+
+[1.1.0]: https://github.com/JackMechem/open-stomp-firmware/releases/tag/v1.1.0
+[1.0.1]: https://github.com/JackMechem/open-stomp-firmware/releases/tag/v1.0.1
+[1.0.0]: https://github.com/JackMechem/open-stomp-firmware/releases/tag/v1.0.0
