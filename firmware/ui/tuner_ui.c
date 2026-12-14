@@ -42,22 +42,11 @@ static int fresh = 1;
 static float phase;
 static uint32_t last_ms;
 
-static uint32_t hu(uint32_t h, uint32_t v) { for (int i = 0; i < 4; i++, v >>= 8) h = (h ^ (v & 255u)) * 16777619u; return h; }
-static int iround(float f) { return f >= 0 ? (int)(f + 0.5f) : -(int)(-f + 0.5f); }
 static float absf(float f) { return f < 0 ? -f : f; }
-static char *put(char *o, const char *s) { while (*s) *o++ = *s++; *o = 0; return o; }
-static char *put_u(char *o, uint32_t v)
-{
-    char t[11]; int n = 0;
-    do { t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
-    while (n) *o++ = t[--n];
-    *o = 0;
-    return o;
-}
 static char *put_fix(char *o, float v, int dec)        /* signed, dec decimals (0..2) */
 {
-    int p = dec == 2 ? 100 : dec == 1 ? 10 : 1, t = iround(absf(v) * (float)p);
-    o = put_u(o, (uint32_t)(t / p));
+    int p = dec == 2 ? 100 : dec == 1 ? 10 : 1, t = ui_iround(absf(v) * (float)p);
+    o = ui_put_u(o, (uint32_t)(t / p));
     if (dec) { *o++ = '.'; if (dec == 2) *o++ = (char)('0' + t / 10 % 10); *o++ = (char)('0' + t % 10); }
     *o = 0;
     return o;
@@ -87,9 +76,9 @@ static void draw_head(const struct ui_tuner *t)
     const struct ui_theme *T = ui_theme_now();
     lcd_fill(0, 0, LCD_W, HDR_H, T->panel);
     lcd_text_aa(10, 1, "TUNER", T->accent, T->panel, &font_small);
-    char b[24], *o = put(b, "A4 ");
-    o = put_u(o, (uint32_t)iround(t->a4));
-    put(o, " Hz");
+    char b[24], *o = ui_put(b, "A4 ");
+    o = ui_put_u(o, (uint32_t)ui_iround(t->a4));
+    ui_put(o, " Hz");
     const char *out = t->mute ? "MUTED" : "DI";
     int wo = lcd_text_width(out, &font_small), wb = lcd_text_width(b, &font_small);
     lcd_text_aa(LCD_W - 10 - wo, 1, out, t->mute ? RED : T->dim, T->panel, &font_small);
@@ -120,7 +109,7 @@ static void draw_note(const struct ui_tuner *t)
     static const uint8_t sharp[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
     int k = ((t->note % 12) + 12) % 12, oct = t->note / 12 - 1;
     char l[2] = {nm[k], 0}, ob[4];
-    put_u(ob, (uint32_t)(oct < 0 ? 0 : oct));
+    ui_put_u(ob, (uint32_t)(oct < 0 ? 0 : oct));
     uint16_t col = !t->live ? T->dim : absf(c) <= IN_TUNE ? GREEN : T->text;
     int wl = lcd_text_width(l, &font_note), ws = sharp[k] ? lcd_text_width("#", &font_big) : 0;
     int wo = lcd_text_width(ob, &font_big), side = ws > wo ? ws : wo;
@@ -137,7 +126,7 @@ static void needle(float xc, int y, int h, float w, uint16_t c, uint16_t bg)
     for (int x = (int)a - 1; x <= (int)b + 1; x++) {
         float l = (float)x > a ? (float)x : a, r = (float)(x + 1) < b ? (float)(x + 1) : b, cv = r - l;
         if (cv <= 0.0f) continue;
-        lcd_fill(x, y, 1, h, ui_mix(bg, c, iround(cv * 16.0f)));
+        lcd_fill(x, y, 1, h, ui_mix(bg, c, ui_iround(cv * 16.0f)));
     }
 }
 static float cents_x(float c) { return (float)SC_X0 + (c + 50.0f) * (float)(SC_X1 - SC_X0) / 100.0f; }
@@ -147,10 +136,10 @@ static void draw_meter(const struct ui_tuner *t)
     const struct ui_theme *T = ui_theme_now();
     uint16_t pn = T->panel;
     ui_rbox(6, MET_Y, LCD_W - 12, MET_H, 8, pn, T->bg);
-    int z0 = iround(cents_x(-IN_TUNE)), z1 = iround(cents_x(IN_TUNE));
+    int z0 = ui_iround(cents_x(-IN_TUNE)), z1 = ui_iround(cents_x(IN_TUNE));
     lcd_fill(z0, MET_Y + 4, z1 - z0 + 1, MET_H - 8, ui_mix(pn, GREEN, 4));   /* the in-tune zone */
     for (int c = -50; c <= 50; c += 10) {
-        int x = iround(cents_x((float)c)), big = c == 0 || c == 50 || c == -50;
+        int x = ui_iround(cents_x((float)c)), big = c == 0 || c == 50 || c == -50;
         lcd_fill(x - (c == 0), MET_Y + 4, 1 + (c == 0) * 2, big ? 12 : 7, c == 0 ? T->text : T->dim);
         lcd_fill(x, MET_Y + MET_H - (big ? 16 : 11), 1, big ? 12 : 7, c == 0 ? T->text : T->dim);
     }
@@ -170,10 +159,10 @@ static void draw_strobe(const struct ui_tuner *t)
         float d = (float)i - phase;
         d -= STR_P * (float)(int)(d / STR_P);
         if (d < 0.0f) d += STR_P;
-        float h = 0.5f * STR_P, cv = 0.0f, a = d, b = d + 1.0f;
-        cv += (b < h ? b : h) - (a > 0.0f ? a : 0.0f) > 0.0f ? (b < h ? b : h) - (a > 0.0f ? a : 0.0f) : 0.0f;
+        float h = 0.5f * STR_P, b = d + 1.0f, in = (b < h ? b : h) - d;   /* (d: 0 .. STR_P) */
+        float cv = in > 0.0f ? in : 0.0f;
         cv += b > STR_P ? (b - STR_P < h ? b - STR_P : h) : 0.0f;   /* (wrapping into the next period) */
-        row[i] = ui_mix(dark, light, iround(cv * 16.0f));
+        row[i] = ui_mix(dark, light, ui_iround(cv * 16.0f));
     }
     lcd_window(STR_X, STR_Y, STR_W, STR_H);
     for (int j = 0; j < STR_H; j++)
@@ -191,12 +180,12 @@ static void draw_read(const struct ui_tuner *t)
     }
     char b[24], *o = b;
     float c = t->cents;
-    *o++ = iround(c * 10.0f) < 0 ? '-' : iround(c * 10.0f) > 0 ? '+' : ' ';
+    *o++ = ui_iround(c * 10.0f) < 0 ? '-' : ui_iround(c * 10.0f) > 0 ? '+' : ' ';
     o = put_fix(o, c, 1);
-    put(o, " cents");
+    ui_put(o, " cents");
     lcd_text_aa(12, RD_Y, b, t->live ? state_col(c) : T->dim, T->bg, &font_body);
     o = put_fix(b, t->hz, t->hz < 100.0f ? 2 : 1);
-    put(o, " Hz");
+    ui_put(o, " Hz");
     lcd_text_aa(LCD_W - 12 - lcd_text_width(b, &font_body), RD_Y, b, T->dim, T->bg, &font_body);
 }
 
@@ -205,7 +194,7 @@ void ui_tuner_open(void) { fresh = 1; }
 void ui_tuner_draw(const struct ui_tuner *t, uint32_t ms)
 {
     const struct ui_theme *T = ui_theme_now();
-    uint32_t th = hu(hu(hu(hu(hu(hu(2166136261u, T->bg), T->panel), T->accent), T->text), T->dim), T->track);
+    uint32_t th = ui_hash(ui_hash(ui_hash(ui_hash(ui_hash(ui_hash(2166136261u, T->bg), T->panel), T->accent), T->text), T->dim), T->track);
     static uint32_t th_drawn;
     if (th != th_drawn) { fresh = 1; th_drawn = th; }      /* another theme: everything again */
     if (fresh) {
@@ -225,15 +214,15 @@ void ui_tuner_draw(const struct ui_tuner *t, uint32_t ms)
     }
     int cls = !t->valid ? 0 : !t->live ? 1 : absf(t->cents) <= IN_TUNE ? 2 : absf(t->cents) <= CLOSE ? 3 : 4;
     int side = t->valid && t->live && absf(t->cents) > IN_TUNE ? (t->cents < 0 ? 1 : 2) : 0;
-    uint32_t h = hu(hu(th, (uint32_t)iround(t->a4)), t->mute);
+    uint32_t h = ui_hash(ui_hash(th, (uint32_t)ui_iround(t->a4)), t->mute);
     if (h != h_head) { draw_head(t); h_head = h; }
-    h = hu(hu(hu(hu(th, (uint32_t)cls), (uint32_t)side), (uint32_t)(t->valid ? t->note : -1)), t->live);
+    h = ui_hash(ui_hash(ui_hash(ui_hash(th, (uint32_t)cls), (uint32_t)side), (uint32_t)(t->valid ? t->note : -1)), t->live);
     if (h != h_note) { draw_note(t); h_note = h; }
-    h = hu(hu(th, (uint32_t)cls), (uint32_t)(t->valid ? iround(cents_x(t->cents) * 16.0f) : -1));
+    h = ui_hash(ui_hash(th, (uint32_t)cls), (uint32_t)(t->valid ? ui_iround(cents_x(t->cents) * 16.0f) : -1));
     if (h != h_met) { draw_meter(t); h_met = h; }
-    h = hu(hu(th, (uint32_t)cls), (uint32_t)iround(phase * 16.0f));
+    h = ui_hash(ui_hash(th, (uint32_t)cls), (uint32_t)ui_iround(phase * 16.0f));
     if (h != h_str) { draw_strobe(t); h_str = h; }
-    h = hu(hu(hu(th, (uint32_t)cls), (uint32_t)(t->valid ? iround(t->cents * 10.0f) : 99999)),
-           (uint32_t)(t->valid ? iround(t->hz * 100.0f) : 0));
+    h = ui_hash(ui_hash(ui_hash(th, (uint32_t)cls), (uint32_t)(t->valid ? ui_iround(t->cents * 10.0f) : 99999)),
+           (uint32_t)(t->valid ? ui_iround(t->hz * 100.0f) : 0));
     if (h != h_read) { draw_read(t); h_read = h; }
 }

@@ -102,6 +102,10 @@ int flash_program(uint32_t off, const void *data, uint32_t len)
     return 0;
 }
 uint32_t flash_refused(void) { return refused; }
+int flash_same(uint32_t off, const void *data, uint32_t len)
+{
+    return off < FLASH_SIZE && len <= FLASH_SIZE - off && !memcmp(flash + off, data, len);
+}
 
 /* ---- the screen: lcd.c's framebuffer mode, without the panel ------------------------------------------------- */
 static uint16_t fb[LCD_W * LCD_H];

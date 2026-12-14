@@ -286,7 +286,7 @@ class Pedal:
         self.mu.mem_write(SCR + 128, struct.pack("<iiBBBBBBxx", 78, 3950, 0, 0, 0, 0, 0, 0))   # on battery, 78 %
         self.call("ui_power", SCR + 128)
         self.call("ui_refresh")
-        self.call("ui_footer", -180, self.dsp_load())
+        self.call("ui_footer", self.dsp_load())
 
     def dsp_load(self):
         """A DSP load to show: about what the pedal shows for these blocks (Amp ~50 %, Cab ~20 %, the rest little)."""

@@ -270,7 +270,7 @@ int main(int argc, char **argv)
     const char *dir = argc > 1 ? argv[1] : ".";
     struct ui_power pw = {62, 3905, 1, 1, 1, 0, 1};      /* (v49: Bluetooth connected: its logo) */
     pnames[3] = "Fuzz Lead";
-    ui_power(&pw); ui_footer(-240, 712);
+    ui_power(&pw); ui_footer(712);
     ui_init(blocks, NBLOCKS); ui_set_presets(&ui_p); ui_set_chain(pos); ui_set_settings(groups, 8); ui_set_info(info);
     od_type = 8; amp_model = 9;
     p_load(3); drive_on = 0; ui_input(0, 0, 0);                            shot(dir, "01-home");

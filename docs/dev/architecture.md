@@ -86,7 +86,7 @@ All paths are under `firmware/` unless they start with `tools/`, `tests/` or `do
 
 | File | What it holds |
 |---|---|
-| `main.c` | The parameters and their defaults; `keys[]` (every preset parameter: key name, range, type); presets and scenes; the Settings variables, their rows (`g_*` tables, `LABELS` lists), the groups (`groups_def[]`) and `skeys[]` (every setting's key and range); the control layer (`ctl_*`); MIDI in; tap tempo; the USB commands (`command()`); the audio interrupt's `proc()`; `main()` and the main loop |
+| `main.c` | The parameters and their defaults; `keys[]` (every preset parameter: key name, range, type); presets and scenes; the Settings variables, their rows (`g_*` tables, `LABELS` lists), the groups (`groups_def[]`) and `skeys[]` (every setting's key and range); the control layer (`ctl_*`); MIDI in; tap tempo; the audio interrupt's `proc()`; `main()` and the main loop's steps (`link_poll`, `inputs_poll`) |
 | `blocks.h` | Each block's page: its rows (`struct ui_param`), the OD/FX, EQ, Mod, Delay and Reverb types' names and controls |
 | `chain.h` | The free chain: copies of blocks, the Wah, the Split, adding and removing |
 | `fxtypes.h` | The effect blocks' Type rows, from the registry of factory and installed modules |
@@ -94,6 +94,9 @@ All paths are under `firmware/` unless they start with `tools/`, `tests/` or `do
 | `lights.h` | The footswitch lights' colours and PWM |
 | `ccmap.h` | Assignable MIDI CCs and MIDI learn |
 | `expr.h` | The Dual Stomp's expression pedal |
+| `commands.h` | The USB / Bluetooth command line (`command()`); a feature's own commands are in its header (`cc_usb`, `chain_usb`, `btn_usb`, `fsl_usb`) |
+| `crash.h` | Crash and hang records: saved to flash, drawn on the screen, read back over USB |
+| `info.h` | Settings > Info |
 | `usb_descriptors.c` | USB descriptors (serial, audio, MIDI) |
 
 `apps/v0-lights` to `apps/v6-usb` are the bring-up steps that first ran code on the pedal (lights, screen, meters,
@@ -211,13 +214,15 @@ Manager, and the firmware doesn't change.
 
 A new factory type (one built into the firmware) touches many places: the engine (`dsp/od_fx.h` or
 `dsp/fx_types.h`), the type counts in `dsp/fx_engine.h`, `tools/fxmods.py` (its name, id and test values), `main.c`
-(its keys and the type's range), `blocks.h` (its name and page), `chain.h` (the copies' type counts), the harness
+(its keys and its knob array's new row), `blocks.h` (its name, its page and the type count: `OD_TYPES`, `MOD_N`,
+`DLY_N` or `REV_N`; a build-time check fails if a knob array and its count disagree), the harness
 checks, the guide and the Manager. To find every place, search for an existing type of the same block, for example
 `git grep -n Detune`. A factory module's id (`os.<name>`) is stored in presets: never change one once released.
 
 ### Add a USB command
 
-Add it to `command()` in `main.c` (the `if (word(c, "..."))` blocks) and to the `help` reply at its end. Replies
+Add it to `command()` in `commands.h` (the `if (word(c, "..."))` blocks), or, for a feature with its own header, to
+that header's `*_usb` function, and to the `help` reply at the end of `command()`. Replies
 start with `ok`, or with `?` or `err` and the usage. The Manager's side is `app/src-tauri/src/fw_proto.rs`.
 `tools/pedal_pty.py` passes commands straight to `command()`, so a new command works there too.
 

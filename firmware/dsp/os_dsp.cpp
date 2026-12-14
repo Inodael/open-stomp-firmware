@@ -60,14 +60,6 @@ struct Gate {
         k_att = 1.0f / (0.001f * fs);                     /* gain opens in ~1 ms */
         k_rel = 1.0f / (0.080f * fs);                     /* closes in ~80 ms */
     }
-    inline float tick(float x, float thr_open, float thr_close) {
-        float a = x < 0 ? -x : x;
-        env = a > env ? a : env + (a - env) * k_env_rel;
-        if (env > thr_open) open = 1;
-        else if (env < thr_close) open = 0;
-        g += (open - g) * (open > g ? k_att : k_rel);
-        return x * g;
-    }
     inline float gain(float x, float thr_open, float thr_close) {   /* (stereo: detect on the mix, gain for both) */
         float a = x < 0 ? -x : x;
         env = a > env ? a : env + (a - env) * k_env_rel;
@@ -76,6 +68,7 @@ struct Gate {
         g += (open - g) * (open > g ? k_att : k_rel);
         return g;
     }
+    inline float tick(float x, float thr_open, float thr_close) { return x * gain(x, thr_open, thr_close); }
 };
 
 daisysp::DcBlock dc;
@@ -323,6 +316,28 @@ int slot_of(int inst)                                      /* an instance's engi
 
 void fx_run2(int s, FxSlot &f, int32_t t, bool on, const float *k, const Ctx &c, int state, bool mono);
 
+/* a type change: the old engine (y: its right side, or none) fades out over 8 ms, then the new one is asked for */
+void fx_switch(int s, FxSlot &f, int32_t t, bool on, const float *k, const Ctx &c, float *y)
+{
+    const int n = c.n;
+    if (!f.out) { f.out = true; f.g = 1.0f; }
+    for (int i = 0; i < n; i++) fx_dry[i] = pre[i];
+    if (y) for (int i = 0; i < n; i++) fx_dry_r[i] = preR[i];
+    if (!fxh_process(s, pre, y, n, on, k, c.k_ctl, flags_of(f))) {
+        for (int i = 0; i < n; i++) pre[i] = fx_dry[i];
+        if (y) for (int i = 0; i < n; i++) preR[i] = fx_dry_r[i];
+    }
+    float g0 = f.g, g1 = g0 - (float)n / (0.008f * fs_);
+    if (g1 < 0.0f) g1 = 0.0f;
+    for (int i = 0; i < n; i++) {
+        float g = g0 + (g1 - g0) * (float)(i + 1) * c.inv;
+        pre[i] = fx_dry[i] + (pre[i] - fx_dry[i]) * g;
+        if (y) preR[i] = fx_dry_r[i] + (preR[i] - fx_dry_r[i]) * g;
+    }
+    f.g = g1;
+    if (g1 <= 0.0f) { f.out = false; fxh_want(s, f.kind, t); f.want = t; }
+}
+
 /* an engine instance, in place on pre[]: type t (as the params give it), its knobs k */
 void fx_run(int inst, bool on, float type, const float *k, const Ctx &c)
 {
@@ -339,17 +354,8 @@ void fx_run(int inst, bool on, float type, const float *k, const Ctx &c)
     /* (build 83: in a row of the Split, or switched to Mono, a stereo engine plays mono) */
     if (stereo_out) { fx_run2(s, f, t, on, k, c, st, in_row || c.p->st_mono[inst] != 0); return; }
     if (st != FXH_READY) return;                           /* loading, or it failed: dry */
-    if (t == f.want && !f.out) { fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, flags_of(f)); return; }
-    /* a type change: the old engine fades out (8 ms), then the new one is made */
-    if (!f.out) { f.out = true; f.g = 1.0f; }
-    for (int i = 0; i < c.n; i++) fx_dry[i] = pre[i];
-    if (!fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, flags_of(f)))
-        for (int i = 0; i < c.n; i++) pre[i] = fx_dry[i];
-    float g0 = f.g, g1 = g0 - (float)c.n / (0.008f * fs_);
-    if (g1 < 0.0f) g1 = 0.0f;
-    for (int i = 0; i < c.n; i++) pre[i] = fx_dry[i] + (pre[i] - fx_dry[i]) * (g0 + (g1 - g0) * (float)(i + 1) * c.inv);
-    f.g = g1;
-    if (g1 <= 0.0f) { f.out = false; fxh_want(s, f.kind, t); f.want = t; }
+    if (t == f.want && !f.out) fxh_process(s, pre, nullptr, c.n, on, k, c.k_ctl, flags_of(f));
+    else fx_switch(s, f, t, on, k, c, nullptr);
 }
 /* fx_run with the stereo output: a stereo engine plays both sides (the chain turns stereo here if it wasn't), a mono
  * one (or none: loading, failed) the mix, to both sides, the chain mono after it. Where that changes while the chain
@@ -379,24 +385,7 @@ void fx_run2(int s, FxSlot &f, int32_t t, bool on, const float *k, const Ctx &c,
     float *y = two ? preR : nullptr;
     if (ready) {
         if (t == f.want && !f.out) fxh_process(s, pre, y, n, on, k, c.k_ctl, flags_of(f));
-        else {                                             /* a type change: the old engine fades out (8 ms), then the new one */
-            if (!f.out) { f.out = true; f.g = 1.0f; }
-            for (int i = 0; i < n; i++) fx_dry[i] = pre[i];
-            if (y) for (int i = 0; i < n; i++) fx_dry_r[i] = preR[i];
-            if (!fxh_process(s, pre, y, n, on, k, c.k_ctl, flags_of(f))) {
-                for (int i = 0; i < n; i++) pre[i] = fx_dry[i];
-                if (y) for (int i = 0; i < n; i++) preR[i] = fx_dry_r[i];
-            }
-            float g0 = f.g, g1 = g0 - (float)n / (0.008f * fs_);
-            if (g1 < 0.0f) g1 = 0.0f;
-            for (int i = 0; i < n; i++) {
-                float g = g0 + (g1 - g0) * (float)(i + 1) * c.inv;
-                pre[i] = fx_dry[i] + (pre[i] - fx_dry[i]) * g;
-                if (y) preR[i] = fx_dry_r[i] + (preR[i] - fx_dry_r[i]) * g;
-            }
-            f.g = g1;
-            if (g1 <= 0.0f) { f.out = false; fxh_want(s, f.kind, t); f.want = t; }
-        }
+        else fx_switch(s, f, t, on, k, c, y);
     }
     if (around) {                                          /* the sides around it, narrowing */
         for (int i = 0; i < n; i++) {
@@ -506,16 +495,11 @@ void eq_run(osfx::Eq &l, osfx::Eq &r, int live, float *x, float *xr, int n, bool
     if (two) r.process(xr, n, on, t, k, kc);
     r_live[live] = two;
 }
+/* (st is never set with the mono output: then eq_run is the left side alone, as before stereo) */
 void st_eq(const Ctx &c)
 {
     const dsp_params *p = c.p;
-    int t = (int)(p->eq_type + 0.5f);
-    if (stereo_out) {
-        eq_run(eq, X->eq_r, 0, pre, st ? preR : nullptr, c.n, p->eq_on > 0.5f, t >= 0 && t < EQ_TYPES ? t : EQT_PARAM,
-               p->eq_k, c.k_ctl);
-        return;
-    }
-    eq.process(pre, c.n, p->eq_on > 0.5f, t >= 0 && t < EQ_TYPES ? t : EQT_PARAM, p->eq_k, c.k_ctl);
+    eq_run(eq, X->eq_r, 0, pre, st ? preR : nullptr, c.n, p->eq_on > 0.5f, tidx(p->eq_type, EQ_TYPES), p->eq_k, c.k_ctl);
 }
 
 void st_mod(const Ctx &c)
@@ -549,11 +533,7 @@ void run_inst(int inst, const Ctx &c)
     const dsp_params::dsp_x &x = c.p->x[i];
     bool on = x.on > 0.5f;
     switch (DSP_XKIND(i)) {
-    case 4:
-        if (stereo_out)
-            eq_run(X->eq[i - 2], X->xeq_r[i - 2], i, pre, st ? preR : nullptr, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl);
-        else X->eq[i - 2].process(pre, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl);
-        break;
+    case 4: eq_run(X->eq[i - 2], X->xeq_r[i - 2], i, pre, st ? preR : nullptr, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl); break;
     case 8: if (st) to_mono(c.n); wah.run(pre, c.n, x, c.k_ctl, c.inv); break;   /* v60e (mono) */
     default: fx_run(inst, on, x.type, x.k, c); break;      /* OD/FX, Mod, Delay (k[4]: its time), Reverb */
     }
@@ -681,17 +661,12 @@ static void cut_off(const dsp_params *p)                   /* v59e: (a preset ch
         }
     }
 }
-static void dsp_process_(const float *in, float *out, int n, const struct dsp_params *p)
+/* the chain p asks for: *want (the free chain, a valid order or the default), each entry's row; returns its length */
+static inline __attribute__((always_inline)) int wanted_chain(const dsp_params *p, const int8_t **want, int8_t *row)
 {
-    if (n > DSP_MAX_BLOCK) n = DSP_MAX_BLOCK;
-    fxh_tick();                                            /* (engines asked for: made, where the host does it here) */
-    float blk = (float)n / fs_;
-    Ctx c = {p, n, 1.0f / (float)n, blk / (blk + 0.010f), blk / (blk + 0.008f)};   /* ~10 ms / 8 ms per block */
-
-    /* chain order: duck, switch while silent, come back */
     static const int8_t def[DSP_BLOCKS] = {0, 1, 2, 3, 4, 5, 6, 7};
-    const int8_t *want = valid_order(p->order) ? p->order : def;
-    int want_n = DSP_BLOCKS;
+    const int8_t *w = valid_order(p->order) ? p->order : def;
+    int n = DSP_BLOCKS;
     if (p->chain_n > 0 && p->chain_n <= DSP_CHAIN) {        /* v58: the free chain (instances, each once) */
         uint32_t seen = 0;
         bool ok = true;
@@ -700,16 +675,63 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
             if (b < 0 || b >= DSP_INST || (seen >> b & 1u)) { ok = false; break; }
             seen |= 1u << b;
         }
-        if (ok) { want = p->chain; want_n = p->chain_n; }
-    } else if (p->chain_n < 0) want_n = 0;                  /* (an empty free chain) */
+        if (ok) { w = p->chain; n = p->chain_n; }
+    } else if (p->chain_n < 0) n = 0;                       /* (an empty free chain) */
     /* build 83: each entry's row: only the entries right after the Split (free chains) */
-    int8_t want_row[DSP_CHAIN];
-    for (int k = 0, in = 0; k < want_n && k < DSP_CHAIN; k++) {
-        int b = want[k], r = want != p->chain || b == DSP_X0 + DSP_SPLIT ? 0 : p->row[b];
+    for (int k = 0, in = 0; k < n && k < DSP_CHAIN; k++) {
+        int b = w[k], r = w != p->chain || b == DSP_X0 + DSP_SPLIT ? 0 : p->row[b];
         if (b == DSP_X0 + DSP_SPLIT) in = 1;
         else if (r != 1 && r != 2) in = 0;
-        want_row[k] = (int8_t)(in && (r == 1 || r == 2) ? r : 0);
+        row[k] = (int8_t)(in && (r == 1 || r == 2) ? r : 0);
     }
+    *want = w;
+    return n;
+}
+/* the chain in use, on pre[] (and preR[]); mt: the meters (NULL: none), pk: the signal's peak coming in. Returns the
+ * peak going out. */
+static inline __attribute__((always_inline)) float run_chain(const Ctx &c, float *mt, float pk)
+{
+    const int n = c.n;
+    for (int k = 0; k < chain_len; k++) {
+        if (chain[k] == DSP_X0 + DSP_SPLIT) {              /* build 83: its rows, then the Merge */
+            uint32_t t = cyc_now();
+            int e = split_begin(k, c), sb = chain[k];
+            prof_cur[sb] += cyc_now() - t;
+            if (mt) mtr_up(mt, DSP_MTR_IN(sb), pk);
+            if (e > 0) {
+                float ps = mt ? peak(pre, n, 0.0f) : 0.0f;  /* (each row starts from the Split's input) */
+                for (int r = 1; r <= 2; r++) {
+                    if (r == 2) split_row_b(c);
+                    pk = ps;
+                    for (int j = k + 1; j < e; j++) {
+                        if (chrow[j] != r) continue;
+                        t = cyc_now(); run_inst(chain[j], c); prof_cur[chain[j]] += cyc_now() - t;
+                        if (mt) { mtr_up(mt, DSP_MTR_IN(chain[j]), pk); pk = sig_peak(n); mtr_up(mt, DSP_MTR_OUT(chain[j]), pk); }
+                    }
+                }
+                t = cyc_now(); split_end(c); prof_cur[sb] += cyc_now() - t;
+                if (mt) pk = sig_peak(n);
+            }
+            if (mt) mtr_up(mt, DSP_MTR_OUT(sb), pk);
+            k = (e > 0 ? e : -e) - 1;
+            continue;
+        }
+        uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t;
+        if (mt) { mtr_up(mt, DSP_MTR_IN(chain[k]), pk); pk = sig_peak(n); mtr_up(mt, DSP_MTR_OUT(chain[k]), pk); }
+    }
+    return pk;
+}
+static void dsp_process_(const float *in, float *out, int n, const struct dsp_params *p)
+{
+    if (n > DSP_MAX_BLOCK) n = DSP_MAX_BLOCK;
+    fxh_tick();                                            /* (engines asked for: made, where the host does it here) */
+    float blk = (float)n / fs_;
+    Ctx c = {p, n, 1.0f / (float)n, blk / (blk + 0.010f), blk / (blk + 0.008f)};   /* ~10 ms / 8 ms per block */
+
+    /* chain order: duck, switch while silent, come back */
+    const int8_t *want;
+    int8_t want_row[DSP_CHAIN];
+    int want_n = wanted_chain(p, &want, want_row);
     bool change = want_n != chain_len;
     for (int k = 0; k < want_n && k < chain_len; k++) change |= want[k] != chain[k] || want_row[k] != chrow[k];
     const bool want_st = p->out_stereo > 0.5f;
@@ -742,34 +764,7 @@ static void dsp_process_(const float *in, float *out, int n, const struct dsp_pa
     if (d0 != 1.0f || d1 != 1.0f)                                           /* fade the chain's input too, so every block's */
         for (int i = 0; i < n; i++) pre[i] *= d0 + (d1 - d0) * (float)(i + 1) * c.inv;   /* input glides */
     /* build 92: the meters (p->meter): pk follows the signal; an instance's input is what the one before it left */
-    float *mt = p->meter, pk = mt ? sig_peak(n) : 0.0f;
-    for (int k = 0; k < chain_len; k++) {
-        if (chain[k] == DSP_X0 + DSP_SPLIT) {              /* build 83: its rows, then the Merge */
-            uint32_t t = cyc_now();
-            int e = split_begin(k, c), sb = chain[k];
-            prof_cur[sb] += cyc_now() - t;
-            if (mt) mtr_up(mt, DSP_MTR_IN(sb), pk);
-            if (e > 0) {
-                float ps = mt ? peak(pre, n, 0.0f) : 0.0f;  /* (each row starts from the Split's input) */
-                for (int r = 1; r <= 2; r++) {
-                    if (r == 2) split_row_b(c);
-                    pk = ps;
-                    for (int j = k + 1; j < e; j++) {
-                        if (chrow[j] != r) continue;
-                        t = cyc_now(); run_inst(chain[j], c); prof_cur[chain[j]] += cyc_now() - t;
-                        if (mt) { mtr_up(mt, DSP_MTR_IN(chain[j]), pk); pk = sig_peak(n); mtr_up(mt, DSP_MTR_OUT(chain[j]), pk); }
-                    }
-                }
-                t = cyc_now(); split_end(c); prof_cur[sb] += cyc_now() - t;
-                if (mt) pk = sig_peak(n);
-            }
-            if (mt) mtr_up(mt, DSP_MTR_OUT(sb), pk);
-            k = (e > 0 ? e : -e) - 1;
-            continue;
-        }
-        uint32_t t = cyc_now(); run_inst(chain[k], c); prof_cur[chain[k]] += cyc_now() - t;
-        if (mt) { mtr_up(mt, DSP_MTR_IN(chain[k]), pk); pk = sig_peak(n); mtr_up(mt, DSP_MTR_OUT(chain[k]), pk); }
-    }
+    float *mt = p->meter, pk = run_chain(c, mt, mt ? sig_peak(n) : 0.0f);
     fx_flags = fx_flags_tail = 0;
     /* build 92: the preset's volume (1 exactly at 0 dB: the output as before, sample for sample) */
     float v0 = s_vol, v1 = glide(v0, p->vol_db == 0.0f ? 1.0f : osm::pow10(clampf(p->vol_db, -60.0f, 24.0f) * 0.05f), c.k_ctl);

@@ -198,25 +198,17 @@ extern "C" int nam_validate(const void *blob, size_t len)
 
 extern "C" int nam_load(const void *blob, size_t len)
 {
-    if (nam_validate(blob, len)) return nam_validate(blob, len);
+    int e = nam_validate(blob, len);                             /* (everything below may rely on its checks) */
+    if (e) return e;
     const uint8_t *p = (const uint8_t *)blob;
     M.loaded = 0;
-    if (len < 60 || p[0] != 'O' || p[1] != 'S' || p[2] != 'N' || p[3] != 'M' || rd32(p + 4) != 1) return -1;
     int C = (int)rd32(p + 8), L = (int)rd32(p + 12), hk = (int)rd32(p + 16);
-    if (C < 1 || C > MAX_C || L < 1 || L > MAX_LAYERS || hk < 1 || hk > MAX_HEAD_K) return -2;
     M.C = C; M.L = L; M.head_k = hk;
     M.head_scale = rdf(p + 20); M.sample_rate = rdf(p + 24);
     for (int i = 0; i < 31; i++) M.name[i] = (char)p[28 + i];
     M.name[31] = 0;
     size_t off = 60 + (size_t)L * 12;
-    uint32_t nw = (uint32_t)C;                                   /* rechannel */
-    for (int l = 0; l < L; l++) {
-        uint32_t k = rd32(p + 60 + l * 12);
-        if (k < 1 || k > 64) return -3;
-        nw += k * C * C + C + C + C * C + C;
-    }
-    nw += (uint32_t)(hk * C + 1);
-    if (nw > (uint32_t)MAX_WEIGHTS || off + nw * 4 != len) return -4;
+    uint32_t nw = (uint32_t)(len - off) / 4;                     /* (the rest is exactly the weights) */
     for (uint32_t i = 0; i < nw; i++) weights[i] = rdf(p + off + 4 * i);
     n_weights = (nw + 1u) & ~1u;                                 /* (8-byte aligned history) */
     ring_pool = arena + n_weights;
@@ -234,7 +226,6 @@ extern "C" int nam_load(const void *blob, size_t len)
         ly.l1_w = w; w += C * C;
         ly.l1_b = w; w += C;
         uint32_t frames = (uint32_t)((ly.k - 1) * ly.d + MAXB);
-        if (n_weights + pool + frames * C > (uint32_t)ARENA) return -5;
         ly.ring = ring_pool + pool;
         ly.size = frames;
         ly.wp = 0;

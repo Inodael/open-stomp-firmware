@@ -96,10 +96,10 @@ void ui_settings_changed(void);
 void ui_splash(const char *line);
 /* Redraw whatever changed (parameters may change from footswitches, knobs or USB). */
 void ui_refresh(void);
-/* Status bar data, about every 100 ms: DSP load (tenths of a percent; red from 90 %). in_db10 is no longer shown.
+/* Status bar data, about every 100 ms: DSP load (tenths of a percent; red from 90 %).
  * With ui_power(): "USB" while a computer is connected, the Bluetooth logo while a device is, a bolt while
  * charging, the battery. */
-void ui_footer(int in_db10, int dsp_tenths);
+void ui_footer(int dsp_tenths);
 struct ui_power {
     int pct;                  /* battery level 0..100, -1 not known yet */
     int mv;                   /* battery voltage */
@@ -231,8 +231,6 @@ int ui_footswitch(int dir);
 /* A short message in the hint line (a then b), e.g. the preset a footswitch just loaded. */
 void ui_message(const char *a, const char *b);
 void ui_note(const char *a, const char *b, int scene);   /* as ui_message, but not over Home (it shows the preset / scene) */
-/* Output level (0..100 %), shown as text in the Home header. */
-void ui_level(int percent);
 /* "home:<sel>|preset", "<block>:<row>[:edit]" (also a Settings page such as "Global EQ:<row>"), "presets:<row>", "save:<row>", "name:<cursor>", "move:<position>",
  * "settings:<row>" (the group list), "settings:<group>.<row>[:edit]" or "settings:info" for status reports. */
 const char *ui_state(void);
@@ -260,6 +258,12 @@ const struct ui_theme *ui_theme_now(void);
 /* drawing helpers for such screens: a box with anti-aliased rounded corners on `out`; b..c by k / 16 (RGB565) */
 void ui_rbox(int x, int y, int w, int h, int r, uint16_t c, uint16_t out);
 uint16_t ui_mix(uint16_t b, uint16_t c, int k);
+/* text helpers for them: s, or v in decimal, at o (0-terminated; returns the end); f to the nearest int; one hash step
+ * (FNV-1a over v's four bytes: a part is redrawn when its hash changes) */
+char *ui_put(char *o, const char *s);
+char *ui_put_u(char *o, uint32_t v);
+int ui_iround(float f);
+uint32_t ui_hash(uint32_t h, uint32_t v);
 
 /* ---- the tuner screen (ui/tuner_ui.c): full screen, drawn while the UI is suspended ---- */
 struct ui_tuner {

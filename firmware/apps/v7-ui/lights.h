@@ -70,15 +70,15 @@ __attribute__((noipa)) static void looper_lights(uint32_t ms)   /* (tests call i
     default: light_lv(0, 1, FSC_BLUE); light_lv(1, 0, FSC_YELLOW); break;   /* empty */
     }
 }
+static int by_state(void) { return (sidx(&s_fs_mode) & 3) == 3 && s_fs_loopc > 0.5f; }   /* Looper mode, lights By state */
 static int fs_colour(int side)                             /* the colour of a side's light now */
 {
     if (s_fs_colmode > 0.5f) return FSC_YELLOW;            /* Colours: Yellow (as before) */
-    int m = sidx(&s_fs_mode) & 3;
-    if (m == 3 && s_fs_loopc > 0.5f) {                     /* Looper lights: By state: rec blue, play yellow, dub white */
+    if (by_state()) {                                      /* Looper lights: By state: rec blue, play yellow, dub white */
         if (LP.state == LOOP_DUB) return FSC_WHITE;
         return side ? FSC_YELLOW : LP.state == LOOP_REC ? FSC_BLUE : sidx(&s_fsc[3]);
     }
-    return sidx(&s_fsc[m]);
+    return sidx(&s_fsc[sidx(&s_fs_mode) & 3]);
 }
 /* every main-loop pass: the duties for the interrupt */
 __attribute__((noipa)) static void lights_update(uint32_t ms, uint32_t blink_l, uint32_t blink_r)   /* (tests) */
@@ -94,7 +94,7 @@ __attribute__((noipa)) static void lights_update(uint32_t ms, uint32_t blink_l, 
         light_set(1, v && (in || tun_rd.cents > 0.0f), !col ? FSC_YELLOW : in ? FSC_WHITE : FSC_YELLOW);
         return;
     }
-    if ((sidx(&s_fs_mode) & 3) == 3 && s_fs_loopc > 0.5f && s_fs_colmode < 0.5f) { looper_lights(ms); return; }
+    if (by_state() && s_fs_colmode < 0.5f) { looper_lights(ms); return; }
     light_set(0, fs_lit(0, ms - blink_l <= 150), fs_colour(0));
     light_set(1, fs_lit(1, ms - blink_r <= 150), fs_colour(1));
 }
@@ -136,8 +136,8 @@ __attribute__((noipa)) static uint16_t fs_tag_rgb(void)   /* (tests call it) */
     static const uint16_t rgb[FS_COLOURS] = {RGB565(255, 200, 40), RGB565(80, 140, 255), RGB565(235, 235, 235),
                                              RGB565(150, 200, 255), RGB565(255, 225, 150)};
     if (s_fs_colmode > 0.5f || s_fs_lights < 0.5f) return 0;
-    int m = sidx(&s_fs_mode) & 3, c = sidx(&s_fsc[m]);
-    if (m == 3 && s_fs_loopc > 0.5f)
+    int c = sidx(&s_fsc[sidx(&s_fs_mode) & 3]);
+    if (by_state())
         c = LP.state == LOOP_DUB ? FSC_WHITE : LP.state == LOOP_PLAY || LP.state == LOOP_STOP ? FSC_YELLOW : FSC_BLUE;
     return rgb[c >= 0 && c < FS_COLOURS ? c : 0];
 }

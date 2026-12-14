@@ -26,5 +26,6 @@ int flash_status(uint8_t sr[2]);                              /* status register
 int flash_read(uint32_t off, void *buf, uint32_t len);        /* anywhere */
 int flash_erase_4k(uint32_t off);                             /* writable range only, 4 KB aligned */
 int flash_program(uint32_t off, const void *data, uint32_t len); /* writable range only, erased first */
+int flash_same(uint32_t off, const void *data, uint32_t len); /* 1: the flash there holds data (read back) */
 uint32_t flash_refused(void);                                 /* calls refused by the range guard */
 extern volatile uint32_t flash_beat, flash_busy;              /* v69: progress of long work; a read / write under way */

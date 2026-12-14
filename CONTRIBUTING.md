@@ -143,6 +143,10 @@ Run steps 1 to 3 before you open a pull request.
   emulator. `firmware/harness/build/ui_preview <dir>` renders UI states with the desktop build of the UI.
 - **Use it from the Manager without a pedal.** `tools/pedal_pty.py` runs the firmware in the emulator behind a
   serial port that the Manager connects to (its first lines say how).
+- **Prove a refactor changes nothing.** `nix develop -c ../tests/dsp_exact.sh [REV]` (from `firmware/`) builds the
+  DSP chain from a git revision (default `HEAD`) and from your working tree, runs the same session through both
+  (mono and stereo, every effect type, a free chain with the Split) and compares the output byte for byte. For the
+  app as a whole, the build is reproducible: `cmp` two `v7-ui.bin` files.
 - **In a browser.** `firmware/sim/` builds the firmware for WebAssembly: the website's
   [Try it](https://open-stomp.dev/demo) page ([`firmware/sim/README.md`](firmware/sim/README.md)).
 

@@ -126,7 +126,7 @@ $(OUT)/libdsp.a: $(DSP_OBJ)
 USB_REQ = -Wl,--require-defined=tud_descriptor_device_cb -Wl,--require-defined=tud_descriptor_configuration_cb \
           -Wl,--require-defined=tud_descriptor_string_cb
 .SECONDEXPANSION:
-$(OUT)/%.elf: $$(if $$(filter v7-ui,$$*),$(OUT)/fxpack.o) $$(wildcard apps/$$*/*.c apps/$$*/*.h) ui/ui.h dsp/eq_design.h dsp/os_dsp.h dsp/tuner.h dsp/drums.h dsp/looper.h drivers/presets.h drivers/slots.h drivers/flash.h $(COMMON) apps/common/app.ld include/rt.h version.mk $(OUT)/libdrivers.a $(OUT)/libdsp.a $(OUT)/libusb.a
+$(OUT)/%.elf: $$(if $$(filter v7-ui,$$*),$(OUT)/fxpack.o) $$(wildcard apps/$$*/*.c apps/$$*/*.h) ui/ui.h dsp/eq_design.h dsp/os_math.h dsp/os_dsp.h dsp/tuner.h dsp/drums.h dsp/looper.h drivers/presets.h drivers/slots.h drivers/flash.h $(COMMON) apps/common/app.ld include/rt.h version.mk $(OUT)/libdrivers.a $(OUT)/libdsp.a $(OUT)/libusb.a
 	@mkdir -p $(OUT)
 	@mkdir -p $(OUT)/apps/$*
 	@# (v74: the app's own sources as objects, so app.ld can find apps/v7-ui/main.o's read-only data by name)

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <vector>
 #include "fx_types.h"
+#include "fx_v33.h"
 
 static const float FS = 48000.0f;
 static int fails = 0;

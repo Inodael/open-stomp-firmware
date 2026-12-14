@@ -62,7 +62,7 @@ static inline int rl_get(struct rl *r)
 int lcd_text_aa(int x, int y, const char *s, uint16_t fg, uint16_t bg, const struct lcd_font *f)
 {
     int w = lcd_text_width(s, f), h = f->height;
-    int end = x + w;
+    int end = x + w, pen0 = x < 0 ? x : 0;     /* pen0: the text's start relative to the clipped window */
     if (x < 0) { w += x; x = 0; }              /* (text starting off-screen is clipped, not shifted) */
     if (x + w > LCD_W) w = LCD_W - x;
     if (y < 0 || y + h > LCD_H || w <= 0) return end;
@@ -77,7 +77,7 @@ int lcd_text_aa(int x, int y, const char *s, uint16_t fg, uint16_t bg, const str
         for (int k = 0; k < RL_MAX && s[k]; k++) { rs[k].p = PX(f) + glyph(f, s[k])->off; rs[k].n = 0; rs[k].done = 0; }
     for (int row = 0; row < h; row++) {
         for (int i = 0; i < w; i++) cov[i] = 0;
-        int pen = end - lcd_text_width(s, f) - x;   /* pen relative to the clipped window */
+        int pen = pen0;
         for (const char *c = s; *c; c++) {
             const struct lcd_glyph *g = glyph(f, *c);
             int gy = row - g->y0;

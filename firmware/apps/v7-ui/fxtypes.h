@@ -21,11 +21,12 @@ static char tv_mname[TV_N][32];
 static __attribute__((section(".sdram"))) int32_t tv_list[4][FXREG_MAX];   /* by kind: the type values */
 static int tv_n[4];
 static uint32_t tv_gen;
+static const uint8_t tv_kinds[4] = {1, 5, 6, 7};          /* tv_list's rows: OD/FX, Mod, Delay, Reverb */
 static int tv_k(int kind) { return kind == 1 ? 0 : kind == 5 ? 1 : kind == 6 ? 2 : 3; }
 static int tv_of_x(int x) { for (int i = 4; i < TV_N; i++) if (tv_x[i] == x) return i; return -1; }
 static int32_t tv_val(int i) { float f = *tv_type[i]; return f >= (float)OSFX_NUM_BASE ? (int32_t)f : (int32_t)(f + 0.5f); }
 static volatile float *tv_knob(int i) { return tv_x[i] < 0 ? mk[i] : xk[tv_x[i]]; }
-static int tv_nfactory(int kind) { return kind == 1 ? OD_TYPES : kind == 5 ? 9 : 5; }
+static int tv_nfactory(int kind) { return kind == 1 ? OD_TYPES : kind == 5 ? MOD_N : kind == 6 ? DLY_N : REV_N; }
 
 static void tv_lists(void)
 {
@@ -45,7 +46,7 @@ static void tv_lists(void)
         }
     for (int k = 0; k < 4; k++)                            /* (no factory modules listed: the browser build) */
         if (!tv_n[k] || tv_list[k][0] >= (int32_t)OSFX_NUM_BASE) {
-            int nf = tv_nfactory(k == 0 ? 1 : k == 1 ? 5 : k == 2 ? 6 : 7);
+            int nf = tv_nfactory(tv_kinds[k]);
             for (int j = tv_n[k] - 1; j >= 0; j--) tv_list[k][j + nf] = tv_list[k][j];
             for (int j = 0; j < nf; j++) tv_list[k][j] = j;
             tv_n[k] += nf;
@@ -74,28 +75,26 @@ static const char *(*const tvt[TV_N])(int) = {tvt0, tvt1, tvt2, tvt3, tvt4, tvt5
 static void tv_sync(int i)                                 /* block i's row -> its type, its type -> the row */
 {
     if (tv_gen != fxreg_gen()) tv_lists();
-    {
-        int k = tv_k(tv_kind[i]), n = tv_n[k], ui = (int)(tv_ui[i] + 0.5f);
-        int32_t cur = tv_val(i);
-        if (tv_seen[i] >= 0 && ui != tv_seen[i] && ui >= 0 && ui < n && tv_list[k][ui] != cur) {   /* turned on the
-                                                              pedal (not before the first pass: a preset at power-on) */
-            cur = tv_list[k][ui];
-            *tv_type[i] = (float)cur;
-        }
-        int pos = -1;
-        for (int j = 0; j < n && pos < 0; j++) if (tv_list[k][j] == cur) pos = j;
-        tv_miss[i] = pos < 0;
-        if (pos < 0) {
-            const struct fxreg *g = fxreg_find(tv_kind[i], cur);
-            char *o = put(tv_mname[i], g ? g->name : "Missing");
-            if (g) put(o, " (deleted)");
-            pos = n;
-        }
-        tv_ui[i] = (float)pos;
-        tv_seen[i] = (int16_t)pos;
-        const struct fxreg *g = cur >= (int32_t)OSFX_NUM_BASE ? fxreg_find(tv_kind[i], cur) : 0;   /* (the guard's cost) */
-        ovl_mcost[tv_x[i] < 0 ? tv_kind[i] : DSP_X0 + tv_x[i]] = g ? (float)g->cost / OVL_INSTR_PCT : 0.0f;
+    int k = tv_k(tv_kind[i]), n = tv_n[k], ui = (int)(tv_ui[i] + 0.5f);
+    int32_t cur = tv_val(i);
+    if (tv_seen[i] >= 0 && ui != tv_seen[i] && ui >= 0 && ui < n && tv_list[k][ui] != cur) {   /* turned on the
+                                                          pedal (not before the first pass: a preset at power-on) */
+        cur = tv_list[k][ui];
+        *tv_type[i] = (float)cur;
     }
+    int pos = -1;
+    for (int j = 0; j < n && pos < 0; j++) if (tv_list[k][j] == cur) pos = j;
+    tv_miss[i] = pos < 0;
+    if (pos < 0) {
+        const struct fxreg *g = fxreg_find(tv_kind[i], cur);
+        char *o = put(tv_mname[i], g ? g->name : "Missing");
+        if (g) put(o, " (deleted)");
+        pos = n;
+    }
+    tv_ui[i] = (float)pos;
+    tv_seen[i] = (int16_t)pos;
+    const struct fxreg *g = cur >= (int32_t)OSFX_NUM_BASE ? fxreg_find(tv_kind[i], cur) : 0;   /* (the guard's cost) */
+    ovl_mcost[tv_x[i] < 0 ? tv_kind[i] : DSP_X0 + tv_x[i]] = g ? (float)g->cost / OVL_INSTR_PCT : 0.0f;
 }
 __attribute__((noipa)) static void tv_poll(void) { for (int i = 0; i < TV_N; i++) tv_sync(i); }   /* (every pass) */
 

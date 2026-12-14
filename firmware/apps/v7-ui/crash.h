@@ -1,0 +1,159 @@
+/* Crash and hang records: saved to flash, shown on the screen, read back over USB. Included by main.c. */
+
+/* ---- crash and hang records ----------------------------------------------------------------------
+ * A fault (startup.c's fault handler calls app_fault_report) or a hang (the main loop shows no sign of life for
+ * 2 s while the SAI interrupt keeps running) is saved to one flash sector and drawn on the screen. The screen may
+ * not work at that moment (a fault on the LCD bus), so the next boot shows the saved record before USB starts and
+ * waits for the edit knob. */
+#define CRASH_OFF   0x00F5A000u            /* a free 4 KB sector of the writable tail (presets.h, slots.h) */
+#define CRASH_MAGIC 0x3243534Fu            /* "OSC2" */
+#define APP_FLASH   0x00040000u            /* the app in flash (custom-only: where the boot program copies from) */
+extern const uint32_t __image_end[];       /* app.ld: the end of the loaded image in ITCM (= its length) */
+struct crash_rec {
+    uint32_t magic, kind, exc, frame[8];   /* kind 0 fault, 1 hang; frame: r0 r1 r2 r3 r12 lr pc xpsr */
+    uint32_t cfsr, hfsr, mmfar, bfar, icsr, shcsr, iabr[5], ms, ua_rec, ua_play, ua_fifo;
+    uint32_t build, code_bad, code_first, code_last, code_got, code_want;   /* the code in ITCM vs flash */
+    uint32_t dsp10;                        /* the DSP load the main loop last measured, tenths of % (issue #34: a hang
+                                              at a high load can be the main loop starved, not stuck) */
+};
+
+static void crash_fill(struct crash_rec *r, uint32_t kind, const uint32_t *frame, uint32_t exc)
+{
+    r->magic = CRASH_MAGIC; r->kind = kind; r->exc = exc;
+    for (int i = 0; i < 8; i++) r->frame[i] = frame[i];
+    r->cfsr = REG32(0xE000ED28u); r->hfsr = REG32(0xE000ED2Cu); r->mmfar = REG32(0xE000ED34u);
+    r->bfar = REG32(0xE000ED38u); r->icsr = REG32(0xE000ED04u); r->shcsr = REG32(0xE000ED24u);
+    for (int i = 0; i < 5; i++) r->iabr[i] = REG32(0xE000E300u + 4u * (uint32_t)i);   /* active interrupts */
+    r->ms = main_ms;
+    r->dsp10 = ovl_load10;
+    struct usb_audio_stats ua;
+    usb_audio_get_stats(&ua);
+    r->ua_rec = ua.rec; r->ua_play = ua.play; r->ua_fifo = ua.play_fifo;
+    /* Was the running code changed? Compare ITCM with the app's copy in flash, word by word: how many differ,
+     * the first and last, and what the first holds vs what it should. (code_bad = ~0: flash not readable.) */
+    r->build = FW_BUILD;
+    r->code_bad = 0; r->code_first = r->code_last = r->code_got = r->code_want = 0;
+    uint32_t len = (uint32_t)__image_end & ~3u, chunk[32];
+    for (uint32_t a = 0; a < len; a += sizeof chunk) {
+        uint32_t n = len - a < sizeof chunk ? len - a : sizeof chunk;
+        if (!flash_ok || flash_busy || flash_read(APP_FLASH + a, chunk, n)) { r->code_bad = ~0u; break; }   /* (v69: not
+                                                              while the interrupted code is using the flash) */
+        for (uint32_t k = 0; k < n / 4; k++) {
+            uint32_t got = *(const volatile uint32_t *)(a + 4 * k);
+            if (got == chunk[k]) continue;
+            if (!r->code_bad++) { r->code_first = a + 4 * k; r->code_got = got; r->code_want = chunk[k]; }
+            r->code_last = a + 4 * k;
+        }
+    }
+}
+
+static void crash_draw(const struct crash_rec *r, const char *l1, const char *l2)
+{
+    static const char *const nm[] = {"PC   ", "LR   ", "xPSR ", "CFSR ", "HFSR ", "BFAR ", "MMFAR", "ICSR "};
+    uint32_t v[8] = {r->frame[6], r->frame[5], r->frame[7], r->cfsr, r->hfsr, r->bfar, r->mmfar, r->icsr};
+    uint16_t red = RGB565(255, 80, 60), wh = RGB565(236, 236, 236), bg = RGB565(12, 14, 18);
+    int changed = r->code_bad && r->code_bad != ~0u;       /* the code in ITCM differs from the flash's (~0: not checked) */
+    lcd_fill(0, 0, LCD_W, LCD_H, bg);
+    char b[48], *o = put(b, r->kind ? "HANG  in exception " : "CRASH  exception ");
+    o = fmt_u(o, r->exc);
+    if (r->exc >= 16) { o = put(o, " = IRQ "); fmt_u(o, r->exc - 16); }
+    lcd_text(4, 2, b, red, bg, 1);
+    for (int i = 0; i < 8; i++) {
+        o = put(b, nm[i]); o = put(o, " "); fmt_hex(o, v[i]);
+        lcd_text(4 + (i & 1) * 160, 22 + 18 * (i >> 1), b, wh, bg, 1);
+    }
+    o = put(b, "active IRQs:");
+    for (int i = 0; i < 160 && o < b + 40; i++)
+        if (r->iabr[i >> 5] >> (i & 31) & 1) { *o++ = ' '; o = fmt_u(o, (uint32_t)i); }
+    *o = 0;
+    lcd_text(4, 22 + 18 * 4, b, wh, bg, 1);
+    o = put(b, "t "); o = fmt_u(o, r->ms); o = put(o, " ms  usb rec "); o = fmt_u(o, r->ua_rec);
+    o = put(o, " play "); o = fmt_u(o, r->ua_play); o = put(o, " fifo "); fmt_u(o, r->ua_fifo);
+    lcd_text(4, 22 + 18 * 5, b, wh, bg, 1);
+    o = put(b, "build "); o = fmt_u(o, r->build); o = put(o, "  code ");
+    if (changed) { o = put(o, "CHANGED: "); o = fmt_u(o, r->code_bad); put(o, " words"); }
+    else {                                                 /* (room for the DSP load: issue #34) */
+        o = put(o, r->code_bad ? "not checked" : "intact");
+        if (r->dsp10 <= 1000u) { o = put(o, "  dsp "); o = fmt_u(o, (r->dsp10 + 5u) / 10u); put(o, "%"); }   /* (an
+                                                              older record: none) */
+    }
+    lcd_text(4, 22 + 18 * 6, b, changed ? red : wh, bg, 1);
+    if (changed) {
+        o = fmt_hex(b, r->code_first); o = put(o, ".."); fmt_hex(o, r->code_last);
+        lcd_text(4, 22 + 18 * 7, b, wh, bg, 1);
+        o = put(b, "is "); o = fmt_hex(o, r->code_got); o = put(o, " was "); fmt_hex(o, r->code_want);
+        lcd_text(4, 22 + 18 * 8, b, wh, bg, 1);
+    }
+    lcd_text(4, LCD_H - 56, "Please photograph this screen.", red, bg, 1);
+    lcd_text(4, LCD_H - 38, l1, wh, bg, 1);
+    lcd_text(4, LCD_H - 20, l2, wh, bg, 1);
+    lcd_flush_sync();
+}
+
+static void crash_save(const struct crash_rec *r)
+{
+    if (!flash_ok || flash_busy || flash_erase_4k(CRASH_OFF)) return;   /* (v69: never in the middle of another flash
+                                                                         command: shown, not saved) */
+    flash_program(CRASH_OFF, r, sizeof *r);
+}
+
+void app_fault_report(const uint32_t *frame, uint32_t exc)
+{
+    static struct crash_rec r;
+    crash_fill(&r, 0, frame, exc);
+    crash_save(&r);
+    crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
+}
+
+/* SAI1 interrupt (6 kHz): frame = what it interrupted. 2 s without a main-loop pass = a hang: saved once. v75: also
+ * the effect modules' time limit (modfx_tick: a module running too long is ended). */
+static void hang_watch(const uint32_t *frame, uint32_t exc_return)
+{
+    static uint32_t last, lastb, lastf, n, fired;
+    modfx_tick((uint32_t *)frame, exc_return);
+    if (main_beat != last || ble_beat != lastb || flash_beat != lastf) {   /* (v51b: text draining to Bluetooth isn't
+                                                              a hang; v69: nor long flash work, e.g. flashcrc of 1 MB) */
+        last = main_beat; lastb = ble_beat; lastf = flash_beat; n = 0; return;
+    }
+    if (++n < 12000u || fired) return;
+    fired = 1;
+    static struct crash_rec r;
+    crash_fill(&r, 1, frame, (frame[7] & 0x1FFu));        /* the interrupted context's exception number */
+    crash_save(&r);
+    crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
+}
+
+/* At start: a saved record is shown until the edit knob is pressed, then erased. (Build 93: the knob's own pin,
+ * bt_pin, which tiny_setup sets: build 92 read the Lite's pin, which floats low on the Tiny Stomp, so the screen there
+ * never went away, and USB, started after it, never came up. noipa: tests.) */
+__attribute__((noipa)) static void crash_show_saved(void)
+{
+    static struct crash_rec r;
+    if (!flash_ok || flash_read(CRASH_OFF, &r, sizeof r) || r.magic != CRASH_MAGIC) return;
+    crash_draw(&r, "(saved from the last run)", "Press the edit knob to continue.");
+    uint32_t port = bt_pin[BT_EDIT].port, bit = bt_pin[BT_EDIT].bit;
+    while (!pin_low(port, bit)) { }                                     /* (released at start: wait for a press) */
+    delay_ms(30);
+    while (pin_low(port, bit)) { }
+    flash_erase_4k(CRASH_OFF);
+}
+
+/* DSP overload (audio.c falls more than AUDIO_OVL_BLOCKS behind, then rests 50 ms): switch off the heaviest block
+ * that is on (the NAM amp costs about half the budget; off blocks cost nothing once faded), and say so. One per
+ * second at most, so the load can drop first. */
+static uint32_t ovl_seen, ovl_ms;
+__attribute__((noipa)) static void overload_relief(void)     /* noipa: tests call it */
+{
+    static const uint8_t heaviest[] = {2, 3, 7, 5, 6, 1, 4, 0};   /* Amp, Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate */
+    for (unsigned i = 0; i < sizeof heaviest; i++)
+        for (int b = NINST - 1; b >= 0; b--) {             /* v58: a kind's copies first (the last one first) */
+            if (DSP_KIND(b) != heaviest[i] || !inst_in(b) || *inst_on(b) < 0.5f) continue;
+            *inst_on(b) = 0.0f;
+            ui_message("DSP overload: switched off ", ublk[b].name);
+            return;
+        }
+    ui_message("DSP overload", "");
+}
+
+/* debounced button: 1 on a press edge (two equal samples 10 ms apart). Buttons start as "held",
+ * so one held at power-on fires nothing until it has been released. */

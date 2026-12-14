@@ -131,7 +131,6 @@ static uint8_t rx_buf[UPLOAD_MAX] OCRAM_BUF;             /* uploads; also slot l
 static uint8_t usb_nam_image[NAM_IMAGE_MAX] OCRAM_BUF;
 static uint8_t usb_ir_image[IR_IMAGE_MAX] OCRAM_BUF;
 static struct { int active; uint32_t len, got, crc, last_ms; int ble; uint32_t dw; int fx; } up;   /* fx: v77 fxput */   /* ble: the data comes through the tunnel (v48); dw: v67 datawrite, its offset + 1 */
-static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static int data_restored;                                 /* v67: after a datawrite: settings are no longer saved (restart) */
 static int out_ble;                                         /* v48: the command running came through the tunnel */
 /* v49b: the status line over Bluetooth: only the fields that changed since the last one sent ("t=" always), all of
@@ -437,9 +436,9 @@ static volatile uint32_t main_ms;
 static uint32_t preset_ms = 0xFFFFFFFFu;                   /* v59g: main_ms of the last preset load / new preset */
 static uint32_t ovl_after_ms = 0xFFFFFFFFu;                /* v59g: at the last overload, ms since the preset change */
 static volatile uint32_t ovl_load10;                        /* main loop: the DSP load just measured (tenths of %) */
-static volatile float ovl_pend[2];
+static volatile float ovl_pend[2];                          /* switched on since (not in that measurement yet) */
 static volatile int preset_cut;                             /* v59e: a preset change: the DSP's next block starts the new
-                                                              chain from silence (dsp_params.cut) */                          /* switched on since (not in that measurement yet) */
+                                                              chain from silence (dsp_params.cut) */
 static volatile int ovl_veto, ovl_veto_pct;                 /* interrupt -> main loop: 1 + the block it kept off */
 static volatile float *const ITCM_RO base_on[DSP_BLOCKS] = {   /* (ovl_guard: the audio interrupt) */
     &gate_on, &drive_on, &amp_on, &cab_on, &eq_on, &mod_on, &delay_on, &rev_on};
@@ -460,7 +459,7 @@ static float usb_level, bt_level;
 /* The module's line level: a -20 dB tone at full volume arrives at -28 dB, so +6 dB brings a phone near USB's level */
 #define BT_GAIN 2.0f
 static volatile int bt_audio;                              /* v48c: Bluetooth audio mixed in (module ready, setting on) */
-static volatile float in_gain, rec_gain, play_gain, monitor;   /* Settings (prefs_apply) */
+static volatile float in_gain = 1, rec_gain = 1, play_gain = 1, monitor = 1;   /* Settings (prefs_apply) */
 static volatile int rec_src;
 static volatile int out_st;                                /* build 77: the output is stereo (prefs_apply) */
 static volatile float s_play_knob, s_wrap;
@@ -629,15 +628,17 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
             in = tin;
         }
         ovl_guard(chain_len);                              /* v58: (before the switches are read) */
-        struct dsp_params p = {gate_on, gate_thr, drive_on, drive, tone, mix, amp_on, amp_in, amp_out + amp_norm_db,
-                               delay_on, delay_time, 0, 0, level * cc_vol * exp_vol, cab_on, cab_level,
-                               eq_on, {0, 0, 0, 0}, mod_on, 0, 0, 0,
-                               rev_on, 0, 0, 0, {0}, rec_tap, od_type, {0, 0, 0, 0},
-                               0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0},     /* (EQ, global EQ, mod / delay / reverb: below) */
-                               cab_lcut, cab_hcut, 0, {0}, {{0, 0, {0}}}, 0, amp_light_run,
-                               two ? 1.0f : 0.0f, two ? out_r : 0, two ? rec_tap_r : 0, {{0}}, {0}, {0},
-                               (uint8_t)(s_tails + 0.5f), p_vol, mo ? mtr_pk : 0};   /* (mk, row, st_mono: below; build 92:
-                                                              the preset's volume, the meters) */
+        struct dsp_params p = {                            /* (the types and their knobs, the chain: below; the fields
+                                                              unused since v34: 0) */
+            .gate_on = gate_on, .gate_thresh_db = gate_thr, .drive_on = drive_on, .drive = drive, .tone = tone, .mix = mix,
+            .amp_on = amp_on, .amp_in_db = amp_in, .amp_out_db = amp_out + amp_norm_db, .amp_light = amp_light_run,
+            .cab_on = cab_on, .cab_level_db = cab_level, .cab_lcut = cab_lcut, .cab_hcut = cab_hcut,
+            .delay_on = delay_on, .delay_ms = delay_time, .eq_on = eq_on, .mod_on = mod_on, .rev_on = rev_on,
+            .od_type = od_type, .level = level * cc_vol * exp_vol, .tap = rec_tap,
+            .out_stereo = two ? 1.0f : 0.0f, .out_r = two ? out_r : 0, .tap_r = two ? rec_tap_r : 0,
+            .tails = (uint8_t)(s_tails + 0.5f), .vol_db = p_vol, .meter = mo ? mtr_pk : 0,   /* (build 92: the preset's
+                                                              volume, the meters) */
+        };
         for (int b = 0; b < 4; b++)                        /* v77: installed modules' knobs on the main blocks */
             for (int j = 0; j < OSFX_MAX_KNOBS; j++) p.mk[b][j] = mk[b][j];
         if (preset_cut) { p.cut = 1; preset_cut = 0; }     /* v59e: the first block after a preset change */
@@ -651,7 +652,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
             for (int j = 0; j < DSP_XK; j++) p.x[i].k[j] = xk[i][j];
         }
         int t = (int)(od_type + 0.5f);
-        if (t < 0 || t > 9) t = 0;
+        if (t < 0 || t >= OD_TYPES) t = 0;
         for (int k = 0; k < 4; k++) p.od_k[k] = od_k[t][k];
         int et = eq_t();
         p.eq_type = (float)et;
@@ -659,7 +660,7 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
         p.geq_on = geq_on;
         for (int k = 0; k < EQ_K; k++) p.geq_k[k] = geq[k];
         int mt = (int)(mod_type + 0.5f), dt = (int)(delay_type + 0.5f), rt = (int)(rev_type + 0.5f);
-        mt = mt < 0 || mt > 8 ? 0 : mt; dt = dt < 0 || dt > 4 ? 0 : dt; rt = rt < 0 || rt > 4 ? 0 : rt;
+        mt = mt < 0 || mt >= MOD_N ? 0 : mt; dt = dt < 0 || dt >= DLY_N ? 0 : dt; rt = rt < 0 || rt >= REV_N ? 0 : rt;
         p.mod_type = (float)mt; p.delay_type = (float)dt; p.rev_type = (float)rt;
         if (mod_type >= (float)OSFX_NUM_BASE) p.mod_type = mod_type;    /* v77: an installed module (its number) */
         if (delay_type >= (float)OSFX_NUM_BASE) p.delay_type = delay_type;
@@ -804,7 +805,7 @@ static uint32_t bt_ms(int i, uint32_t now_ms)          /* when button i was last
 }
 
 /* ---- helpers --------------------------------------------------------------------------------- */
-static char *put(char *o, const char *s) { while (*s) *o++ = *s++; *o = 0; return o; }
+static char *put(char *o, const char *s) { return ui_put(o, s); }   /* (ui.c's: one copy in the image) */
 
 /* v66: `n` bytes (at most 1536, a multiple of 3 but for the last piece) as base64 into `buf`, then out ('fb', 'flashread') */
 static void b64_out(char *buf, const uint8_t *src, uint32_t n)
@@ -826,14 +827,7 @@ static uint32_t crc_more(uint32_t c, const uint8_t *p, uint32_t n)
     while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & -(c & 1u)); }
     return c;
 }
-static char *fmt_u(char *o, uint32_t v)
-{
-    char t[11]; int n = 0;
-    do { t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
-    while (n) *o++ = t[--n];
-    *o = 0;
-    return o;
-}
+static char *fmt_u(char *o, uint32_t v) { return ui_put_u(o, v); }
 static char *fmt_fix(char *o, int32_t v, int dec)
 {
     if (v < 0) { *o++ = '-'; v = -v; }
@@ -1150,6 +1144,11 @@ static int p_edited(void)
  * always (one at -1 goes last), no copies. Free (v58): the instances at a position >= 0, at most DSP_CHAIN (the rest
  * leave); the others -1. The DSP's copy changes with interrupts off, so the audio interrupt never sees half an order.
  * Returns 1 if it changed. */
+static void sort_by_key(int8_t *o, int n, const float *key)   /* o[0..n) by key[o[i]]: insertion sort, stable */
+{
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && key[o[j]] < key[o[j - 1]]; j--) { int8_t t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; }
+}
 __attribute__((noipa)) static int chain_normalize(void)
 {
     int8_t o[NINST];
@@ -1159,8 +1158,9 @@ __attribute__((noipa)) static int chain_normalize(void)
         float v = chain_pos[b];
         int fx = b >= DSP_BLOCKS && !(b == WAH_I && s_wah_fixed > 0.5f);   /* (v60e: a fixed chain holds the Wah) */
         if (fr ? !(v >= -0.5f) : fx) { if (v != -1.0f) chain_pos[b] = -1.0f; continue; }
-        key[b] = v == -1.0f || v != v ? (b == WAH_I ? -0.5f : 100.0f + (float)b) : v;   /* (the Wah new: first) */   /* (fixed: any value sorts, as before v58; v59h:
-                                                              one taken out of a free chain (-1), or NaN, goes last) */
+        key[b] = v == -1.0f || v != v ? (b == WAH_I ? -0.5f : 100.0f + (float)b) : v;   /* (fixed: any value sorts, as
+                                                              before v58; v59h: one taken out of a free chain (-1), or
+                                                              NaN, goes last; the Wah new: first) */
         o[n++] = (int8_t)b;
     }
     /* build 83: the Split's rows right after it (A: + 0.25.., B: + 0.5..; in a row by their places, so one that joins
@@ -1177,15 +1177,13 @@ __attribute__((noipa)) static int chain_normalize(void)
         if (r) key[b] = ks + 0.25f * (float)r + ps * 0.001f;
         else if (row_was[b] > 0.5f && b != SPLIT_I) key[b] = ks + 0.9f;
     }
-    for (int i = 1; i < n; i++)                             /* insertion sort, stable */
-        for (int j = i; j > 0 && key[o[j]] < key[o[j - 1]]; j--) { int8_t t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; }
+    sort_by_key(o, n, key);
     for (int i = 0; i < n; i++) {                           /* (in order: the first ROW_MAX of a row stay) */
         int b = o[i], r = (int)chain_row[b];
         if (r && ++in_row[r] > ROW_MAX) { chain_row[b] = 0.0f; key[b] = key[SPLIT_I] + 0.9f; }
     }
     for (int b = 0; b < NINST; b++) { if (!(chain_pos[b] >= -0.5f) || !fr) chain_row[b] = 0.0f; row_was[b] = chain_row[b]; }
-    for (int i = 1; i < n; i++)                             /* (again: a row's extra blocks out of it) */
-        for (int j = i; j > 0 && key[o[j]] < key[o[j - 1]]; j--) { int8_t t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; }
+    sort_by_key(o, n, key);                                 /* (again: a row's extra blocks out of it) */
     for (; n > DSP_CHAIN; n--) chain_pos[o[n - 1]] = -1.0f;
     int changed = n != chain_len;
     for (int k = 0; k < n; k++) {
@@ -1317,7 +1315,6 @@ __attribute__((noipa)) static int preset_step(int dir)       /* noipa: tests cal
 
 /* v59c: a new preset in the empty slot i (the preset list: press an empty one): every value at its default, a free
  * chain with no blocks, or the fixed chain; named "Preset NN", saved, and in use */
-static int chain_normalize(void);
 static void names_update(void);
 static void x_sync(void);
 __attribute__((noipa)) static int p_create(int i, int fr)   /* noipa: tests call it */
@@ -1805,11 +1802,11 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"fs_col_stomp", &s_fsc[2], 0, FS_COLOURS - 1}, {"fs_col_loop", &s_fsc[3], 0, FS_COLOURS - 1},
     {"fs_col_mode", &s_fs_colmode, 0, 1}, {"fs_bright", &s_fs_bright, 0, 2}, {"fs_off_dim", &s_fs_dim, 0, 1},
     {"fs_loop_col", &s_fs_loopc, 0, 1}, {"fs_tun_col", &s_fs_tunc, 0, 1},
-    {"ovl_guard", &s_ovl_guard, 0, 1}, {"ovl_grace", &s_ovl_grace, 0, 1},
-    {"def_amp_mode", &s_def_amp, 0, 1}, {"def_cab_len", &s_def_cab, 0, CAB_LENS - 1},               /* v73 */                           /* v58, v59g */
+    {"ovl_guard", &s_ovl_guard, 0, 1}, {"ovl_grace", &s_ovl_grace, 0, 1},                           /* v58, v59g */
+    {"def_amp_mode", &s_def_amp, 0, 1}, {"def_cab_len", &s_def_cab, 0, CAB_LENS - 1},               /* v73 */
     {"exp_en", &s_exp_en, 0, 2}, {"exp_slot", &s_exp_slot, 0, 1}, {"exp_lo", &s_exp_lo, 0, 4095},       /* v60: expr.h */
     {"exp_hi", &s_exp_hi, 0, 4095}, {"exp_btn", &s_exp_btn, 0, 9},
-    {"wah_fixed", &s_wah_fixed, 0, 1}, {"tails", &s_tails, 0, 2},   /* (tails: build 88) */                                                                   /* v60e */
+    {"wah_fixed", &s_wah_fixed, 0, 1}, {"tails", &s_tails, 0, 2},   /* (v60e; tails: build 88) */
     {"mix_gtr", &s_mix_gtr, -40, 6}, {"meters", &s_meters, 0, 1}, {"btn_mixer", &bmap[BA_MIXER], 0, BB_ALL},   /* build 92 */
     {"btn_back", &bmap[BA_BACK], 0, BB_ALL}, {"btn_settings", &bmap[BA_SET], 0, BB_ALL},   /* v56: Settings > Buttons */
     {"btn_save", &bmap[BA_SAVE], 0, BB_ALL}, {"btn_geq", &bmap[BA_GEQ], 0, BB_ALL}, {"btn_home", &bmap[BA_HOME], 0, BB_ALL},
@@ -1948,7 +1945,6 @@ static const char *act_reset(int run)
 }
 
 /* settings the audio interrupt uses, worked out in the main loop */
-static volatile float in_gain = 1, rec_gain = 1, play_gain = 1, monitor = 1;
 static volatile int rec_src = 0;
 static volatile int out_st = 0;
 static float db_gain(float db)                             /* whole dB (no libm) */
@@ -1959,28 +1955,33 @@ static float db_gain(float db)                             /* whole dB (no libm)
     return g;
 }
 static uint16_t fs_tag_rgb(void);                          /* v57: lights.h */
+static void db_follow(const volatile float *db, float *seen, volatile float *gain)   /* a dB setting moved: its gain */
+{
+    if (*db != *seen) { *seen = *db; *gain = db_gain(*seen); }
+}
 __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pass: cheap, and the UI copies (tests call it) */
 {
-    struct ui_prefs p = {(uint8_t)sidx(&s_name_size), (uint8_t)sidx(&s_tiles), s_bar > 0.5f, s_dsp > 0.5f,
-                         (uint8_t)sidx(&s_battery), msg_ticks_tab[sidx(&s_msg) & 3], (uint8_t)sidx(&s_accel),
-                         sidx(&s_hold) > 0, (uint8_t)sidx(&s_list_load), (uint8_t)sidx(&s_module), s_wrap > 0.5f,
-                         {(uint8_t)fs_job(0), (uint8_t)fs_job(1)}, (uint16_t)(tap_beat ? 60000u / tap_beat : 0u),
-                         /* Home's scene boxes: always (Settings), or once the preset has scenes, one is in use, or a
-                          * footswitch picks them */
-                         (uint8_t)(s_show_scn < 0.5f || fs_job(0) >= FS_SCENE_PREV || fs_job(1) >= FS_SCENE_PREV
-                                   || scenes_in_preset() ? scene_cur + 1 : 0),
-                         (uint8_t)(sidx(&s_fs_mode) + 1), s_list_hold > 0.5f, fs_tag_rgb(), s_edited_word > 0.5f,
-                         (uint8_t)(tiny ? UI_KO_ON | (sidx(&s_ko_menu) != 2 ? UI_KO_ICON : 0) | (sidx(&s_ko_menu) != 1 ? UI_KO_HOLD : 0)
-                                        : 0)};   /* v62: knob only */
+    struct ui_prefs p = {
+        .name_size = (uint8_t)sidx(&s_name_size), .tiles = (uint8_t)sidx(&s_tiles), .show_bar = s_bar > 0.5f,
+        .show_dsp = s_dsp > 0.5f, .battery = (uint8_t)sidx(&s_battery), .msg_ticks = msg_ticks_tab[sidx(&s_msg) & 3],
+        .accel = (uint8_t)sidx(&s_accel), .hold_move = sidx(&s_hold) > 0, .list_load = (uint8_t)sidx(&s_list_load),
+        .module_toggle = (uint8_t)sidx(&s_module), .wrap = s_wrap > 0.5f, .fs = {(uint8_t)fs_job(0), (uint8_t)fs_job(1)},
+        .bpm = (uint16_t)(tap_beat ? 60000u / tap_beat : 0u),
+        /* Home's scene boxes: always (Settings), or once the preset has scenes, one is in use, or a footswitch picks them */
+        .scene = (uint8_t)(s_show_scn < 0.5f || fs_job(0) >= FS_SCENE_PREV || fs_job(1) >= FS_SCENE_PREV
+                           || scenes_in_preset() ? scene_cur + 1 : 0),
+        .fs_mode = (uint8_t)(sidx(&s_fs_mode) + 1), .list_hold = s_list_hold > 0.5f, .fs_tag_bg = fs_tag_rgb(),
+        .edited_word = s_edited_word > 0.5f,
+        .knob_only = (uint8_t)(tiny ? UI_KO_ON | (sidx(&s_ko_menu) != 2 ? UI_KO_ICON : 0) | (sidx(&s_ko_menu) != 1 ? UI_KO_HOLD : 0)
+                                    : 0),          /* v62: the Tiny Stomp */
+    };
     ui_set_prefs(&p);
-    static float t_in = 0, t_rec = 0;
-    if (s_in_trim != t_in) { t_in = s_in_trim; in_gain = db_gain(t_in); }
-    if (s_rec_db != t_rec) { t_rec = s_rec_db; rec_gain = db_gain(t_rec); }
-    static float t_loop = 0;
-    if (s_loop_level != t_loop) { t_loop = s_loop_level; loop_gain = db_gain(t_loop); }
+    static float t_in = 0, t_rec = 0, t_loop = 0, t_dr = 1e9f;   /* (the dB settings as their gains last were) */
+    db_follow(&s_in_trim, &t_in, &in_gain);
+    db_follow(&s_rec_db, &t_rec, &rec_gain);
+    db_follow(&s_loop_level, &t_loop, &loop_gain);
     LP.after_rec_dub = s_loop_after > 0.5f;
-    static float t_dr = 1e9f;                              /* v51: the drums */
-    if (s_dr_level != t_dr) { t_dr = s_dr_level; dr_gain = db_gain(t_dr); }
+    db_follow(&s_dr_level, &t_dr, &dr_gain);               /* v51: the drums */
     DR.pat = sidx(&s_dr_pat);
     /* one tempo, when Tempo follows tap: a tap (or MIDI clock) moves the Tempo setting; the setting moved (Settings,
      * USB) moves the tap tempo (not the delay's time: that is the preset's until the next tap) */
@@ -2231,6 +2232,10 @@ static void midi_send(uint8_t st, uint8_t d1, uint8_t d2)  /* a channel message 
     if (usb_midi_write(p)) midi_tx++;
     ble_send(p + 1, (st & 0xF0) == 0xC0 ? 2 : 3);       /* v47: Bluetooth too, while a device is connected */
 }
+/* USB / Bluetooth replies (command): a long one goes out in pieces, one line still (v71b): out_room flushes buf (the
+ * reply so far) when o nears its end, and returns where to go on */
+#define CMD_BUF 3072
+static char *out_room(char *buf, char *o) { if (o > buf + CMD_BUF - 160) { out_write(buf); return buf; } return o; }
 #include "ccmap.h"                                         /* v55: assignable MIDI CCs */
 
 static SDRAM_KEYS float ctl_last[NKEYS];
@@ -2394,7 +2399,7 @@ __attribute__((noipa)) static void meters_poll(uint32_t ms) /* every main-loop p
     for (int k = 0; k < MTR_PK; k++) { pk[k] = mtr_pk[k]; mtr_pk[k] = 0.0f; }
     irq_on();
     for (int k = 0; k < MTR_PK; k++) {
-        float p = pk[k], d = p > 3.2e-5f && p < 1e6f ? 6.0206f * cc_log2(p) : MTR_SILENT;   /* (below -90 dB: silence; NaN) */
+        float p = pk[k], d = p > 3.2e-5f && p < 1e6f ? 6.0206f * osm_log2(p) : MTR_SILENT;   /* (below -90 dB: silence; NaN) */
         float v = mtr.db[k] - fall;
         v = d > v ? d : v;
         mtr.db[k] = v < -90.0f ? MTR_SILENT : v;
@@ -2429,611 +2434,8 @@ __attribute__((noipa)) static char *meters_status(char *o)
     return o;
 }
 
-__attribute__((noinline)) static void command(const char *c)
-{
-    char buf[3072], *o = buf;                             /* (long replies go out in pieces: ROOM) */
-    /* v71b: a long line is sent in pieces, one line still: "help" (3074 bytes) ran past buf, and "settings" (2.4 KB,
-     * and 16 more for each "(not saved yet)") did after a restore: over the stack. USB and Bluetooth join the pieces. */
-#define ROOM() do { if (o > buf + sizeof buf - 160) { out_write(buf); o = buf; } } while (0)
-    const char *r;
-    float v;
-    for (unsigned i = 0; i < NKEYS; i++)
-        if ((r = word(c, keys[i].key)) && parse_float(r, &v)) {
-            ctl_set((int)i, v, SRC_USB);
-            o = put(o, "ok "); o = put(o, keys[i].key);
-            goto done;
-        }
-    for (unsigned i = 0; i < NSKEYS; i++)
-        if ((r = word(c, skeys[i].key)) && parse_float(r, &v)) {
-            *skeys[i].v = v < skeys[i].lo ? skeys[i].lo : v > skeys[i].hi ? skeys[i].hi : v;
-            o = put(o, "ok "); o = put(o, skeys[i].key); o = put(o, " (saved in 1 s)");
-            goto done;
-        }
-    if ((r = word(c, "theme_color"))) {                   /* theme_color <role> <RRGGBB>: edits the custom theme */
-        const char *q = r;
-        while (*q == ' ') q++;
-        int role = -1;
-        for (int i = 0; i < TC_N && role < 0; i++) { const char *t; if ((t = word(q, tc_role[i]))) { role = i; q = t; } }
-        while (*q == ' ') q++;
-        if (*q == '#') q++;
-        uint32_t v = 0; int nd = 0;
-        for (; nd < 6 && ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f') || (*q >= 'A' && *q <= 'F')); q++, nd++)
-            v = v << 4 | (uint32_t)(*q <= '9' ? *q - '0' : (*q | 32) - 'a' + 10);
-        if (role < 0 || nd != 6) { o = put(o, "err theme_color <bg|panel|sel|accent|text|dim|off|track|gate|od|amp|cab|eq|mod|delay|rev> <RRGGBB>"); goto done; }
-        if ((int)(set_theme + 0.5f) != UI_THEMES) theme_copy();   /* start from the theme in use */
-        tc[role] = (float)v;
-        o = put(o, "ok theme_color "); o = put(o, tc_role[role]); o = put(o, " (Custom theme, saved in 1 s)");
-        goto done;
-    }
-    if (word(c, "theme_copy")) { theme_copy(); o = put(o, "ok theme_copy: the theme in use is now Custom"); goto done; }
-    if (word(c, "theme_colors")) {                        /* the theme in use, as theme_color takes them */
-        uint16_t rr[TC_N];
-        theme_roles(&theme_now, rr);
-        o = put(o, "theme "); o = put(o, theme_now.name);
-        for (int i = 0; i < TC_N; i++) {
-            *o++ = ' '; o = put(o, tc_role[i]); *o++ = '=';
-            if (i >= 8 && !rr[i]) { o = put(o, "default"); continue; }
-            uint32_t v = c888(rr[i]);
-            for (int k = 5; k >= 0; k--) *o++ = "0123456789ABCDEF"[(v >> (4 * k)) & 15u];
-        }
-        *o = 0;
-        goto done;
-    }
-    if (word(c, "themes")) {                              /* the list: theme <n> selects */
-        for (int i = 0; i <= UI_THEMES; i++) { *o++ = i ? ',' : ' '; o = fmt_u(o, (uint32_t)i); *o++ = '='; o = put(o, theme_label(i)); }
-        *o = 0;
-        goto done;
-    }
-    if (word(c, "settings")) {
-        for (unsigned i = 0; i < NSKEYS; i++) {
-            ROOM();
-            o = put(o, i ? " " : "settings "); o = put(o, skeys[i].key); *o++ = '=';
-            o = fmt_val(o, *skeys[i].v);                   /* (v57b: colours, up to 16777215: whole) */
-            o = put(o, *skeys[i].v == set_saved[i] ? "" : " (not saved yet)");
-        }
-        goto done;
-    }
-    if ((r = word(c, "ui"))) {
-        const char *a;
-        int dir = (a = word(r + 1, "cw")) ? 1 : (a = word(r + 1, "ccw")) ? -1 : 0;
-        float n;
-        if (dir) rem_turn += dir * (parse_float(a, &n) ? (int)n : 1);   /* (no count: one step. Before, none: the
-                                                              Manager's Screen page didn't turn, Manager issue #56) */
-        else if (word(r + 1, "press")) rem_press = 1;
-        else if (word(r + 1, "back")) rem_back = 1;
-        else if (word(r + 1, "sys")) rem_sys = 1;
-        else if (word(r + 1, "savebtn")) rem_save = 1;
-        else if (word(r + 1, "geqbtn")) rem_geq = 1;
-        else if (word(r + 1, "hold")) rem_hold = 1;
-        else if (word(r + 1, "fsl")) rem_fs = -1;
-        else if (word(r + 1, "fsr")) rem_fs = 1;
-        else if (word(r + 1, "fsboth")) rem_fs = 2;                  /* both tapped (v43: the next mode) */
-        else if (word(r + 1, "fshold")) rem_fs = 3;                  /* both held: the tuner */
-        else { o = put(o, "? ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n]"); goto done; }
-        o = put(o, "ok ui");
-        goto done;
-    }
-    if ((r = word(c, "tuner"))) {                        /* tuner on|off|toggle (v39) */
-        const char *a = *r ? r + 1 : r;
-        if (word(a, "on")) ctl_tuner(1, SRC_USB);
-        else if (word(a, "off")) ctl_tuner(0, SRC_USB);
-        else if (word(a, "toggle")) ctl_tuner(-1, SRC_USB);
-        else { o = put(o, "? tuner on|off|toggle"); goto done; }
-        o = put(o, "ok tuner");
-        goto done;
-    }
-    if ((r = word(c, "block"))) {                        /* block <name or 1..8> on|off|toggle (v40) */
-        const char *a = *r ? r + 1 : r, *q;
-        int b = -1;
-        for (unsigned i = 0; i < NBLOCKS && b < 0; i++) {
-            char lo[12];
-            int n = 0;
-            for (const char *t = blocks[i].name; *t && n < 11; t++)    /* "OD/FX" -> "od/fx" */
-                lo[n++] = *t >= 'A' && *t <= 'Z' ? (char)(*t + 32) : *t;
-            lo[n] = 0;
-            if (word(a, lo)) b = (int)i;
-        }
-        if (b < 0 && *a >= '1' && *a <= '8' && (a[1] == ' ' || !a[1])) b = *a - '1';
-        q = a;
-        while (*q && *q != ' ') q++;
-        if (*q) q++;
-        int on = word(q, "on") ? 1 : word(q, "off") ? 0 : word(q, "toggle") ? -1 : -2;
-        if (b < 0 || on == -2) { o = put(o, "? block gate|od/fx|amp|cab|eq|mod|delay|reverb|1..8 on|off|toggle"); goto done; }
-        ctl_block(b, on, SRC_USB);
-        o = put(o, "ok block "); o = put(o, blocks[b].name); o = put(o, *blocks[b].on > 0.5f ? " on" : " off");
-        goto done;
-    }
-    if (word(c, "tap")) { ctl_tap(main_ms, SRC_USB); o = put(o, "ok tap"); goto done; }   /* (v40) */
-    if ((r = word(c, "ble"))) {                          /* ble at <AT command> | ble log (v47: bring-up) */
-        const char *a = *r ? r + 1 : r, *t;
-        if ((t = word(a, "at")) && *t) { ble_at(t + 1); o = put(o, ble_state() ? "ok ble at (then: ble log)" : "err ble: off"); }
-        else if (word(a, "log")) { o = put(o, "ble log: "); o += ble_log(o, 400); }
-        else if (word(a, "raw")) { o = put(o, "ble raw: "); o += ble_raw(o); }
-        else if ((t = word(a, "rate"))) {                  /* v49c: the module's pace (until power-off) */
-            float v = 0;
-            if (*t && !parse_float(t + 1, &v)) { o = put(o, "err ble rate <300-11000>"); goto done; }
-            o = put(o, "ok ble rate "); o = fmt_u(o, ble_rate(v > 0 ? (uint32_t)v : 0));
-        } else if ((t = word(a, "burst"))) {               /* v49d: the burst after a pause (until power-off) */
-            float v = 0;
-            if (*t && !parse_float(t + 1, &v)) { o = put(o, "err ble burst <1-256>"); goto done; }
-            o = put(o, "ok ble burst "); o = fmt_u(o, (uint32_t)ble_burst(v > 0 ? (int)v : 0));
-        } else if ((t = word(a, "blast"))) {               /* v49c: n numbered 50-character lines (a loss test) */
-            float v = 0;
-            if (!*t || !parse_float(t + 1, &v) || v < 1 || v > 150) { o = put(o, "err ble blast <1-150>"); goto done; }
-            for (int i = 0; i < (int)v; i++) {
-                char l[64], *q = l;
-                q = put(q, "blast "); if (i < 100) *q++ = '0'; if (i < 10) *q++ = '0'; q = fmt_u(q, (uint32_t)i);
-                while (q < l + 48) { *q = (char)('a' + (q - l) % 26); q++; }
-                q = put(q, "\r\n");
-                out_write(l);
-            }
-            o = put(o, "ok ble blast");
-        }
-        else o = put(o, "? ble at <AT command> | ble log | ble raw | ble rate [bps] | ble burst [n] | ble blast <n>");
-        goto done;
-    }
-    if ((r = word(c, "loop"))) {                         /* loop a|b|undo|clear (v45): the footswitches' jobs */
-        const char *a = *r ? r + 1 : r;
-        int cmd = word(a, "a") ? LOOP_A : word(a, "b") ? LOOP_B : word(a, "undo") ? LOOP_UNDO : word(a, "clear") ? LOOP_CLEAR : 0;
-        if (!cmd) { o = put(o, "? loop a|b|undo|clear"); goto done; }
-        int rr = loop_do(cmd);
-        o = put(o, rr < 0 ? "ok loop (nothing to do)" : "ok loop");
-        goto done;
-    }
-    if ((r = word(c, "drums"))) {                        /* drums on|off|toggle (v51); the rest: set dr_* */
-        const char *a = *r ? r + 1 : r;
-        int on = word(a, "on") ? 1 : word(a, "off") ? 0 : word(a, "toggle") ? !dr_on : -1;
-        if (on < 0) { o = put(o, "? drums on|off|toggle"); goto done; }
-        drums_set(on, 1);
-        o = put(o, on ? "ok drums on" : "ok drums off");
-        goto done;
-    }
-    if ((r = word(c, "fslight"))) {                      /* v56b: the footswitch lights' channels (lights.h) */
-        o = fsl_usb(o, *r ? r + 1 : r);
-        goto done;
-    }
-    if ((r = word(c, "btn"))) {                          /* v56: Settings > Buttons (buttons.h) */
-        o = btn_usb(o, *r ? r + 1 : r);
-        goto done;
-    }
-    if ((r = word(c, "cc"))) {                           /* v55: the CC maps (ccmap.h) */
-        const char *a = *r ? r + 1 : r, *q;
-        char tk[6][20];                                    /* the words after "cc" */
-        int nt = 0;
-        for (q = a; *q && nt < 6;) {
-            while (*q == ' ') q++;
-            if (!*q) break;
-            int l = 0;
-            while (*q && *q != ' ') { if (l < 19) tk[nt][l++] = *q; q++; }
-            tk[nt++][l] = 0;
-        }
-        float f1 = -1, f2 = 0, f3 = 100;
-        int pre = nt > 1 && keyeq(tk[1], "p"), map_ok = nt > 1 && (pre || keyeq(tk[1], "g"));
-        if (!nt || keyeq(tk[0], "list")) {                 /* cc n=<g>/<p> g,<cc>,<target>,<lo>,<hi> ... p,... */
-            o = put(o, "cc n="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);
-            for (int m = 0; m < 2; m++)
-                for (int i = 0, n = m ? nccp : nccg; i < n; i++) {
-                    const struct ccent *e = m ? &ccp[i] : &ccg[i];
-                    ROOM();
-                    o = put(o, m ? " p," : " g,"); o = fmt_u(o, e->cc); *o++ = ',';
-                    o = put(o, e->t < 0 ? "none" : cc_tname(e->t)); *o++ = ',';
-                    o = fmt_u(o, e->lo); *o++ = ','; o = fmt_u(o, e->hi);
-                }
-        } else if (keyeq(tk[0], "targets")) {              /* every name a CC may drive */
-            o = put(o, "cc targets");
-            for (int t = 0; t < CC_NT; t++) if (cc_tok(t)) { ROOM(); *o++ = ' '; o = put(o, cc_tname(t)); }
-        } else if (keyeq(tk[0], "set") && map_ok && nt >= 4 && parse_float(tk[2], &f1) && f1 >= 0 && f1 <= EXP_CC + 1
-                   && (nt < 6 || (parse_float(tk[4], &f2) && parse_float(tk[5], &f3)))) {
-            int t = keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3]);
-            int lo = f2 < 0 ? 0 : f2 > 100 ? 100 : (int)(f2 + 0.5f), hi = f3 < 0 ? 0 : f3 > 100 ? 100 : (int)(f3 + 0.5f);
-            if (t == -1 && !keyeq(tk[3], "none")) o = put(o, "err cc: no such target (cc targets)");
-            else if (pre && preset_cur < 0) o = put(o, "err cc: no preset loaded");
-            else if (cc_put(pre, (int)f1, t, lo, hi)) o = put(o, "err cc: the map is full");
-            else o = put(o, "ok cc set");
-        } else if (keyeq(tk[0], "del") && map_ok && nt >= 3 && parse_float(tk[2], &f1)) {
-            int t = nt >= 4 ? (keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3])) : -2;
-            o = put(o, "ok cc del "); o = fmt_u(o, (uint32_t)cc_del(pre, (int)f1, t));
-        } else if (keyeq(tk[0], "clear") && map_ok) {
-            if (pre) { nccp = 0; cc_changed(1); } else cc_settings_reset();
-            o = put(o, "ok cc clear");
-        } else if (keyeq(tk[0], "learn") && nt > 1 && (keyeq(tk[1], "a") || keyeq(tk[1], "b") || keyeq(tk[1], "exp_off"))) {
-            exp_learn_arm(keyeq(tk[1], "a") ? 1 : keyeq(tk[1], "b") ? 2 : 0);   /* build 89: cc learn a|b|exp_off */
-            o = put(o, "ok cc learn "); o = put(o, tk[1]);
-        } else if (keyeq(tk[0], "learn")) {                /* cc learn [on|off] */
-            cc_learn_on = nt > 1 ? keyeq(tk[1], "on") : !cc_learn_on;
-            cc_learn_ms = main_ms;
-            o = put(o, cc_learn_on ? "ok cc learn on" : "ok cc learn off");
-        } else o = put(o, "? cc [list] | cc targets | cc set g|p <cc (128 / 129: expression A / B)> <target|none> [lo% hi%] | cc del g|p <cc> [target] | "
-                          "cc clear g|p | cc learn [on|off|a|b|exp_off]");
-        goto done;
-    }
-    if ((r = word(c, "scene"))) {                        /* scene 1..4 | scene next|prev (v42) */
-        const char *a = *r ? r + 1 : r;
-        int sc = word(a, "next") ? ctl_scene_go(0, 1, SRC_USB) : word(a, "prev") ? ctl_scene_go(0, -1, SRC_USB)
-               : *a >= '1' && *a <= '0' + SCENES && !a[1] ? ctl_scene(*a - '1', SRC_USB) : -2;
-        if (sc == -2) { o = put(o, "? scene 1..4|next|prev"); goto done; }
-        o = put(o, "ok scene "); o = fmt_u(o, (uint32_t)sc + 1);
-        goto done;
-    }
-    if ((r = word(c, "events"))) {                       /* events on|off (v40): changes as "ev k=v" lines */
-        const char *a = *r ? r + 1 : r;
-        if (word(a, "on")) ctl_events = 1;
-        else if (word(a, "off")) ctl_events = 0;
-        else { o = put(o, "? events on|off"); goto done; }
-        o = put(o, ctl_events ? "ok events on" : "ok events off");
-        goto done;
-    }
-    /* upload <len> <crc32>, then <len> raw bytes (a slot image).
-     * v67: datawrite <offset> <len> <crc32>, then <len> raw bytes: puts back the pedal's data (the Manager's data
-     * backup), USB only. offset and len multiples of 4 KB, len <= 16 KB, wholly inside the data areas the flash driver
-     * lets anything write (flash_writable: the tail and 0x00200000..0x00690000; never the boot program, the update
-     * loader or the app). Each 4 KB sector that differs is erased, programmed and read back. After a write over the
-     * settings sector they are no longer saved until the pedal restarts, so the old ones in RAM can't overwrite what
-     * was put back (a preset or a slot written this way doesn't need a restart). */
-    int dw = 0;
-    if ((r = word(c, "upload")) || (dw = 1, r = word(c, "datawrite"))) {
-        float fl = 0, fo = 0;
-        uint32_t crc = 0;
-        const char *q = r;
-        while (*q == ' ') q++;
-        if (dw) { if (!parse_float(q, &fo)) fo = -1; while (*q && *q != ' ') q++; while (*q == ' ') q++; }
-        if (!parse_float(q, &fl) || fo < 0) { o = put(o, dw ? "err datawrite <offset> <len> <crc32>" : "err upload <len> <crc32>"); goto done; }
-        while (*q && *q != ' ') q++;
-        while (*q == ' ') q++;
-        for (; *q >= '0' && *q <= '9'; q++) crc = crc * 10u + (uint32_t)(*q - '0');
-        uint32_t len = (uint32_t)fl, a = (uint32_t)fo;
-        if (dw ? (out_ble || !flash_ok || (a | len) & 0xFFFu || !len || len > 0x4000u || !flash_writable(a, len))
-               : (len < SLOT_HDR || len > UPLOAD_MAX)) { o = put(o, dw ? "err datawrite range" : "err upload size"); goto done; }
-        up.active = 1; up.ble = out_ble; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = dw ? a + 1 : 0; up.fx = 0;
-        o = put(o, "ready");
-        goto done;
-    }
-    if ((r = word(c, "flash"))) {                        /* read-only: id, guard count, hex dump */
-        uint32_t id = 0;
-        int e = flash_ok ? flash_jedec_id(&id) : -1;
-        o = put(o, "flash id "); o = fmt_hex(o, id); o = put(o, e ? " ERR" : "");
-        o = put(o, " refused "); o = fmt_u(o, flash_refused());
-        uint8_t sr[2];
-        if (flash_ok && !flash_status(sr)) {
-            o = put(o, " sr1 "); *o++ = "0123456789abcdef"[sr[0] >> 4]; *o++ = "0123456789abcdef"[sr[0] & 15];
-            o = put(o, " sr2 "); *o++ = "0123456789abcdef"[sr[1] >> 4]; *o++ = "0123456789abcdef"[sr[1] & 15];
-            *o = 0;
-        }
-        float fo = 0;
-        if (flash_ok && parse_float(r, &fo)) {          /* flash <offset, decimal>: 16 bytes */
-            uint8_t b[16];
-            uint32_t off = (uint32_t)fo;
-            if (!flash_read(off, b, 16)) {
-                o = put(o, " @"); o = fmt_hex(o, off); *o++ = ':';
-                for (int i = 0; i < 16; i++) { *o++ = ' '; *o++ = "0123456789abcdef"[b[i] >> 4]; *o++ = "0123456789abcdef"[b[i] & 15]; }
-                *o = 0;
-            }
-        }
-        goto done;
-    }
-    if (word(c, "mods")) {                                 /* v75: the effect modules: each slot's, the code pool */
-        static const char *const ITCM_RO sn[FXH_SLOTS] = {"od", "od2", "od3", "mod", "mod2", "mod3", "delay", "delay2",
-                                                          "delay3", "reverb", "reverb2"};
-        static const char *const ITCM_RO st[4] = {"empty", "loading", "ready", "failed"};
-        o = put(o, "mods sandbox="); o = put(o, fx_sandbox ? "off" : "on");
-        o = put(o, " code="); o = fmt_u(o, fxmods_code_size() - fxmods_code_free()); *o++ = '/'; o = fmt_u(o, fxmods_code_size());
-        o = put(o, " fails="); o = fmt_u(o, fxmods_fails);
-        for (int i = 0; i < FXH_SLOTS; i++) {
-            struct fxmods_info fi;
-            fxmods_slot(i, &fi);
-            if (fi.state == FXH_EMPTY && !fi.loads) continue;
-            ROOM();
-            *o++ = ' '; o = put(o, sn[i]); *o++ = '='; o = put(o, st[fi.state & 3]);
-            if (fi.name[0]) { *o++ = ':'; for (const char *q = fi.name; *q; q++) *o++ = *q == ' ' ? '_' : *q; }
-            *o++ = ','; o = fmt_u(o, fi.code); *o++ = ','; o = fmt_u(o, fi.ram); o = put(o, ",loads="); o = fmt_u(o, fi.loads);
-            if (fi.state == FXH_FAILED) {
-                o = put(o, ",why="); o = fmt_u(o, (uint32_t)fi.why);
-                o = put(o, ",pc="); o = fmt_hex(o, fi.pc); o = put(o, ",cfsr="); o = fmt_hex(o, fi.cfsr);
-                o = put(o, ",addr="); o = fmt_hex(o, fi.addr);
-            }
-        }
-        goto done;
-    }
-    if (word(c, "fxlist")) {                               /* v77: the modules the pedal knows (fxinfo: each one) */
-        o = put(o, "fxlist n="); o = fmt_u(o, (uint32_t)fxreg_count());
-        o = put(o, " store="); o = fmt_u(o, (uint32_t)fxstore_used()); *o++ = '/'; o = fmt_u(o, FXSTORE_PLACES);
-        o = put(o, " max="); o = fmt_u(o, FXSTORE_FILE_MAX);
-        o = put(o, " format="); o = fmt_u(o, OSFX_FORMAT); o = put(o, " abi="); o = fmt_u(o, OSFX_ABI);
-        goto done;
-    }
-    if ((r = word(c, "fxinfo"))) {
-        uint32_t i = 0;
-        const char *q = r;
-        while (*q == ' ') q++;
-        const struct fxreg *g = *q >= '0' && *q <= '9' ? (q = parse_u(q, &i), fxreg_at((int)i)) : 0;
-        if (!g) { o = put(o, "err fxinfo <i>"); goto done; }
-        static const char *const ITCM_RO wh[4] = {"factory", "installed", "hidden", "replaced"};
-        o = put(o, "fxinfo i="); o = fmt_u(o, i);
-        o = put(o, " num="); o = fmt_u(o, g->num); o = put(o, " val="); o = fmt_u(o, (uint32_t)g->val);
-        o = put(o, " kind="); o = fmt_u(o, g->kind); o = put(o, " flags="); o = fmt_u(o, g->flags);
-        o = put(o, " ver="); o = fmt_u(o, g->version); o = put(o, " where="); o = put(o, wh[g->where & 3]);
-        o = put(o, " size="); o = fmt_u(o, g->size); o = put(o, " cost="); o = fmt_u(o, g->cost);
-        o = put(o, " id="); o = put_pct(o, g->id); o = put(o, " name="); o = put_pct(o, g->name);
-        o = put(o, " author="); o = put_pct(o, g->author);
-        o = put(o, " knobs="); o = fmt_u(o, g->nknobs);
-        for (int k = 0; k < g->nknobs; k++) {
-            const struct osfx_knob *kn = &g->knob[k];
-            ROOM();
-            o = put(o, " k"); o = fmt_u(o, (uint32_t)k); *o++ = '='; o = put_pct(o, kn->name);
-            *o++ = ','; o = fmt_val(o, kn->lo); *o++ = ','; o = fmt_val(o, kn->hi);
-            *o++ = ','; o = fmt_val(o, kn->def);
-            *o++ = ','; o = fmt_u(o, kn->unit); *o++ = ','; o = fmt_u(o, kn->taper); *o++ = ',';
-            for (int j = 0; j < kn->nlabels; j++) { ROOM(); if (j) *o++ = ';'; o = put_pct(o, fxreg_knob_label(g, k, j)); }
-        }
-        goto done;
-    }
-    if ((r = word(c, "fxput"))) {                          /* v77: install a module: fxput <len> <crc32>, then the file */
-        uint32_t len = 0, crc = 0;
-        const char *q = r;
-        while (*q == ' ') q++;
-        q = parse_u(q, &len);
-        while (*q == ' ') q++;
-        if (!(*q >= '0' && *q <= '9')) { o = put(o, "err fxput <len> <crc32>"); goto done; }
-        parse_u(q, &crc);
-        if (out_ble || !flash_ok || len < sizeof(struct osfx_header) || len > FXSTORE_FILE_MAX) { o = put(o, "err fxput size"); goto done; }
-        up.active = 1; up.ble = 0; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = 0; up.fx = 1;
-        o = put(o, "ready");
-        goto done;
-    }
-    if ((r = word(c, "fxdel")) || (r = word(c, "fxrestore"))) {   /* v77: delete one (a factory one: hidden); show one
-                                                                         hidden factory one again, or (no number) all */
-        uint32_t num = 0;
-        const char *q = r;
-        while (*q == ' ') q++;
-        int del = c[2] == 'd';
-        if (del && !(*q >= '0' && *q <= '9')) { o = put(o, "err fxdel <num>"); goto done; }
-        if (*q >= '0' && *q <= '9') parse_u(q, &num);
-        const char *e = !flash_ok ? "no flash" : del ? fxstore_del(num) : fxstore_restore(num);
-        fxmods_reload();
-        o = put(o, e ? "err " : "ok "); o = put(o, del ? "fxdel" : "fxrestore");
-        if (e) { *o++ = ' '; o = put(o, e); }
-        goto done;
-    }
-    if (word(c, "prof")) {                                 /* v59e: the dearest DSP block since the last 'prof', by block */
-        uint32_t each[DSP_INST + 1], t = dsp_prof(each, 1);
-        o = put(o, "prof worst="); o = fmt_fix(o, (int32_t)((uint64_t)t * 1000u / dsp_period), 1); *o++ = '%';
-        for (int b = 0; b <= DSP_INST; b++) {
-            if (!each[b]) continue;
-            *o++ = ' '; o = put(o, b < DSP_INST ? chain_name[b] : "rest"); *o++ = '=';
-            o = fmt_fix(o, (int32_t)((uint64_t)each[b] * 1000u / dsp_period), 1);
-        }
-        goto done;
-    }
-    if ((r = word(c, "chain"))) {                          /* chain [names]: read or set the order (v58: free chains) */
-        const char *q = r;
-        while (*q == ' ') q++;
-        if (word(q, "free") || word(q, "fixed")) {         /* v58: convert (as Settings > Chain) */
-            if ((q[1] == 'r') != (chain_free > 0.5f)) act_chain(1);
-            q = "";
-        } else if (word(q, "clear")) { act_chain_clear(1); q = ""; }
-        else if (word(q, "empty") && chain_free > 0.5f) {  /* (the same, as a list) */
-            for (int b = 0; b < NINST; b++) chain_pos[b] = -1.0f;
-            chain_normalize(); names_update(); q = "";
-        }
-        int8_t ord[NINST];
-        int wah = 0;                                       /* v60f: a fixed chain holding the Wah: it may be named */
-        if (chain_free < 0.5f) for (int k = 0; k < chain_len; k++) wah |= chain_list[k] == WAH_I;
-        int n = 0, max = chain_free > 0.5f ? DSP_CHAIN : DSP_BLOCKS + wah, lim = chain_free > 0.5f || wah ? NINST : DSP_BLOCKS;
-        uint32_t seen = 0;
-        while (n >= 0 && *q) {
-            while (*q == ' ' || *q == ',') q++;
-            if (!*q) break;
-            int b = -1;
-            for (int k = 0; k < lim && b < 0; k++) {
-                const char *a = chain_name[k], *t = q;
-                while (*a && *a == *t) { a++; t++; }
-                if (!*a && (*t == 0 || *t == ' ' || *t == ',')) { b = k; q = t; }
-            }
-            if (b < 0 || n >= max || (seen >> b & 1u) || (chain_free < 0.5f && b >= DSP_BLOCKS && b != WAH_I)) n = -1;
-            else { seen |= 1u << b; ord[n++] = (int8_t)b; }
-        }
-        int named = (int)(seen >> WAH_I & 1u);
-        if (n < 0 || (chain_free < 0.5f && n != 0 && n != DSP_BLOCKS + named)) {
-            o = put(o, chain_free > 0.5f ? "err chain: up to 12 different blocks (gate drive amp cab eq mod delay rev, drive2 drive3 eq2 eq3 mod2 mod3 delay2 delay3 rev2, wah)"
-                       : wah ? "err chain: all 8 of gate drive amp cab eq mod delay rev, once each (and wah, if you like)"
-                             : "err chain: all 8 of gate drive amp cab eq mod delay rev, once each");
-            goto done;
-        }
-        if (n) {
-            if (chain_free > 0.5f) for (int b = 0; b < NINST; b++) if (!(seen >> b & 1u)) chain_pos[b] = -1.0f;
-            int wk = -1;                                   /* v60f: the eight alone: the Wah keeps its place */
-            if (wah && !named) for (int k = 0; k < chain_len; k++) if (chain_list[k] == WAH_I) wk = k;
-            for (int k = 0, p = 0; k < n; k++, p++) { if (p == wk) p++; chain_pos[ord[k]] = (float)p; }
-            if (wk >= 0) chain_pos[WAH_I] = (float)wk;
-            chain_normalize();
-            names_update();
-        }
-        o = put(o, n ? "ok chain " : "chain ");
-        o = put(o, chain_free > 0.5f ? "free" : "fixed");
-        for (int k = 0; k < chain_len; k++) { *o++ = k ? ',' : ' '; o = put(o, chain_name[chain_list[k]]); }
-        goto done;
-    }
-    if (word(c, "presets")) {                              /* list: "NN name" or "NN (empty)" */
-        presets_scan();
-        for (int i = 0; i < PRESET_COUNT; i++) {
-            char l[40], *q = l;
-            q = fmt_u(q, (uint32_t)i + 1); *q++ = ' ';
-            q = put(q, preset_used[i] ? preset_names[i] : "(empty)");
-            put(q, "\r\n");
-            out_write(l);
-        }
-        o = put(o, flash_ok ? "ok presets" : "err flash not ready");
-        goto done;
-    }
-    /* preset N | preset_save N [name] | preset_name N name | preset_delete N
-     * (a loop, not c[7]: Unicorn mis-runs the IT block GCC made of that, see tests/emu_flash.py) */
-    static const struct { const char *w; char what; } pcmd[] = {
-        {"preset", 'l'}, {"preset_save", 's'}, {"preset_name", 'n'}, {"preset_delete", 'd'}};
-    char what = 0;
-    for (unsigned k = 0; k < 4 && !what; k++) if ((r = word(c, pcmd[k].w))) what = pcmd[k].what;
-    if (what) {
-        float fn = 0;
-        if (!parse_float(r, &fn) || fn < 1 || fn > PRESET_COUNT) { o = put(o, "err preset 1..100"); goto done; }
-        int i = (int)fn - 1, e;
-        const char *nm = r;
-        while (*nm == ' ') nm++;
-        while (*nm && *nm != ' ') nm++;
-        while (*nm == ' ') nm++;
-        if (!flash_ok) { o = put(o, "err flash not ready"); goto done; }
-        if (what == 'l') { e = p_load(i); if (!e) ctl_src_preset = SRC_USB; }
-        else if (what == 's') e = p_save_named(i, nm);
-        else if (what == 'd') {
-            e = preset_delete(i);
-            presets_scan();
-            if (preset_cur == i) preset_cur = -1;
-        } else {                                           /* rename: rewrite with the same values */
-            if (!*nm) { o = put(o, "err preset_name N name"); goto done; }
-            e = preset_read(i, &pbuf);
-            if (!e) {
-                int k = 0;
-                for (; k < PRESET_NAME - 1 && nm[k]; k++) pbuf.name[k] = nm[k] >= 32 && nm[k] < 127 ? nm[k] : '?';
-                pbuf.name[k] = 0;
-                e = preset_write(i, &pbuf);
-            }
-            presets_scan();
-        }
-        if (e == SCENE_FULL) { o = put(o, "err preset: the scenes change too many values"); goto done; }
-        if (e) { o = put(o, "err preset "); o = put(o, e < 0 ? "-" : ""); o = fmt_u(o, (uint32_t)(e < 0 ? -e : e)); goto done; }
-        o = put(o, what == 'l' ? "ok loaded " : what == 's' ? "ok saved " : what == 'd' ? "ok deleted " : "ok renamed ");
-        o = fmt_u(o, (uint32_t)i + 1);
-        if (what != 'd') { *o++ = ' '; o = put(o, preset_names[i]); }
-        goto done;
-    }
-    if ((r = word(c, "slots"))) {                        /* slots [ir] */
-        struct picker *pk = word(r + (*r == ' '), "ir") ? &pk_ir : &pk_nam;
-        scan_slots(pk);
-        for (int i = 0; i < SLOT_COUNT; i++) { out_write(slot_label(pk, i)); out_write("\r\n"); }
-        o = put(o, flash_ok ? "ok slots" : "err flash not ready");
-        goto done;
-    }
-    if ((r = word(c, "save")) || (r = word(c, "delete"))) {   /* save N (the last upload) | delete N [ir] */
-        int del = c[0] == 'd';
-        float fn = 0;
-        if (!parse_float(r, &fn) || fn < 1 || fn > SLOT_COUNT) { o = put(o, "err slot 1..100"); goto done; }
-        int i = (int)fn - 1;
-        const char *q = r;
-        while (*q == ' ') q++;
-        while (*q && *q != ' ') q++;
-        struct picker *pk = del ? (word(q + (*q == ' '), "ir") ? &pk_ir : &pk_nam) : last_upload;
-        if (!flash_ok) { o = put(o, "err flash not ready"); goto done; }
-        if (!del && !pk->usb_len) { o = put(o, "err nothing uploaded (oslink load first)"); goto done; }
-        audio_dsp_pause(0);
-        int e = del ? slot_delete(pk->kind, i) : slot_save(pk->kind, i, pk->usb_image, pk->usb_len + SLOT_HDR);
-        scan_slots(pk);
-        pk->slot_gen++;
-        if (e) { o = put(o, del ? "err delete " : "err save "); o = put(o, e < 0 ? "-" : ""); o = fmt_u(o, (uint32_t)(e < 0 ? -e : e)); goto done; }
-        o = put(o, del ? "ok deleted " : "ok saved "); o = put(o, pk->kind == SLOT_KIND_IR ? "ir " : "");
-        o = put(o, slot_label(pk, i));
-        if (!del) *pk->sel = (float)(M_SLOT0 + i);
-        goto done;
-    }
-    if ((r = word(c, "perf"))) {                           /* perf | perf bench [n] (settings: fb_mem, dly_mem, lcd_dma, lcd_diff) */
-        const char *a;
-        float n = 20;
-        if ((a = word(r + 1, "bench"))) { parse_float(a, &n); o = perf_bench(o, (int)n); goto done; }
-        o = put(o, "ok perf "); o = perf_state(o);
-        goto done;
-    }
-    /* v64: screen mirroring (tools/osscreen.py), USB only, read-only. 'fbsum': one checksum per 8-line band (30), so
-     * the computer fetches only bands that changed; 'fb <band> <count>': those bands' pixels (RGB565, little-endian,
-     * rows top to bottom) in base64, streamed: "fb <band> <count> <base64>". "fbsum off": no framebuffer; "fbsum
-     * disabled": Settings > USB > Screen sharing is off (the default, v64b). */
-    if (word(c, "fbsum")) {
-        if (out_ble || !lcd_fb()) { o = put(o, "fbsum off"); goto done; }
-        if (s_screen_share < 0.5f) { o = put(o, "fbsum disabled"); goto done; }
-        o = put(o, "fbsum");
-        for (int b = 0; b < LCD_H / LCD_BAND; b++) { *o++ = ' '; o = fmt_hex(o, lcd_band_sum(b)); }
-        goto done;
-    }
-    if ((r = word(c, "fb"))) {
-        float fb0 = -1, fbn = 0;
-        while (*r == ' ') r++;
-        if (parse_float(r, &fb0)) { while (*r && *r != ' ') r++; parse_float(r, &fbn); }
-        const volatile uint16_t *fb = lcd_fb();
-        int b0 = (int)fb0, nb = (int)fbn;
-        if (s_screen_share < 0.5f) { o = put(o, "err fb: Screen sharing is off"); goto done; }
-        if (out_ble || !fb || b0 < 0 || nb < 1 || b0 + nb > LCD_H / LCD_BAND) { o = put(o, "err fb <band 0-29> <count>"); goto done; }
-        o = put(o, "fb "); o = fmt_u(o, (uint32_t)b0); *o++ = ' '; o = fmt_u(o, (uint32_t)nb); *o++ = ' '; *o = 0;
-        out_write(buf);
-        const uint8_t *px = (const uint8_t *)(uintptr_t)(fb + b0 * LCD_BAND * LCD_W);   /* (RGB565 little-endian) */
-        uint32_t total = (uint32_t)nb * LCD_BAND * LCD_W * 2u;
-        for (uint32_t at = 0; at < total; at += 1536u)    /* 1536 bytes (a multiple of 3) -> 2048 characters */
-            b64_out(buf, px + at, total - at < 1536u ? total - at : 1536u);
-        o = buf; *o = 0;
-        goto done;
-    }
-    /* v66: read-only flash, USB only, through the flash driver (the Manager's installer: backups of pedals on Open
-     * Stomp, and finding which stored backup is this pedal's). Offsets from 0x60000000, decimal.
-     *   flashread <offset> <length 1-65536>  -> "flashread <offset> <length> " then the bytes in base64, streamed in
-     *                                           2048-character pieces (1536 bytes each) as 'fb'
-     *   flashcrc <offset> <length 1-1048576> -> "flashcrc <offset> <length> <crc32, 8 hex digits>" */
-    int fcrc = 0;
-    if ((r = word(c, "flashread")) || (fcrc = 1, r = word(c, "flashcrc"))) {
-        float f0 = -1, fn = 0;
-        while (*r == ' ') r++;
-        if (parse_float(r, &f0)) { while (*r && *r != ' ') r++; parse_float(r, &fn); }
-        uint32_t a = (uint32_t)f0, n = (uint32_t)fn, max = fcrc ? 0x100000u : 0x10000u;
-        if (out_ble || !flash_ok || f0 < 0 || fn < 1 || n > max || a >= 0x1000000u || n > 0x1000000u - a) {
-            o = put(o, fcrc ? "err flashcrc <offset> <length 1-1048576>" : "err flashread <offset> <length 1-65536>");
-            goto done;
-        }
-        static uint8_t fr[1536];
-        o = put(o, fcrc ? "flashcrc " : "flashread "); o = fmt_u(o, a); *o++ = ' '; o = fmt_u(o, n); *o++ = ' '; *o = 0;
-        if (!fcrc) out_write(buf);
-        uint32_t crc = 0xFFFFFFFFu;
-        for (uint32_t at = 0; at < n; at += sizeof fr) {
-            uint32_t k = n - at < sizeof fr ? n - at : sizeof fr;
-            if (flash_read(a + at, fr, k)) { o = put(buf, "err flashread: read failed"); goto done; }
-            if (fcrc) crc = crc_more(crc, fr, k); else b64_out(buf, fr, k);
-        }
-        if (fcrc) { o = fmt_hex(o, ~crc); goto done; }
-        o = buf; *o = 0;
-        goto done;
-    }
-    if ((r = word(c, "crashtest"))) {                     /* build 93: test the crash / hang screens on purpose. hang:
-                                                             the main loop stops (the hang watch shows and saves it
-                                                             after 2 s); fault: an undefined instruction (the fault handler) */
-        const char *a = *r ? r + 1 : r;
-        if (word(a, "hang")) { out_write("ok crashtest hang\r\n"); for (;;) { } }
-        if (word(a, "fault")) { out_write("ok crashtest fault\r\n"); __builtin_trap(); }
-        o = put(o, "err crashtest hang|fault");
-        goto done;
-    }
-    if (word(c, "version")) {                             /* v63: ok version <MAJOR.MINOR.PATCH> build <n> model=<n> */
-        o = put(o, "ok version " FW_VERSION " build "); o = fmt_u(o, FW_BUILD);
-        o = put(o, " model="); o = fmt_u(o, (uint32_t)hw_model);
-        goto done;
-    }
-    if (word(c, "help")) {
-        o = put(o, "params:");
-        for (unsigned i = 0; i < NKEYS; i++) { ROOM(); *o++ = ' '; o = put(o, keys[i].key); }
-        out_write(buf); o = buf;                           /* (the usage text below: the whole of buf) */
-        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | datawrite <offset> <len> <crc32>");
-        goto done;
-    }
-    o = put(o, "? "); o = put(o, c);
-done:
-    put(o, "\r\n");
-    out_write(buf);
-#undef ROOM
-}
+#include "commands.h"                                      /* the USB / Bluetooth commands */
 
-
-/* v67: 4 KB of flash at `a` == `d`? (read through the flash driver, 1 KB at a time) */
-static int sector_same(uint32_t a, const uint8_t *d)
-{
-    static uint8_t b[1024];
-    for (uint32_t k = 0; k < 4096u; k += sizeof b) {
-        if (flash_read(a + k, b, sizeof b)) return 0;
-        for (uint32_t i = 0; i < sizeof b; i++) if (b[i] != d[k + i]) return 0;
-    }
-    return 1;
-}
 
 /* v67: write a received datawrite block (see the command). Returns 0 or an error reply. */
 __attribute__((noinline)) static const char *accept_datawrite(void)
@@ -3043,9 +2445,9 @@ __attribute__((noinline)) static const char *accept_datawrite(void)
     audio_dsp_pause(0);
     if (a <= 0xF59000u && a + up.len > 0xF59000u) data_restored = 1;   /* the settings sector (presets.h): restart first */
     for (uint32_t s = 0; s < up.len; s += 4096u) {
-        if (sector_same(a + s, rx_buf + s)) continue;
+        if (flash_same(a + s, rx_buf + s, 4096u)) continue;
         if (flash_erase_4k(a + s) || flash_program(a + s, rx_buf + s, 4096u)) return "err datawrite flash";
-        if (!sector_same(a + s, rx_buf + s)) return "err datawrite verify";
+        if (!flash_same(a + s, rx_buf + s, 4096u)) return "err datawrite verify";
     }
     pk_nam.slot_gen++;                                    /* v73: (Light data, tools/oslink.py light: reload the model) */
     return 0;
@@ -3146,300 +2548,10 @@ __attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tes
     if (!preset_hold) audio_dsp_pause(0);                 /* (v76: a preset load's rest goes on: the main loop ends it) */
 }
 
-/* ---- crash and hang records ----------------------------------------------------------------------
- * A fault (startup.c's fault handler calls app_fault_report) or a hang (the main loop shows no sign of life for
- * 2 s while the SAI interrupt keeps running) is saved to one flash sector and drawn on the screen. The screen may
- * not work at that moment (a fault on the LCD bus), so the next boot shows the saved record before USB starts and
- * waits for the edit knob. */
-#define CRASH_OFF   0x00F5A000u            /* a free 4 KB sector of the writable tail (presets.h, slots.h) */
-#define CRASH_MAGIC 0x3243534Fu            /* "OSC2" */
-#define APP_FLASH   0x00040000u            /* the app in flash (custom-only: where the boot program copies from) */
-extern const uint32_t __image_end[];       /* app.ld: the end of the loaded image in ITCM (= its length) */
-struct crash_rec {
-    uint32_t magic, kind, exc, frame[8];   /* kind 0 fault, 1 hang; frame: r0 r1 r2 r3 r12 lr pc xpsr */
-    uint32_t cfsr, hfsr, mmfar, bfar, icsr, shcsr, iabr[5], ms, ua_rec, ua_play, ua_fifo;
-    uint32_t build, code_bad, code_first, code_last, code_got, code_want;   /* the code in ITCM vs flash */
-    uint32_t dsp10;                        /* the DSP load the main loop last measured, tenths of % (issue #34: a hang
-                                              at a high load can be the main loop starved, not stuck) */
-};
+#include "crash.h"                                         /* crash and hang records */
 
-static void crash_fill(struct crash_rec *r, uint32_t kind, const uint32_t *frame, uint32_t exc)
-{
-    r->magic = CRASH_MAGIC; r->kind = kind; r->exc = exc;
-    for (int i = 0; i < 8; i++) r->frame[i] = frame[i];
-    r->cfsr = REG32(0xE000ED28u); r->hfsr = REG32(0xE000ED2Cu); r->mmfar = REG32(0xE000ED34u);
-    r->bfar = REG32(0xE000ED38u); r->icsr = REG32(0xE000ED04u); r->shcsr = REG32(0xE000ED24u);
-    for (int i = 0; i < 5; i++) r->iabr[i] = REG32(0xE000E300u + 4u * (uint32_t)i);   /* active interrupts */
-    r->ms = main_ms;
-    r->dsp10 = ovl_load10;
-    struct usb_audio_stats ua;
-    usb_audio_get_stats(&ua);
-    r->ua_rec = ua.rec; r->ua_play = ua.play; r->ua_fifo = ua.play_fifo;
-    /* Was the running code changed? Compare ITCM with the app's copy in flash, word by word: how many differ,
-     * the first and last, and what the first holds vs what it should. (code_bad = ~0: flash not readable.) */
-    r->build = FW_BUILD;
-    r->code_bad = 0; r->code_first = r->code_last = r->code_got = r->code_want = 0;
-    uint32_t len = (uint32_t)__image_end & ~3u, chunk[32];
-    for (uint32_t a = 0; a < len; a += sizeof chunk) {
-        uint32_t n = len - a < sizeof chunk ? len - a : sizeof chunk;
-        if (!flash_ok || flash_busy || flash_read(APP_FLASH + a, chunk, n)) { r->code_bad = ~0u; break; }   /* (v69: not
-                                                              while the interrupted code is using the flash) */
-        for (uint32_t k = 0; k < n / 4; k++) {
-            uint32_t got = *(const volatile uint32_t *)(a + 4 * k);
-            if (got == chunk[k]) continue;
-            if (!r->code_bad++) { r->code_first = a + 4 * k; r->code_got = got; r->code_want = chunk[k]; }
-            r->code_last = a + 4 * k;
-        }
-    }
-}
+#include "info.h"                                          /* Settings > Info */
 
-static void crash_draw(const struct crash_rec *r, const char *l1, const char *l2)
-{
-    static const char *const nm[] = {"PC   ", "LR   ", "xPSR ", "CFSR ", "HFSR ", "BFAR ", "MMFAR", "ICSR "};
-    uint32_t v[8] = {r->frame[6], r->frame[5], r->frame[7], r->cfsr, r->hfsr, r->bfar, r->mmfar, r->icsr};
-    uint16_t red = RGB565(255, 80, 60), wh = RGB565(236, 236, 236), bg = RGB565(12, 14, 18);
-    lcd_fill(0, 0, LCD_W, LCD_H, bg);
-    char b[48], *o = put(b, r->kind ? "HANG  in exception " : "CRASH  exception ");
-    o = fmt_u(o, r->exc);
-    if (r->exc >= 16) { o = put(o, " = IRQ "); fmt_u(o, r->exc - 16); }
-    lcd_text(4, 2, b, red, bg, 1);
-    for (int i = 0; i < 8; i++) {
-        o = put(b, nm[i]); o = put(o, " "); fmt_hex(o, v[i]);
-        lcd_text(4 + (i & 1) * 160, 22 + 18 * (i >> 1), b, wh, bg, 1);
-    }
-    o = put(b, "active IRQs:");
-    for (int i = 0; i < 160 && o < b + 40; i++)
-        if (r->iabr[i >> 5] >> (i & 31) & 1) { *o++ = ' '; o = fmt_u(o, (uint32_t)i); }
-    *o = 0;
-    lcd_text(4, 22 + 18 * 4, b, wh, bg, 1);
-    o = put(b, "t "); o = fmt_u(o, r->ms); o = put(o, " ms  usb rec "); o = fmt_u(o, r->ua_rec);
-    o = put(o, " play "); o = fmt_u(o, r->ua_play); o = put(o, " fifo "); fmt_u(o, r->ua_fifo);
-    lcd_text(4, 22 + 18 * 5, b, wh, bg, 1);
-    o = put(b, "build "); o = fmt_u(o, r->build); o = put(o, "  code ");
-    if (r->code_bad && r->code_bad != ~0u) { o = put(o, "CHANGED: "); o = fmt_u(o, r->code_bad); put(o, " words"); }
-    else {                                                 /* (room for the DSP load: issue #34) */
-        o = put(o, r->code_bad ? "not checked" : "intact");
-        if (r->dsp10 <= 1000u) { o = put(o, "  dsp "); o = fmt_u(o, (r->dsp10 + 5u) / 10u); put(o, "%"); }   /* (an
-                                                              older record: none) */
-    }
-    lcd_text(4, 22 + 18 * 6, b, r->code_bad && r->code_bad != ~0u ? red : wh, bg, 1);
-    if (r->code_bad && r->code_bad != ~0u) {
-        o = fmt_hex(b, r->code_first); o = put(o, ".."); fmt_hex(o, r->code_last);
-        lcd_text(4, 22 + 18 * 7, b, wh, bg, 1);
-        o = put(b, "is "); o = fmt_hex(o, r->code_got); o = put(o, " was "); fmt_hex(o, r->code_want);
-        lcd_text(4, 22 + 18 * 8, b, wh, bg, 1);
-    }
-    lcd_text(4, LCD_H - 56, "Please photograph this screen.", red, bg, 1);
-    lcd_text(4, LCD_H - 38, l1, wh, bg, 1);
-    lcd_text(4, LCD_H - 20, l2, wh, bg, 1);
-    lcd_flush_sync();
-}
-
-static void crash_save(const struct crash_rec *r)
-{
-    if (!flash_ok || flash_busy || flash_erase_4k(CRASH_OFF)) return;   /* (v69: never in the middle of another flash
-                                                                         command: shown, not saved) */
-    flash_program(CRASH_OFF, r, sizeof *r);
-}
-
-void app_fault_report(const uint32_t *frame, uint32_t exc)
-{
-    static struct crash_rec r;
-    crash_fill(&r, 0, frame, exc);
-    crash_save(&r);
-    crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
-}
-
-/* SAI1 interrupt (6 kHz): frame = what it interrupted. 2 s without a main-loop pass = a hang: saved once. v75: also
- * the effect modules' time limit (modfx_tick: a module running too long is ended). */
-static void hang_watch(const uint32_t *frame, uint32_t exc_return)
-{
-    static uint32_t last, lastb, lastf, n, fired;
-    modfx_tick((uint32_t *)frame, exc_return);
-    if (main_beat != last || ble_beat != lastb || flash_beat != lastf) {   /* (v51b: text draining to Bluetooth isn't
-                                                              a hang; v69: nor long flash work, e.g. flashcrc of 1 MB) */
-        last = main_beat; lastb = ble_beat; lastf = flash_beat; n = 0; return;
-    }
-    if (++n < 12000u || fired) return;
-    fired = 1;
-    static struct crash_rec r;
-    crash_fill(&r, 1, frame, (frame[7] & 0x1FFu));        /* the interrupted context's exception number */
-    crash_save(&r);
-    crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
-}
-
-/* At start: a saved record is shown until the edit knob is pressed, then erased. (Build 93: the knob's own pin,
- * bt_pin, which tiny_setup sets: build 92 read the Lite's pin, which floats low on the Tiny Stomp, so the screen there
- * never went away, and USB, started after it, never came up. noipa: tests.) */
-__attribute__((noipa)) static void crash_show_saved(void)
-{
-    static struct crash_rec r;
-    if (!flash_ok || flash_read(CRASH_OFF, &r, sizeof r) || r.magic != CRASH_MAGIC) return;
-    crash_draw(&r, "(saved from the last run)", "Press the edit knob to continue.");
-    uint32_t port = bt_pin[BT_EDIT].port, bit = bt_pin[BT_EDIT].bit;
-    while (!pin_low(port, bit)) { }                                     /* (released at start: wait for a press) */
-    delay_ms(30);
-    while (pin_low(port, bit)) { }
-    flash_erase_4k(CRASH_OFF);
-}
-
-/* DSP overload (audio.c falls more than AUDIO_OVL_BLOCKS behind, then rests 50 ms): switch off the heaviest block
- * that is on (the NAM amp costs about half the budget; off blocks cost nothing once faded), and say so. One per
- * second at most, so the load can drop first. */
-static uint32_t ovl_seen, ovl_ms;
-__attribute__((noipa)) static void overload_relief(void)     /* noipa: tests call it */
-{
-    static const uint8_t heaviest[] = {2, 3, 7, 5, 6, 1, 4, 0};   /* Amp, Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate */
-    for (unsigned i = 0; i < sizeof heaviest; i++)
-        for (int b = NINST - 1; b >= 0; b--) {             /* v58: a kind's copies first (the last one first) */
-            if (DSP_KIND(b) != heaviest[i] || !inst_in(b) || *inst_on(b) < 0.5f) continue;
-            *inst_on(b) = 0.0f;
-            ui_message("DSP overload: switched off ", ublk[b].name);
-            return;
-        }
-    ui_message("DSP overload", "");
-}
-
-/* debounced button: 1 on a press edge (two equal samples 10 ms apart). Buttons start as "held",
- * so one held at power-on fires nothing until it has been released. */
-/* ---- Settings > Info ------------------------------------------------------------------------------- */
-static int info_dsp, info_dsp_max, info_in_db10 = -999;   /* tenths of a percent / dB, from the main loop */
-static uint32_t info_ovl, info_err;
-static int info_line(int i, char *l, char *v)
-{
-    const struct power_status *ps = power_get();
-    char *o = v;
-    *v = 0;
-    switch (i) {
-    case 0: put(l, "Firmware"); o = put(o, FW_VERSION " build "); fmt_u(o, FW_BUILD); return UI_INFO_TEXT;
-    case 1: {
-        uint32_t t = main_ms / 1000u;
-        put(l, "Uptime");
-        o = fmt_u(o, t / 3600u); *o++ = ':';
-        *o++ = (char)('0' + t / 600u % 6u); *o++ = (char)('0' + t / 60u % 10u); *o++ = ':';
-        *o++ = (char)('0' + t % 60u / 10u); *o++ = (char)('0' + t % 10u); *o = 0;
-        return UI_INFO_TEXT;
-    }
-    case 2:
-        put(l, "Battery");
-        if (ps->pct < 0) { put(o, "measuring..."); return UI_INFO_DIM; }
-        o = fmt_u(o, (uint32_t)ps->pct); o = put(o, "%   "); o = fmt_fix(o, ps->mv / 10, 2); put(o, " V");
-        return ps->pct <= 10 && !ps->charging ? UI_INFO_WARN : UI_INFO_TEXT;
-    case 3: put(l, "Charging"); put(o, ps->charging ? "Yes" : ps->paused ? "Paused (computer)" : "No");
-        return ps->charging ? UI_INFO_GOOD : ps->paused ? UI_INFO_WARN : UI_INFO_DIM;
-    case 4: put(l, "USB power"); put(o, ps->vbus ? "Yes" : "No"); return ps->vbus ? UI_INFO_TEXT : UI_INFO_DIM;
-    case 5: put(l, "Computer"); put(o, ps->host ? "Connected" : "Not connected"); return ps->host ? UI_INFO_USB : UI_INFO_DIM;
-    case 6: {
-        struct usb_audio_stats ua;
-        usb_audio_get_stats(&ua);
-        put(l, "USB audio");
-        put(o, ua.rec && ua.play ? "Recording + playing" : ua.rec ? "Recording" : ua.play ? "Playing" : "Idle");
-        return ua.rec || ua.play ? UI_INFO_USB : UI_INFO_DIM;
-    }
-    case 7: put(l, "DSP load"); o = fmt_u(o, (uint32_t)(info_dsp + 5) / 10u); o = put(o, "%   max ");
-        o = fmt_u(o, (uint32_t)(info_dsp_max + 5) / 10u); put(o, "%");
-        return info_dsp_max >= 900 ? UI_INFO_WARN : UI_INFO_TEXT;
-    case 8: put(l, "Overloads"); fmt_u(o, info_ovl); return info_ovl ? UI_INFO_WARN : UI_INFO_DIM;
-    case 9: put(l, "Input peak");
-        if (info_in_db10 <= -999) put(o, "silent"); else { o = fmt_fix(o, info_in_db10, 1); put(o, " dB"); }
-        return info_in_db10 > -10 ? UI_INFO_WARN : UI_INFO_TEXT;
-    case 10: {
-        int n = 0;
-        for (int k = 0; k < PRESET_COUNT; k++) n += preset_used[k] != 0;
-        put(l, "Presets saved"); o = fmt_u(o, (uint32_t)n); o = put(o, " of "); fmt_u(o, PRESET_COUNT);
-        return UI_INFO_TEXT;
-    }
-    case 11: put(l, "Amp model"); put(o, pk_nam.loaded < 0 ? "None" : pk_nam.name); return UI_INFO_TEXT;
-    case 12: put(l, "Cab IR"); put(o, pk_ir.loaded < 0 ? "None" : pk_ir.name); return UI_INFO_TEXT;
-    case 13: put(l, "Theme"); put(o, theme_now.name); return UI_INFO_TEXT;
-    case 14: put(l, "Flash"); put(o, flash_ok ? "OK" : "Not available"); return flash_ok ? UI_INFO_GOOD : UI_INFO_WARN;
-    case 15: put(l, "Audio errors"); fmt_u(o, info_err); return info_err ? UI_INFO_WARN : UI_INFO_DIM;
-    default: *l = 0; return UI_INFO_END;
-    }
-}
-
-/* A footswitch (side 0 left, 1 right), as Settings > Footswitches says: previous / next preset, or a block on / off */
-/* Tap tempo (a footswitch set to it): the beat is the average of the last three intervals between taps (0.1..2 s
- * apart; a longer gap starts over); the delay time = the beat x Delay > Tap note. */
-/* Build 86: each factory Delay's Sync. Tempo (0): once there is a tempo (tapped, MIDI clock, the drums' Tempo while
- * it follows tap: tap_beat), its time is the tempo x its Tap note, always: a load, a scene, a new Tap note. Own (1):
- * its Time; taps and clock leave it. x: -1 the main Delay, 6 / 7 the copies (an installed module: its own knobs). */
-static int dly_follows(int x)
-{
-    if (!tap_beat || dly_hold) return 0;
-    if ((x < 0 ? delay_type : x_type[x]) >= (float)OSFX_NUM_BASE) return 0;
-    return (x < 0 ? delay_sync : xk[x][6]) < 0.5f;
-}
-static float dly_ms(float note)
-{
-    static const float nt[5] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f};
-    int n = (int)(note + 0.5f);
-    float t = (float)tap_beat * nt[n < 0 || n > 4 ? 1 : n];
-    return t < 20.0f ? 20.0f : t > 2000.0f ? 2000.0f : (float)(int)(t + 0.5f);
-}
-__attribute__((noipa)) static void dly_sync_poll(void)    /* every main-loop pass (noipa: tests call it) */
-{
-    if (dly_follows(-1)) { float t = dly_ms(delay_note); if (delay_time != t) delay_time = t; }
-    for (int i = 6; i < 8; i++)
-        if (dly_follows(i)) { float t = dly_ms(xk[i][5]); if (xk[i][4] != t) xk[i][4] = t; }
-}
-static void tempo_set(uint32_t beat, int show)             /* a beat in ms (100..2000): the delays on Tempo follow */
-{
-    tap_beat = beat;
-    dly_hold = 0;
-    fxmods_bpm = 60000.0f / (float)tap_beat;               /* v77: the modules' tempo */
-    dly_sync_poll();
-    if (!show) return;
-    char msg[40], *o = put(msg, "Tempo ");
-    o = fmt_u(o, 60000u / tap_beat); o = put(o, " BPM");
-    if (dly_follows(-1)) { o = put(o, ", delay "); o = fmt_u(o, (uint32_t)delay_time); put(o, " ms"); }
-    ui_message(msg, "");
-}
-__attribute__((noipa)) static void tap_tempo(uint32_t now)       /* noipa: tests call it */
-{
-    uint32_t d = now - tap_last;
-    tap_last = now;
-    if (d < 100u || d > 2000u) { tap_n = 0; return; }
-    tap_iv[tap_n % 3] = d;
-    tap_n++;
-    int m = tap_n < 3 ? tap_n : 3;
-    uint32_t sum = 0;
-    for (int i = 0; i < m; i++) sum += tap_iv[i];
-    tempo_set(sum / (uint32_t)m, 1);
-}
-static uint32_t fs_at;                                     /* the footswitch press's time (0: now) */
-static int fs_lhold = -1, loop_prev;                       /* a looper footswitch held: its side (fs_input) */
-static uint32_t fs_lhold_at;
-__attribute__((noipa)) static int loop_do(int cmd)         /* a looper command (noipa: tests call it) */
-{
-    while (looper_poll(&LP, 0)) { }                      /* (a dropped overdub to put back; stopped, a layer to finish) */
-    uint32_t pm = irq_save();
-    int r = looper_cmd(&LP, cmd);
-    irq_restore(pm);
-    return r;
-}
-static void loop_hold(int a)                               /* a looper footswitch held */
-{
-    if (a == FS_LOOP_B) { if (loop_do(LOOP_CLEAR) >= 0) ui_message("Looper: cleared", ""); return; }
-    if (loop_prev == LOOP_PLAY && LP.state == LOOP_DUB) loop_do(LOOP_UNDO);   /* (the press began an overdub: not that) */
-    int r = loop_do(LOOP_UNDO);
-    ui_message(r == 1 ? "Looper: undone" : r == 2 ? "Looper: redone" : r == 3 ? "Looper: dropped" : "Looper: nothing to undo", "");
-}
-__attribute__((noipa)) static void fs_action(int side)     /* noipa: tests call it */
-{
-    int a = fs_job(side);
-    if (a < 2) { ctl_preset_step(a ? 1 : -1, SRC_PEDAL); return; }
-    if (a == 2 + (int)NBLOCKS) { ctl_tap(fs_at ? fs_at : main_ms, SRC_PEDAL); return; }
-    if (a == FS_SCENE_PREV || a == FS_SCENE_NEXT) { ctl_scene_go(0, a == FS_SCENE_NEXT ? 1 : -1, SRC_PEDAL); return; }
-    if (a >= FS_SCENE_1 && a < FS_SCENE_1 + SCENES) { ctl_scene(a - FS_SCENE_1, SRC_PEDAL); return; }
-    if (a == FS_LOOP_A || a == FS_LOOP_B) {                /* v45: a hold then: undo / redo, clear (fs_input) */
-        loop_prev = LP.state;
-        loop_do(a == FS_LOOP_A ? LOOP_A : LOOP_B);
-        fs_lhold = side; fs_lhold_at = fs_at ? fs_at : main_ms;
-        return;
-    }
-    ctl_block(a - 2, -1, SRC_PEDAL);
-}
 /* ---- the tuner, main loop side (v39). Both footswitches together open it: a footswitch press waits FS_CHORD_MS
  * (or until it is released) for the other before it does its own job. In the tuner the knob sets the reference,
  * its press mutes / unmutes, HOME or a footswitch leaves; the other buttons do nothing. */
@@ -3679,6 +2791,180 @@ __attribute__((noipa)) static void pp_delete(void)       /* v60e: the preset in 
     ui_message(m, "");
 }
 
+/* ---- the main loop's steps ----------------------------------------------------------------------------------------- */
+static struct {                                             /* the inputs' state, from pass to pass */
+    uint32_t blink_l, blink_r;                              /* a footswitch's last press (its light blinks) */
+    uint32_t edit_t0;                                       /* the edit knob went down then */
+    uint32_t bt_ticks_seen;                                 /* the audio interrupt's button samples, as last seen */
+    int edit_pending;                                       /* edit knob down on Home: press or hold? */
+    int vol_kv;                                             /* the volume knob's reading (0..255; status "knob=") */
+} IN = {-1000u, -1000u, 0, 0, 0, -100};                     /* (lights on from the start) */
+static void fx_fail_note(void)                              /* v75: an effect module failed: say which */
+{
+    if (fxmods_fails == fx_fails_seen) return;
+    fx_fails_seen = fxmods_fails;
+    struct fxmods_info fi;
+    fxmods_slot(fxmods_fail_slot, &fi);
+    static const char *const ITCM_RO bk[FXH_SLOTS] = {"OD/FX", "OD/FX", "OD/FX", "Mod", "Mod", "Mod", "Delay",
+                                                      "Delay", "Delay", "Reverb", "Reverb"};
+    char m[48], *q = put(m, fi.name[0] ? fi.name : fxmods_fail_slot >= 0 && fxmods_fail_slot < FXH_SLOTS ?
+                                                  bk[fxmods_fail_slot] : "Effect");
+    if (fi.why == FXH_WHY_MISSING) { put(q, ": effect not installed"); ui_message(m, "Install it, or pick another type"); }
+    else {
+        put(q, fi.state == FXH_FAILED && fi.why <= FXH_WHY_REFUSED ? " stopped" : " can't load");
+        ui_message(m, fxmods_why(fi.why));
+    }
+}
+static void link_poll(uint32_t ms)                          /* USB / Bluetooth: an upload's bytes, else a command line; MIDI in */
+{
+    if (up.active) {
+        int n = up.ble ? ble_read_raw(rx_buf + up.got, (int)(up.len - up.got))
+                       : usb_read_raw(rx_buf + up.got, (int)(up.len - up.got));
+        if (n > 0) { up.got += (uint32_t)n; up.last_ms = ms; }
+        else if (!up.last_ms) up.last_ms = ms;
+        if (up.got == up.len) {
+            char b[128], *o;
+            if (up.fx) o = accept_fxput(b);
+            else {
+                const char *err = up.dw ? accept_datawrite() : accept_upload();
+                o = put(b, err ? err : up.dw ? "ok datawrite" : "ok upload ");
+                if (!err && !up.dw) o = put(o, last_upload->usb_label + 5);
+            }
+            put(o, "\r\n");
+            out_ble = up.ble; out_write(b); out_ble = 0;
+            up.active = 0;
+        } else if (ms - up.last_ms > 3000) {
+            out_ble = up.ble; out_write("err upload timeout\r\n"); out_ble = 0;
+            up.active = 0;
+        }
+    } else {
+        char cmd[96];
+        if (usb_read_line(cmd, sizeof cmd)) command(cmd);
+        else if (ble_read_line(cmd, sizeof cmd)) { out_ble = 1; command(cmd); out_ble = 0; }   /* v48 */
+    }
+    {
+        uint8_t pk[4];                                     /* MIDI in (v41): what has come, 32 packets a pass at most */
+        for (int n = 0; n < 32 && usb_midi_read(pk); n++) midi_in(pk, clock_us());
+        ble_power(s_ble > 0.5f, ms);                       /* v47: Bluetooth MIDI the same way */
+        bt_audio = s_bt_audio > 0.5f && ble_state() >= BLE_READY;   /* v48c: not while it starts (its power-on thump) */
+        for (int n = 0; n < 32 && ble_midi(pk, ms); n++) midi_in(pk, clock_us());
+    }
+}
+static void volume_poll(void)
+{
+    int k = adc_read(vol_ch) >> 4;
+    if (k >= 0 && (k - IN.vol_kv > 2 || IN.vol_kv - k > 2 || k == 0 || k == 255)) {
+        IN.vol_kv = k;
+        int set = (IN.vol_kv + 1) * 100 / 255;
+        level = volume_curve[set > 100 ? 100 : set];
+    }
+}
+static void footswitch_poll(uint32_t ms)                    /* the footswitches, and their lights */
+{
+    int fl = bt_take(BT_FL), fr = bt_take(BT_FR);          /* (every press, at its time: tap tempo) */
+    uint32_t at_l = fl ? bt_ms(BT_FL, ms) : ms, at_r = fr ? bt_ms(BT_FR, ms) : ms;
+    if (fl) IN.blink_l = ms;
+    if (fr) IN.blink_r = ms;
+    fs_input(fl, fr, at_l, at_r, bt_down & 3u, ms);
+    lights_update(ms, IN.blink_l, IN.blink_r);                   /* v57: the footswitch lights (lights.h; the tuner's too) */
+}
+static void module_lights(void)                             /* module lights: lit = block on (tuner: off) */
+{
+    for (unsigned i = 0; i < NMOD; i++) {
+        int kb = mod_btn[i].block, lit = 0;
+        if (!blocks[kb].on) lit = 1;
+        else for (int b = 0; b < NINST; b++)               /* v59: one of its kind in the chain and on (a */
+            if (DSP_KIND(b) == kb && inst_in(b) && *inst_on(b) > 0.5f) lit = 1;   /* block out of it: unlit) */
+        lit &= !tun_on;
+        if (!tiny) led(mod_btn[i].lport, mod_btn[i].lbit, mod_btn[i].lhigh ? lit : !lit);
+    }
+}
+static void knob_input(uint32_t ms)                         /* the edit knob (and USB "ui" turns / presses) */
+{
+    irq_off();
+    int turn = enc_steps; enc_steps = 0;
+    irq_on();
+    if (s_knob_rev > 0.5f) turn = -turn;                   /* Settings > Controls > Knob direction */
+    /* edit knob press: on Home a hold picks up a block, so there the press counts on release */
+    int press = 0;
+    if (bt_take(BT_EDIT)) {
+        if (tun_on ? tiny : ui_wants_hold()) { IN.edit_pending = 1; IN.edit_t0 = bt_ms(BT_EDIT, ms); }   /* (v62: the
+                                                      tuner: a hold leaves it on the Tiny) */
+        else press = 1;
+    }
+    if (IN.edit_pending) {
+        if (!(bt_down >> BT_EDIT & 1u)) { IN.edit_pending = 0; press = 1; }   /* released early: a press */
+        else if (ms - IN.edit_t0 >= (hold_ms_tab[sidx(&s_hold) % 5] ? hold_ms_tab[sidx(&s_hold) % 5] : 500u)) {
+            IN.edit_pending = 0;                              /* (moving a block, or a list as a list; v62: Back) */
+            if (!tun_on) ui_hold();
+            else if (tiny) tuner_set(0);
+        }
+    }
+    if (rem_hold) { rem_hold = 0; ui_hold(); }
+    turn += rem_turn; press |= rem_press;
+    rem_turn = rem_press = 0;
+    if (bind_listen >= 0 && (turn || press)) {             /* v56: Settings > Buttons listening: turn cancels, a press
+                                                       leaves the action without buttons */
+        bind_done(press ? 0u : 0xFFFFu);
+        turn = press = 0; IN.edit_pending = 0;
+    }
+    if (tun_on) {                                          /* knob: A4; press: mute (Back: leave, buttons.h) */
+        if (!tiny) IN.edit_pending = 0;
+        if (turn) {
+            float f = s_tun_ref + (float)turn;
+            s_tun_ref = f < 430.0f ? 430.0f : f > 450.0f ? 450.0f : f;
+        }
+        if (press) s_tun_out = s_tun_out > 0.5f ? 0.0f : 1.0f;
+    } else if (turn || press) ui_input(turn, press, 0);
+}
+static void buttons_poll(uint32_t ms)                       /* v56: HOME, SYS, SAVE, G-EQ and the module buttons, by
+                                                               Settings > Buttons (USB "ui back|sys|savebtn|geqbtn": theirs) */
+{
+    uint32_t pr = 0;
+    for (int b = 0; b < BB_N; b++) if (bt_take(BT_HOME + b)) pr |= 1u << b;
+    pr |= (rem_back ? BB_HOME : 0u) | (rem_sys ? BB_SYS : 0u) | (rem_save ? BB_SAVE : 0u) | (rem_geq ? BB_GEQ : 0u);
+    rem_back = rem_sys = rem_save = rem_geq = 0;
+    btn_input(pr, (bt_down >> BT_HOME) & BB_ALL, ms);
+}
+static void power_poll(uint32_t ms)                         /* the battery: the status bar, the low battery warning */
+{
+    power_update(ms, usb_host_present(), set_charge_usb > 0.5f);
+    const struct power_status *ps = power_get();
+    struct ui_power pw = {ps->pct, ps->mv, ps->vbus, ps->host, ps->charging, ps->paused, ble_state() == BLE_LINKED,
+                          (uint8_t)exp_mode()};            /* v60c: the pedal's slot in the status bar */
+    ui_power(&pw);
+    static uint32_t low_ms;                                /* Settings > Power > Low battery warning */
+    static int low_warned;
+    int thr = low_bat_tab[sidx(&s_low_bat) & 3];
+    if (!thr || ps->charging || ps->pct < 0 || ps->pct > thr + 2) low_warned = 0;
+    else if (ps->pct <= thr && (!low_warned || ms - low_ms >= 300000u)) {   /* again every 5 minutes */
+        char t[8], *q = fmt_u(t, (uint32_t)ps->pct);
+        put(q, "%");
+        ui_message("Battery low: ", t);
+        low_warned = 1; low_ms = ms;
+    }
+}
+static void inputs_poll(uint32_t ms)                        /* 100 times a second */
+{
+    if (bt_ticks == IN.bt_ticks_seen) {                       /* the audio interrupt isn't sampling: here */
+        irq_off();
+        bt_sample();
+        irq_on();
+    }
+    IN.bt_ticks_seen = bt_ticks;
+    volume_poll();
+    exp_poll();                                            /* v60: the expression pedal and its button (expr.h) */
+    exp_map_poll();                                        /* build 89: Settings > Expression pedal's mapping rows */
+    footswitch_poll(ms);
+    module_lights();
+    knob_input(ms);
+    buttons_poll(ms);
+    pages_sync();                                          /* v52: a page's On / Off switched (or switched elsewhere) */
+    groups_order();                                        /* v56: Display > Settings order */
+    cc_poll(ms);                                           /* v55: Settings > MIDI CCs rows, learning's time-out */
+    power_poll(ms);
+}
+
 int main(void)
 {
     model_read();                                           /* v60: which pedal (expr.h; v61: first, for its pins) */
@@ -3756,18 +3042,15 @@ int main(void)
     while ((uint32_t)(DWT_CYCCNT - t0) < 1000u * CYCLES_PER_MS) { main_beat++; usb_task(); }   /* codecs settle, outputs off */
     if (!tiny) GPIO_DR_SET(OUT_EN_PORT) = OUT_EN_BITS;     /* (the Tiny Stomp's outputs: tiny_setup) */
     ui_input(0, 0, 0);                                      /* the first screen, after the start-up screen */
-    ui_footer(-999, 0);
+    ui_footer(0);
     lcd_flush();
 
     uint32_t hz = core_hz(), period = (uint32_t)((uint64_t)BLOCK * hz / 48000u);
     dsp_period = period;
     struct audio_stats s = {0}, prev_rate = {0};
-    uint32_t bt_ticks_seen = bt_ticks - 1u, ui_cyc_max = 0, pass_cyc_max = 0, t_pass = DWT_CYCCNT;
-    int kv = -100;
+    uint32_t ui_cyc_max = 0, pass_cyc_max = 0, t_pass = DWT_CYCCNT;
+    IN.bt_ticks_seen = bt_ticks - 1u;
     uint32_t ms = 0, t_prev = DWT_CYCCNT, t_rate = DWT_CYCCNT, rate = 0;
-    uint32_t blink_l = -1000u, blink_r = -1000u;                 /* lights on from the start */
-    uint32_t edit_t0 = 0;
-    int edit_pending = 0;                                   /* edit knob down on Home: press or hold? */
     uint32_t last_in = 0, last_ui = 0, last_foot = 0, last_status = 0, last_rate = 0, pk_in = 0, dmax = 0;
     uint32_t last_ble_status = 0;                           /* v48: the status line over Bluetooth, once a second */
     uint32_t pk4[AUDIO_CH] = {0};                           /* v48: every input's peak (status in4=: where Bluetooth audio comes in) */
@@ -3780,150 +3063,14 @@ int main(void)
         }
         usb_task();
         if (!fx_sandbox) fxmods_poll();                     /* v75: load the effect modules the blocks ask for */
-        if (fxmods_fails != fx_fails_seen) {               /* v75: one failed: say which */
-            fx_fails_seen = fxmods_fails;
-            struct fxmods_info fi;
-            fxmods_slot(fxmods_fail_slot, &fi);
-            static const char *const ITCM_RO bk[FXH_SLOTS] = {"OD/FX", "OD/FX", "OD/FX", "Mod", "Mod", "Mod", "Delay",
-                                                              "Delay", "Delay", "Reverb", "Reverb"};
-            char m[48], *q = put(m, fi.name[0] ? fi.name : fxmods_fail_slot >= 0 && fxmods_fail_slot < FXH_SLOTS ?
-                                                          bk[fxmods_fail_slot] : "Effect");
-            if (fi.why == FXH_WHY_MISSING) { put(q, ": effect not installed"); ui_message(m, "Install it, or pick another type"); }
-            else {
-                put(q, fi.state == FXH_FAILED && fi.why <= FXH_WHY_REFUSED ? " stopped" : " can't load");
-                ui_message(m, fxmods_why(fi.why));
-            }
-        }
+        fx_fail_note();                                    /* v75: one failed: say which */
         uint32_t now = DWT_CYCCNT, d = (now - t_prev) / CYCLES_PER_MS;
         ms += d; t_prev += d * CYCLES_PER_MS;
         main_ms = ms;
-        if (up.active) {
-            int n = up.ble ? ble_read_raw(rx_buf + up.got, (int)(up.len - up.got))
-                           : usb_read_raw(rx_buf + up.got, (int)(up.len - up.got));
-            if (n > 0) { up.got += (uint32_t)n; up.last_ms = ms; }
-            else if (!up.last_ms) up.last_ms = ms;
-            if (up.got == up.len) {
-                char b[128], *o;
-                if (up.fx) o = accept_fxput(b);
-                else {
-                    const char *err = up.dw ? accept_datawrite() : accept_upload();
-                    o = put(b, err ? err : up.dw ? "ok datawrite" : "ok upload ");
-                    if (!err && !up.dw) o = put(o, last_upload->usb_label + 5);
-                }
-                put(o, "\r\n");
-                out_ble = up.ble; out_write(b); out_ble = 0;
-                up.active = 0;
-            } else if (ms - up.last_ms > 3000) {
-                out_ble = up.ble; out_write("err upload timeout\r\n"); out_ble = 0;
-                up.active = 0;
-            }
-        } else {
-            char cmd[96];
-            if (usb_read_line(cmd, sizeof cmd)) command(cmd);
-            else if (ble_read_line(cmd, sizeof cmd)) { out_ble = 1; command(cmd); out_ble = 0; }   /* v48 */
-        }
-        {
-            uint8_t pk[4];                                  /* MIDI in (v41): what has come, 32 packets a pass at most */
-            for (int n = 0; n < 32 && usb_midi_read(pk); n++) midi_in(pk, clock_us());
-            ble_power(s_ble > 0.5f, ms);                    /* v47: Bluetooth MIDI the same way */
-            bt_audio = s_bt_audio > 0.5f && ble_state() >= BLE_READY;   /* v48c: not while it starts (its power-on thump) */
-            for (int n = 0; n < 32 && ble_midi(pk, ms); n++) midi_in(pk, clock_us());
-        }
+        link_poll(ms);                                     /* an upload's bytes, else a command line; MIDI in */
 
         uint32_t t_ui = DWT_CYCCNT, ui_cyc = 0;
-        if (ms - last_in >= 10) {                                   /* inputs, 100 Hz */
-            last_in = ms;
-            if (bt_ticks == bt_ticks_seen) {                        /* the audio interrupt isn't sampling: here */
-                irq_off();
-                bt_sample();
-                irq_on();
-            }
-            bt_ticks_seen = bt_ticks;
-            int k = adc_read(vol_ch) >> 4;
-            if (k >= 0 && (k - kv > 2 || kv - k > 2 || k == 0 || k == 255)) {
-                kv = k;
-                int set = (kv + 1) * 100 / 255;
-                level = volume_curve[set > 100 ? 100 : set];
-                ui_level(set > 100 ? 100 : set);
-            }
-            exp_poll(ms);                                  /* v60: the expression pedal and its button (expr.h) */
-            exp_map_poll();                                /* build 89: Settings > Expression pedal's mapping rows */
-            int fl = bt_take(BT_FL), fr = bt_take(BT_FR);           /* (every press, at its time: tap tempo) */
-            uint32_t at_l = fl ? bt_ms(BT_FL, ms) : ms, at_r = fr ? bt_ms(BT_FR, ms) : ms;
-            if (fl) blink_l = ms;
-            if (fr) blink_r = ms;
-            fs_input(fl, fr, at_l, at_r, bt_down & 3u, ms);
-            lights_update(ms, blink_l, blink_r);           /* v57: the footswitch lights (lights.h; the tuner's too) */
-            for (unsigned i = 0; i < NMOD; i++) {                    /* module lights: lit = block on (tuner: off) */
-                int kb = mod_btn[i].block, lit = 0;
-                if (!blocks[kb].on) lit = 1;
-                else for (int b = 0; b < NINST; b++)                 /* v59: one of its kind in the chain and on (a */
-                    if (DSP_KIND(b) == kb && inst_in(b) && *inst_on(b) > 0.5f) lit = 1;   /* block out of it: unlit) */
-                lit &= !tun_on;
-                if (!tiny) led(mod_btn[i].lport, mod_btn[i].lbit, mod_btn[i].lhigh ? lit : !lit);
-            }
-            irq_off();
-            int turn = enc_steps; enc_steps = 0;
-            irq_on();
-            if (s_knob_rev > 0.5f) turn = -turn;                         /* Settings > Controls > Knob direction */
-            /* edit knob press: on Home a hold picks up a block, so there the press counts on release */
-            int press = 0;
-            if (bt_take(BT_EDIT)) {
-                if (tun_on ? tiny : ui_wants_hold()) { edit_pending = 1; edit_t0 = bt_ms(BT_EDIT, ms); }   /* (v62: the
-                                                              tuner: a hold leaves it on the Tiny) */
-                else press = 1;
-            }
-            if (edit_pending) {
-                if (!(bt_down >> BT_EDIT & 1u)) { edit_pending = 0; press = 1; }   /* released early: a press */
-                else if (ms - edit_t0 >= (hold_ms_tab[sidx(&s_hold) % 5] ? hold_ms_tab[sidx(&s_hold) % 5] : 500u)) {
-                    edit_pending = 0;                              /* (moving a block, or a list as a list; v62: Back) */
-                    if (!tun_on) ui_hold();
-                    else if (tiny) tuner_set(0);
-                }
-            }
-            if (rem_hold) { rem_hold = 0; ui_hold(); }
-            turn += rem_turn; press |= rem_press;
-            rem_turn = rem_press = 0;
-            if (bind_listen >= 0 && (turn || press)) {      /* v56: Settings > Buttons listening: turn cancels, a press
-                                                               leaves the action without buttons */
-                bind_done(press ? 0u : 0xFFFFu);
-                turn = press = 0; edit_pending = 0;
-            }
-            if (tun_on) {                                           /* knob: A4; press: mute (Back: leave, buttons.h) */
-                if (!tiny) edit_pending = 0;
-                if (turn) {
-                    float f = s_tun_ref + (float)turn;
-                    s_tun_ref = f < 430.0f ? 430.0f : f > 450.0f ? 450.0f : f;
-                }
-                if (press) s_tun_out = s_tun_out > 0.5f ? 0.0f : 1.0f;
-            } else if (turn || press) ui_input(turn, press, 0);
-            {                                               /* v56: HOME, SYS, SAVE, G-EQ and the module buttons, by
-                                                               Settings > Buttons (USB "ui back|sys|savebtn|geqbtn": theirs) */
-                uint32_t pr = 0;
-                for (int b = 0; b < BB_N; b++) if (bt_take(BT_HOME + b)) pr |= 1u << b;
-                pr |= (rem_back ? BB_HOME : 0u) | (rem_sys ? BB_SYS : 0u) | (rem_save ? BB_SAVE : 0u) | (rem_geq ? BB_GEQ : 0u);
-                rem_back = rem_sys = rem_save = rem_geq = 0;
-                btn_input(pr, (bt_down >> BT_HOME) & BB_ALL, ms);
-            }
-            pages_sync();                                   /* v52: a page's On / Off switched (or switched elsewhere) */
-            groups_order();                                 /* v56: Display > Settings order */
-            cc_poll(ms);                                    /* v55: Settings > MIDI CCs rows, learning's time-out */
-            power_update(ms, usb_host_present(), set_charge_usb > 0.5f);
-            const struct power_status *ps = power_get();
-            struct ui_power pw = {ps->pct, ps->mv, ps->vbus, ps->host, ps->charging, ps->paused, ble_state() == BLE_LINKED,
-                                  (uint8_t)exp_mode()};   /* v60c: the pedal's slot in the status bar */
-            ui_power(&pw);
-            static uint32_t low_ms;                         /* Settings > Power > Low battery warning */
-            static int low_warned;
-            int thr = low_bat_tab[sidx(&s_low_bat) & 3];
-            if (!thr || ps->charging || ps->pct < 0 || ps->pct > thr + 2) low_warned = 0;
-            else if (ps->pct <= thr && (!low_warned || ms - low_ms >= 300000u)) {   /* again every 5 minutes */
-                char t[8], *q = fmt_u(t, (uint32_t)ps->pct);
-                put(q, "%");
-                ui_message("Battery low: ", t);
-                low_warned = 1; low_ms = ms;
-            }
-        }
+        if (ms - last_in >= 10) { last_in = ms; inputs_poll(ms); }   /* inputs, 100 Hz */
         for (unsigned k = 0; k < NSKEYS; k++)               /* settings: saved 1 s after the last change */
             if (*skeys[k].v != set_seen[k]) { set_seen[k] = *skeys[k].v; set_change_ms = ms; set_pending = 1; }
         if (ccg_dirty == 1) { ccg_dirty = 2; set_change_ms = ms; set_pending = 1; }   /* v55: the global CC map */
@@ -4005,8 +3152,8 @@ int main(void)
             irq_off();          /* (v59h: the guard adds to ovl_pend[1] in the interrupt) */
             ovl_pend[0] = ovl_pend[1]; ovl_pend[1] = 0.0f;
             irq_on();
-            ui_footer(db10(s.peak[0]), (int)((uint64_t)s.dsp_cycles * 1000u / period));
             info_dsp = (int)((uint64_t)s.dsp_cycles * 1000u / period);
+            ui_footer(info_dsp);
             if (info_dsp > info_dsp_max) info_dsp_max = info_dsp;
             info_in_db10 = db10(s.peak[0]);
             info_ovl = s.overloads; info_err = s.errors[0] + s.errors[1];
@@ -4081,7 +3228,7 @@ int main(void)
             o = put(o, " preset="); o = fmt_u(o, (uint32_t)(preset_cur + 1));
             o = put(o, p_edited() ? " edited=1" : " edited=0");
             o = put(o, " enc="); o = fmt_u(o, enc_raw[0]); o = put(o, "/"); o = fmt_u(o, enc_raw[1]);
-            o = put(o, " knob="); o = fmt_u(o, kv < 0 ? 0 : (uint32_t)kv);
+            o = put(o, " knob="); o = fmt_u(o, IN.vol_kv < 0 ? 0 : (uint32_t)IN.vol_kv);
             int odt = (int)(od_type + 0.5f), tsel[5] = {odt, eq_t(), (int)(mod_type + 0.5f), (int)(delay_type + 0.5f), (int)(rev_type + 0.5f)};
             static const uint8_t tbase[5] = {0, 20, 30, 50, 70};
             for (unsigned i = 0; i < NKEYS; i++) {

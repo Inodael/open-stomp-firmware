@@ -12,7 +12,7 @@
 
 static volatile float *inst_on(int b) { return b < DSP_BLOCKS ? base_on[b] : &x_on[b - DSP_BLOCKS]; }
 static int inst_in(int b) { return chain_pos[b] >= -0.5f; }
-static int x_ntypes(int kind) { return kind == 1 ? OD_TYPES : kind == 4 ? EQ_TYPES : kind == 5 ? 9 : kind == 8 ? DSP_WAH_MODELS : kind == 9 ? 1 : 5; }
+static int x_ntypes(int kind) { return kind == 1 ? OD_TYPES : kind == 4 ? EQ_TYPES : kind == 5 ? MOD_N : kind == 6 ? DLY_N : kind == 8 ? DSP_WAH_MODELS : kind == 9 ? 1 : REV_N; }
 
 /* v60e: the Wah block (kind 8: only the extra instance DSP_WAH, no main block): its rows point at its own values */
 LABELS2(wah_label, "Classic", "Vintage", "Vocal", "Wide", "Bass")
@@ -68,7 +68,10 @@ static const struct ui_param *kind_rows(int kind, int t, uint8_t *n)
     default: return rev_rows(t, n);
     }
 }
-/* a main block's control -> a copy's slot in xk (-1: none for copies: the EQ's Preset row) */
+/* a main block's control -> a copy's slot in xk (-1: none for copies: the EQ's Preset row). The knob arrays are
+ * [type][knob]: a knob's slot is its column. */
+#define IN_ARR(a, v) ((v) >= (const volatile float *)(a) && (v) < (const volatile float *)(a) + sizeof (a) / sizeof (float))
+#define COL(a, v) ((int)((v) - &(a)[0][0]) % (int)(sizeof (a)[0] / sizeof (float)))
 static int xslot(int kind, const volatile float *v)
 {
     switch (kind) {
@@ -76,21 +79,20 @@ static int xslot(int kind, const volatile float *v)
         if (v == &drive) return 0;
         if (v == &tone) return 1;
         if (v == &mix) return 2;
-        if (v >= &od_k[0][0] && v < &od_k[0][0] + 40) return (int)(v - &od_k[0][0]) % 4;
-        return -1;
+        return IN_ARR(od_k, v) ? COL(od_k, v) : -1;
     case 4:
-        if (v >= eq_par && v < eq_par + EQ_K) return (int)(v - eq_par);
-        if (v >= eq_g6 && v < eq_g6 + 7) return (int)(v - eq_g6);
-        if (v >= eq_g10 && v < eq_g10 + 11) return (int)(v - eq_g10);
+        if (IN_ARR(eq_par, v)) return (int)(v - eq_par);
+        if (IN_ARR(eq_g6, v)) return (int)(v - eq_g6);
+        if (IN_ARR(eq_g10, v)) return (int)(v - eq_g10);
         return -1;
-    case 5: return v >= &mod_kv[0][0] && v < &mod_kv[0][0] + 45 ? (int)(v - &mod_kv[0][0]) % 5 : -1;
+    case 5: return IN_ARR(mod_kv, v) ? COL(mod_kv, v) : -1;
     case 6:
         if (v == &delay_time) return 4;
         if (v == &delay_note) return 5;
         if (v == &delay_sync) return 6;                    /* build 86 */
-        return v >= &dly_kv[0][0] && v < &dly_kv[0][0] + 20 ? (int)(v - &dly_kv[0][0]) % 4 : -1;
-    case 8: return v >= &xk[DSP_WAH][0] && v < &xk[DSP_WAH][0] + DSP_XK ? (int)(v - &xk[DSP_WAH][0]) : -1;
-    default: return v >= &rev_kv[0][0] && v < &rev_kv[0][0] + 20 ? (int)(v - &rev_kv[0][0]) % 4 : -1;
+        return IN_ARR(dly_kv, v) ? COL(dly_kv, v) : -1;
+    case 8: return IN_ARR(xk[DSP_WAH], v) ? (int)(v - &xk[DSP_WAH][0]) : -1;
+    default: return IN_ARR(rev_kv, v) ? COL(rev_kv, v) : -1;
     }
 }
 static int x_t(int i) { int t = (int)(x_type[i] + 0.5f), n = x_ntypes(DSP_XKIND(i)); return t >= 0 && t < n ? t : 0; }
@@ -160,9 +162,8 @@ static void x_sync(void)
 {
     for (int i = 0; i < DSP_NX; i++) x_seen[i] = x_type[i];
     for (int b = 0; b < NINST; b++) row_was[b] = chain_row[b];   /* build 83: (a load: the rows as saved, in order) */
-    tv_knobs_sync();
-}   /* (v77: the main
-                                                              blocks' too) */
+    tv_knobs_sync();                                       /* (v77: the main blocks' too) */
+}
 __attribute__((noipa)) static void x_init(void)            /* at start-up, before key_default is taken */
 {
     for (int i = 0; i < DSP_NX; i++) {
@@ -233,6 +234,7 @@ static const char *add_label(int k)                        /* "Delay", "Delay (2
 }
 static const struct ui_param add_param = {"Add a block", &add_req, 0, NKIND - 1, 1, UI_LIST, 0, add_label};
 /* where: 0 at the end, 1 at the start; build 83: 2 / 3 at the end of the Split's row A / B */
+_Static_assert(DSP_CHAIN == 12 && ROW_MAX == 4, "chain_add's messages say 12 and 4 blocks");
 __attribute__((noipa)) static int chain_add(int kind, int where)   /* the block added (on), or -1 */
 {
     if (kind < 0 || kind >= NKIND) return -1;
@@ -345,4 +347,55 @@ __attribute__((noipa)) static void chain_poll(void)
         put(o, " %");
         ui_message(m, "");
     }
+}
+
+/* USB: chain [free|fixed|clear|empty] [names]: read or set the order (the names: chain_name, in order) */
+static char *chain_usb(char *o, const char *q)
+{
+    while (*q == ' ') q++;
+    if (word(q, "free") || word(q, "fixed")) {         /* v58: convert (as Settings > Chain) */
+        if ((q[1] == 'r') != (chain_free > 0.5f)) act_chain(1);
+        q = "";
+    } else if (word(q, "clear")) { act_chain_clear(1); q = ""; }
+    else if (word(q, "empty") && chain_free > 0.5f) {  /* (the same, as a list) */
+        for (int b = 0; b < NINST; b++) chain_pos[b] = -1.0f;
+        chain_normalize(); names_update(); q = "";
+    }
+    int8_t ord[NINST];
+    int wah = 0;                                       /* v60f: a fixed chain holding the Wah: it may be named */
+    if (chain_free < 0.5f) for (int k = 0; k < chain_len; k++) wah |= chain_list[k] == WAH_I;
+    int n = 0, max = chain_free > 0.5f ? DSP_CHAIN : DSP_BLOCKS + wah, lim = chain_free > 0.5f || wah ? NINST : DSP_BLOCKS;
+    uint32_t seen = 0;
+    while (n >= 0 && *q) {
+        while (*q == ' ' || *q == ',') q++;
+        if (!*q) break;
+        int b = -1;
+        for (int k = 0; k < lim && b < 0; k++) {
+            const char *a = chain_name[k], *t = q;
+            while (*a && *a == *t) { a++; t++; }
+            if (!*a && (*t == 0 || *t == ' ' || *t == ',')) { b = k; q = t; }
+        }
+        if (b < 0 || n >= max || (seen >> b & 1u) || (chain_free < 0.5f && b >= DSP_BLOCKS && b != WAH_I)) n = -1;
+        else { seen |= 1u << b; ord[n++] = (int8_t)b; }
+    }
+    int named = (int)(seen >> WAH_I & 1u);
+    if (n < 0 || (chain_free < 0.5f && n != 0 && n != DSP_BLOCKS + named)) {
+        o = put(o, chain_free > 0.5f ? "err chain: up to 12 different blocks (gate drive amp cab eq mod delay rev, drive2 drive3 eq2 eq3 mod2 mod3 delay2 delay3 rev2, wah)"
+                   : wah ? "err chain: all 8 of gate drive amp cab eq mod delay rev, once each (and wah, if you like)"
+                         : "err chain: all 8 of gate drive amp cab eq mod delay rev, once each");
+        return o;
+    }
+    if (n) {
+        if (chain_free > 0.5f) for (int b = 0; b < NINST; b++) if (!(seen >> b & 1u)) chain_pos[b] = -1.0f;
+        int wk = -1;                                   /* v60f: the eight alone: the Wah keeps its place */
+        if (wah && !named) for (int k = 0; k < chain_len; k++) if (chain_list[k] == WAH_I) wk = k;
+        for (int k = 0, p = 0; k < n; k++, p++) { if (p == wk) p++; chain_pos[ord[k]] = (float)p; }
+        if (wk >= 0) chain_pos[WAH_I] = (float)wk;
+        chain_normalize();
+        names_update();
+    }
+    o = put(o, n ? "ok chain " : "chain ");
+    o = put(o, chain_free > 0.5f ? "free" : "fixed");
+    for (int k = 0; k < chain_len; k++) { *o++ = k ? ',' : ' '; o = put(o, chain_name[chain_list[k]]); }
+    return o;
 }

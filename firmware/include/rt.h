@@ -96,6 +96,17 @@ static inline uint32_t core_hz(void)
 #define FW_BUILD      0u
 #endif
 
+/* a little-endian 32-bit word at any alignment (file headers, received data) */
+static inline uint32_t rd32le(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static inline void wr32le(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
 /* CRC-32 (IEEE, reflected), bitwise: no tables, ~10 ms for 252 KB. `skip` (byte offset of a
  * 4-byte field hashed as zero) lets an image carry its own CRC. Pass CRC_NO_SKIP for none. */
 #define CRC_NO_SKIP 0xFFFFFFFFu

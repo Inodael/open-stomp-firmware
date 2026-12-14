@@ -9,8 +9,8 @@ void usb_task(void);
 int usb_connected(void);                         /* host has the serial port open (DTR) */
 int usb_host_present(void);                      /* a computer is on the port (attached after a bus reset, or configured) */
 void usb_write(const char *s);                   /* best effort: drops what does not fit */
-int usb_read_line(char *buf, int cap);
-int usb_read_raw(uint8_t *buf, int cap);         /* raw bytes (binary uploads), returns count */           /* 1 when a full line ('\n') is available */
+int usb_read_line(char *buf, int cap);           /* 1 when a full line ('\n') is available */
+int usb_read_raw(uint8_t *buf, int cap);         /* raw bytes (binary uploads), returns count */
 /* USB MIDI (v41): 4-byte USB-MIDI event packets (cable 0) */
 int usb_midi_mounted(void);
 int usb_midi_read(uint8_t pkt[4]);               /* 1: a packet was read */

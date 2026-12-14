@@ -10,6 +10,16 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ## [Unreleased]
 
+### Changed
+
+- A cleanup pass over the whole firmware (drivers, DSP, screen, app), with no change in what the pedal does: the sound
+  is bit-for-bit the same and every screen pixel-for-pixel. The app is about 2.5 KB smaller, which leaves that much
+  more room for installed effect modules' code, and the code is easier to follow and change. For contributors:
+  [how each feature works and why](https://open-stomp.dev/contribute/firmware-features) is now written down.
+  ([#43](https://github.com/JackMechem/open-stomp-firmware/issues/43),
+  [#45](https://github.com/JackMechem/open-stomp-firmware/issues/45),
+  [#46](https://github.com/JackMechem/open-stomp-firmware/issues/46))
+
 ### Fixed
 
 - The overload guard (Settings > Chain) now knows what an installed effect module costs, from the cost measured when

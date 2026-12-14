@@ -39,6 +39,10 @@ inline float sat(float x)                                                /* tanh
 }
 inline float tanf_(float x) { return osm::sin(x) / osm::cos(x); }
 inline float onepole(float fc, float fs) { float w = TWO_PI * fc / fs; return w / (1.0f + w); }   /* lp coefficient */
+/* pitch shifters' two read heads: a phase half a turn on, and a head's crossfade weight (1 - |2p - 1|, 0 at the jump) */
+inline float toward(float v, float t, float s) { return v < t ? (v + s > t ? t : v + s) : (v - s < t ? t : v - s); }   /* a step s */
+inline float half_on(float p) { return p + 0.5f >= 1.0f ? p - 0.5f : p + 0.5f; }
+inline float tri(float p) { float v = 2.0f * p - 1.0f; return 1.0f - (v < 0 ? -v : v); }
 
 template <bool B> struct Flag { static constexpr bool value = B; };
 
@@ -140,6 +144,16 @@ template <int ONLY = -1> struct ModT {
     }
     void run(const float *x, int n);
     void run2(const float *x, const float *xr, int n);     /* stereo: y and yr */
+    void rotor(int n)                                       /* the rotary's speeds, and its LFOs for this block */
+    {
+        bool fast = kk[0] > 0.5f;
+        float blk = (float)n / fs;
+        horn_hz += ((fast ? 6.7f : 0.8f) - horn_hz) * blk / (blk + 0.6f);    /* the horn spins up in ~1 s */
+        drum_hz += ((fast ? 5.8f : 0.67f) - drum_hz) * blk / (blk + 2.5f);   /* the drum takes longer */
+        l1.block(horn_hz, n, fs); l2.block(horn_hz, n, fs); l3.block(drum_hz, n, fs);
+    }
+    /* the tremolo's gain at LFO value s: depth dep, shape a (0 sine .. 12 near square) */
+    static float trem(float s, float dep, float a) { float q = s * (1.0f + a) / (1.0f + a * (s < 0 ? -s : s)); return 1.0f - dep * (0.5f + 0.5f * q); }
     static constexpr bool stereo(int t) { return t == MOD_CHORUS || t == MOD_ROTARY || t == MOD_TREMOLO; }
     /* xr: the right side (a stereo type, stereo block), in place like x; nullptr: mono */
     void process(float *x, int n, bool on, int t, const float *kn, float k, float *xr = nullptr)
@@ -154,7 +168,7 @@ template <int ONLY = -1> struct ModT {
         }
         if (stale) { reset(type, kn); stale = false; }
         if (warm > 0) { warm--; target = 0.0f; }            /* filling: stay dry */
-        float a0 = amt, a1 = amt < target ? (amt + step > target ? target : amt + step) : (amt - step < target ? target : amt - step);
+        float a0 = amt, a1 = toward(amt, target, step);
         if (t == type) for (int i = 0; i < MOD_K; i++) kk[i] += (kn[i] - kk[i]) * k;   /* (fading out: its own knobs, frozen) */
         if (n > 64) n = 64;
         if (xr) run2(x, xr, n);
@@ -240,18 +254,11 @@ template <int ONLY> inline void ModT<ONLY>::run(const float *x, int n)
     case MOD_TREMOLO: {                                      /* rate, depth, shape (0 sine .. 1 square) */
         l1.block(clampf(kk[0], 0.2f, 20.0f), n, fs);
         float dep = clampf(kk[1], 0.0f, 1.0f), a = 12.0f * clampf(kk[2], 0.0f, 1.0f);
-        for (int i = 0; i < n; i++) {
-            float s = l1.at(i), q = s * (1.0f + a) / (1.0f + a * (s < 0 ? -s : s));
-            y[i] = x[i] * (1.0f - dep * (0.5f + 0.5f * q));
-        }
+        for (int i = 0; i < n; i++) y[i] = x[i] * trem(l1.at(i), dep, a);
         break;
     }
     case MOD_ROTARY: {                                       /* speed (0 slow, 1 fast), depth, mix */
-        bool fast = kk[0] > 0.5f;
-        float blk = (float)n / fs;
-        horn_hz += ((fast ? 6.7f : 0.8f) - horn_hz) * blk / (blk + 0.6f);    /* the horn spins up in ~1 s */
-        drum_hz += ((fast ? 5.8f : 0.67f) - drum_hz) * blk / (blk + 2.5f);   /* the drum takes longer */
-        l1.block(horn_hz, n, fs); l2.block(horn_hz, n, fs); l3.block(drum_hz, n, fs);
+        rotor(n);
         float dep = clampf(kk[1], 0.0f, 1.0f), mix = clampf(kk[2], 0.0f, 1.0f), c = onepole(800.0f, fs);
         float hd = 0.0012f * fs, hr = 0.0006f * fs * dep;
         for (int i = 0; i < n; i++) {
@@ -293,11 +300,11 @@ template <int ONLY> inline void ModT<ONLY>::run(const float *x, int n)
             r.push(x[i]);
             pu += iu; if (pu >= 1.0f) pu -= 1.0f;
             pd += id; if (pd >= 1.0f) pd -= 1.0f;
-            float p2 = pu + 0.5f >= 1.0f ? pu - 0.5f : pu + 0.5f, q2 = pd + 0.5f >= 1.0f ? pd - 0.5f : pd + 0.5f;
-            float up = r.read(2.0f + W * (1.0f - pu)) * (1.0f - (2.0f * pu - 1.0f < 0 ? 1.0f - 2.0f * pu : 2.0f * pu - 1.0f))
-                     + r.read(2.0f + W * (1.0f - p2)) * (1.0f - (2.0f * p2 - 1.0f < 0 ? 1.0f - 2.0f * p2 : 2.0f * p2 - 1.0f));
-            float dn = r.read(2.0f + W * pd) * (1.0f - (2.0f * pd - 1.0f < 0 ? 1.0f - 2.0f * pd : 2.0f * pd - 1.0f))
-                     + r.read(2.0f + W * q2) * (1.0f - (2.0f * q2 - 1.0f < 0 ? 1.0f - 2.0f * q2 : 2.0f * q2 - 1.0f));
+            float p2 = half_on(pu), q2 = half_on(pd);
+            float up = r.read(2.0f + W * (1.0f - pu)) * tri(pu)
+                     + r.read(2.0f + W * (1.0f - p2)) * tri(p2);
+            float dn = r.read(2.0f + W * pd) * tri(pd)
+                     + r.read(2.0f + W * q2) * tri(q2);
             y[i] = (x[i] + mix * 0.5f * (up + dn)) * g;
         }
         break;
@@ -330,19 +337,11 @@ template <int ONLY> inline void ModT<ONLY>::run2(const float *x, const float *xr
     case MOD_TREMOLO: {                                      /* both sides alike */
         l1.block(clampf(kk[0], 0.2f, 20.0f), n, fs);
         float dep = clampf(kk[1], 0.0f, 1.0f), a = 12.0f * clampf(kk[2], 0.0f, 1.0f);
-        for (int i = 0; i < n; i++) {
-            float s = l1.at(i), q = s * (1.0f + a) / (1.0f + a * (s < 0 ? -s : s)), g = 1.0f - dep * (0.5f + 0.5f * q);
-            y[i] = x[i] * g;
-            yr[i] = xr[i] * g;
-        }
+        for (int i = 0; i < n; i++) { float g = trem(l1.at(i), dep, a); y[i] = x[i] * g; yr[i] = xr[i] * g; }
         break;
     }
     case MOD_ROTARY: {                                       /* the right mic: the horn and drum's far side */
-        bool fast = kk[0] > 0.5f;
-        float blk = (float)n / fs;
-        horn_hz += ((fast ? 6.7f : 0.8f) - horn_hz) * blk / (blk + 0.6f);
-        drum_hz += ((fast ? 5.8f : 0.67f) - drum_hz) * blk / (blk + 2.5f);
-        l1.block(horn_hz, n, fs); l2.block(horn_hz, n, fs); l3.block(drum_hz, n, fs);
+        rotor(n);
         float dep = clampf(kk[1], 0.0f, 1.0f), mix = clampf(kk[2], 0.0f, 1.0f), c = onepole(800.0f, fs);
         float hd = 0.0012f * fs, hr = 0.0006f * fs * dep;
         for (int i = 0; i < n; i++) {
@@ -396,7 +395,7 @@ template <int ONLY = -1> struct DelayT {
         if (t == type) for (int i = 0; i < DLY_K; i++) kk[i] += (kn[i] - kk[i]) * k;   /* (fading out: frozen) */
         const float *kv = t == type ? kn : kk;
         float target = t == type ? 1.0f : 0.0f, step = (float)n / (0.010f * fs);
-        float a0 = amt, a1 = amt < target ? (amt + step > target ? target : amt + step) : (amt - step < target ? target : amt - step);
+        float a0 = amt, a1 = toward(amt, target, step);
         float s0 = send, s1 = send + ((on ? 1.0f : 0.0f) - send) * k;
         if (s1 < 1e-6f) s1 = 0.0f;
         /* v59h: off, and the repeats have been silent for longer than anything in the line can still come back
@@ -455,8 +454,8 @@ template <int ONLY = -1> struct DelayT {
                 case DLY_REVERSE: {                              /* two heads reading backwards, crossfaded */
                     ph += 1.0f / (d > 64.0f ? d : 64.0f);
                     if (ph >= 1.0f) ph -= 1.0f;
-                    float p2 = ph + 0.5f >= 1.0f ? ph - 0.5f : ph + 0.5f;
-                    float w1 = 1.0f - (2.0f * ph - 1.0f < 0 ? 1.0f - 2.0f * ph : 2.0f * ph - 1.0f), w2 = 1.0f - w1;
+                    float p2 = half_on(ph);
+                    float w1 = tri(ph), w2 = 1.0f - w1;
                     float e = r.read(2.0f + 2.0f * d * ph) * w1 + r.read(2.0f + 2.0f * d * p2) * w2;
                     r.push(in + g * e);
                     wet = e;
@@ -638,8 +637,8 @@ struct Plate {                                              /* Dattorro's plate;
             if (shimmer) {                                   /* octave up (two heads, crossfaded) of the tank */
                 ps.push(0.5f * (lend + rend));
                 ppos += 1.0f / W; if (ppos >= 1.0f) ppos -= 1.0f;
-                float p2 = ppos + 0.5f >= 1.0f ? ppos - 0.5f : ppos + 0.5f;
-                float w1 = 1.0f - (2.0f * ppos - 1.0f < 0 ? 1.0f - 2.0f * ppos : 2.0f * ppos - 1.0f);
+                float p2 = half_on(ppos);
+                float w1 = tri(ppos);
                 float up = ps.read(2.0f + W * (1.0f - ppos)) * w1 + ps.read(2.0f + W * (1.0f - p2)) * (1.0f - w1);
                 float hpo = up - shz; shz += sh_c * hpo;      /* no low octave mud */
                 x += shim * hpo;
@@ -758,7 +757,7 @@ template <int ONLY = -1> struct RevT {
         const int ty = ONLY >= 0 ? ONLY : type;
         int nk = ty == REV_ROOM || ty == REV_SPRING ? 2 : 3;   /* the mix knob's index */
         float target = t == type ? 1.0f : 0.0f, step = (float)n / (0.010f * fs);
-        float a0 = amt, a1 = amt < target ? (amt + step > target ? target : amt + step) : (amt - step < target ? target : amt - step);
+        float a0 = amt, a1 = toward(amt, target, step);
         float s0 = send, s1 = send + ((on ? 1.0f : 0.0f) - send) * k;
         if (s1 < 1e-6f) s1 = 0.0f;
         float m0 = mix, m1 = mix + (clampf(kv[nk], 0.0f, 1.0f) - mix) * k;

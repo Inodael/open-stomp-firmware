@@ -223,15 +223,12 @@ uint32_t attack_w;                         /* w48 at the last attack: until the 
                                               ATTACK_SKIP after it (the attack and the fine low-pass's ringing on it
                                               would pull the pitch for ~100 ms) */
 constexpr uint32_t ATTACK_SKIP = 1200;     /* 25 ms */
-bool analyse(float *hz, float *clarity, float *level_db)
-{
-    uint32_t w = w48, v = w12;
-    *hz = 0; *clarity = 0; *level_db = -120;
-    short_db = -120.0f;
-    attacked = 0;
-    if (w - w_start < (uint32_t)(N48 + WARM)) return false;
+#define STAGE inline __attribute__((always_inline))   /* (the stages of analyse(): one body, as before they were split) */
 
-    /* 1. the coarse window and its level */
+/* 1. The coarse window (x12) and its level; a new attack. Returns the samples since the last attack that may be used
+ *    (all, if none was seen). */
+STAGE uint32_t level_and_attack(uint32_t w, uint32_t v, float *level_db)
+{
     double ss = 0;
     for (int i = 0; i < W12; i++) { float s = r12[(v - W12 + (uint32_t)i) & (R12 - 1)]; x12[i] = s; ss += (double)(s * s); }
     float ms = (float)(ss / W12);
@@ -246,16 +243,20 @@ bool analyse(float *hz, float *clarity, float *level_db)
     for (int i = 1; i < 4; i++) hi = lev[i] > hi ? lev[i] : hi;
     attacked = short_db > hi + 8.0f && short_db > GATE_DB + 6.0f;
     if (attacked) { attack_w = w - 480u; attack_seen = 1; }
-    uint32_t post = attack_seen ? w - attack_w : 0xFFFFFFFFu;
-    uint32_t use = post > ATTACK_SKIP ? post - ATTACK_SKIP : 0;   /* samples since then we may use */
     for (int i = 0; i < 3; i++) lev[i] = lev[i + 1];
     lev[3] = short_db;
-    if (*level_db < GATE_DB) return true;
+    uint32_t post = attack_seen ? w - attack_w : 0xFFFFFFFFu;
+    return post > ATTACK_SKIP ? post - ATTACK_SKIP : 0;
+}
 
-    /* 2. NSDF at 12 kHz over the newest W samples (all of x12, or since the attack): n(t) = 2 r(t) / m(t),
-     *    r(t) = sum x[j] x[j+t], m(t) = sum x[j]^2 + x[j+t]^2 (j < W - t); lags up to W / 2 */
+/* 2. The coarse period at 12 kHz (in samples): NSDF over the newest W samples of x12 (all of it, or since the
+ *    attack): n(t) = 2 r(t) / m(t), r(t) = sum x[j] x[j+t], m(t) = sum x[j]^2 + x[j+t]^2 (j < W - t); lags up to
+ *    W / 2. Returns -1 to wait (just after an attack), 0 for no pitch; *clar: the clarity found (0: none). */
+STAGE float coarse_period(uint32_t use, float *clar)
+{
+    *clar = 0;
     int W = use / 4 < (uint32_t)W12 ? (int)(use / 4) : W12, tmax = W / 2 < TAU_MAX ? W / 2 : TAU_MAX;
-    if (tmax < TAU_MIN + 2) { *hz = -1.0f; return true; }  /* just after an attack: wait */
+    if (tmax < TAU_MIN + 2) return -1.0f;
     const float *y = x12 + (W12 - W);
     /* r(t) for every lag at once: the inverse FFT of the power spectrum (which is real and even: a forward FFT
      * gives NF r(t)); W <= NF / 2, so no lag wraps around */
@@ -287,25 +288,30 @@ bool analyse(float *hz, float *clarity, float *level_db)
     if (in && best < tmax && best >= TAU_MIN && nk < 48) { key[nk] = best; kv[nk++] = bv; if (bv > top) top = bv; }
     int k = -1;
     for (int i = 0; i < nk && k < 0; i++) if (kv[i] >= K_MPM * top) k = key[i];
-    if (k < 0) return true;
+    if (k < 0) return 0;
     float a = nsdf[k - 1], b = nsdf[k], c = nsdf[k + 1], den = a - 2.0f * b + c;
     float d = den < 0.0f ? 0.5f * (a - c) / den : 0.0f;
     d = d > 0.5f ? 0.5f : d < -0.5f ? -0.5f : d;
-    float clar = b - 0.25f * (a - c) * d, tau = (float)k + d;
-    if (clar < CLARITY_MIN) { *clarity = clar; return true; }
+    float tau = (float)k + d;
+    *clar = b - 0.25f * (a - c) * d;
+    if (*clar < CLARITY_MIN) return 0;
     float f0 = 12000.0f / tau;
-    if (f0 < TUNER_LO_HZ || f0 > TUNER_HI_HZ) return true;
+    return f0 < TUNER_LO_HZ || f0 > TUNER_HI_HZ ? 0 : tau;
+}
 
-    /* 3. the fine period at 48 kHz on the fundamental: the latest nwin samples, low-passed after a warm-up */
+/* 3. The fine period at 48 kHz (in samples) on the fundamental: the latest nwin samples, low-passed after a warm-up,
+ *    around 4 x tau (the coarse period). Returns -1 to wait (too little audio since the attack), 0 for none. */
+STAGE double fine_period(uint32_t w, uint32_t use, float tau)
+{
     nwin = 4.0f * tau > (float)LOW_T && w - w_start >= (uint32_t)(N48_LOW + WARM) && use >= (uint32_t)N48_LOW
            ? N48_LOW : N48;
     if ((uint32_t)nwin > use) {                            /* since the attack only: at least 2.5 periods */
-        if ((float)use < 10.0f * tau) { *hz = -1.0f; return true; }
+        if ((float)use < 10.0f * tau) return -1;
         nwin = (int)use;
     }
     const int lmax = nwin - (nwin / 2 < OVERLAP ? nwin / 2 : OVERLAP);
     Bqd f1, f2;
-    float fc = 1.3f * f0;
+    float f0 = 12000.0f / tau, fc = 1.3f * f0;
     fc = fc < 30.0f ? 30.0f : fc > 2000.0f ? 2000.0f : fc;
     lowpass(f1, fc, 0.70710678f);
     lowpass(f2, fc, 0.70710678f);
@@ -315,7 +321,7 @@ bool analyse(float *hz, float *clarity, float *level_db)
     pe[0] = 0;
     for (int j = 0; j < nwin; j++) pe[j + 1] = pe[j] + (double)(x[j] * x[j]);
     double val = 0, T = fine_peak(x, 4.0 * (double)tau, 3 + (int)(0.02f * 4.0f * tau), &val);
-    if (T <= 0) return true;
+    if (T <= 0) return 0;
     int mlast = 1;
     static const int mult[3] = {4, 16, 64};
     for (int i = 0; i < 3 && mult[i] * T <= lmax - 4; i++) {
@@ -325,8 +331,25 @@ bool analyse(float *hz, float *clarity, float *level_db)
     }
     int mm = (int)((lmax - 4) / T);
     if (mm > mlast) { double L = fine_peak(x, mm * T, 1, &val); if (L > 0) T = L / mm; }
-    *hz = (float)(TUNER_FS / T);
-    *clarity = clar;
+    return T;
+}
+
+/* one analysis of the latest audio; false until enough has arrived. *hz: -1 waiting after an attack, 0 no pitch */
+bool analyse(float *hz, float *clarity, float *level_db)
+{
+    uint32_t w = w48, v = w12;
+    *hz = 0; *clarity = 0; *level_db = -120;
+    short_db = -120.0f;
+    attacked = 0;
+    if (w - w_start < (uint32_t)(N48 + WARM)) return false;
+    uint32_t use = level_and_attack(w, v, level_db);
+    if (*level_db < GATE_DB) return true;
+    float clar, tau = coarse_period(use, &clar);
+    if (tau < 0) { *hz = -1.0f; return true; }
+    if (tau == 0) { if (clar < CLARITY_MIN) *clarity = clar; return true; }
+    double T = fine_period(w, use, tau);
+    if (T < 0) *hz = -1.0f;
+    else if (T > 0) { *hz = (float)(TUNER_FS / T); *clarity = clar; }
     return true;
 }
 

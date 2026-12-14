@@ -5,12 +5,26 @@
  * instruction: tests/thumb_it.py; real hardware is not affected) */
 #define LABELS2(fn, ...) static const char *fn(int i) { static const char *const t[] = {__VA_ARGS__}; \
     return t[(unsigned)i % (sizeof t / sizeof t[0])]; }      /* (values are clamped to the list anyway) */
+/* the types' pages: pg[t] and its row count n[t] (NROWS: counted from the array, so they can't drift apart) */
+#define NROWS(a) (uint8_t)(sizeof a / sizeof a[0])
+static const struct ui_param *rows_of(const struct ui_param *const *pg, const uint8_t *cnt, int count, int t, uint8_t *n)
+{
+    if (t < 0 || t >= count) t = 0;                        /* (t outside: type 0) */
+    *n = cnt[t];
+    return pg[t];
+}
 static const struct ui_param gate_params[] = {
     {"Threshold", &gate_thr, -80, -20, 1, UI_DB, 0, 0},
 };
 /* OD/FX: a Type row, then that type's knobs (stock's names and order; dsp/od_fx.h). Each type keeps its own knob
  * settings (od_k[type]); type 0 is the original drive (drive / tone / mix). */
 #define OD_TYPES 10
+#define MOD_N 9                                            /* the factory Mod, Delay and Reverb types (dsp/fx_types.h) */
+#define DLY_N 5
+#define REV_N 5
+_Static_assert(sizeof od_k / sizeof od_k[0] == OD_TYPES && sizeof mod_kv / sizeof mod_kv[0] == MOD_N &&
+               sizeof dly_kv / sizeof dly_kv[0] == DLY_N && sizeof rev_kv / sizeof rev_kv[0] == REV_N,
+               "the knob arrays (main.c, harness/ui_preview.c): one row per type");
 static const char *od_label(int i)
 {
     static const char *const n[OD_TYPES] = {"Drive", "Red Comp", "RS Comp", "Yellow Dist", "Boost RC", "Boost AC",
@@ -36,11 +50,10 @@ static const struct ui_param od8[] = {OD_TYPE, OD_K(8, 0, "Gain"), OD_K(8, 1, "T
 static const struct ui_param od9[] = {OD_TYPE, OD_K(9, 0, "Volume"), OD_K(9, 1, "Gain"), OD_K(9, 2, "Filter")};
 static const struct ui_param *od_rows(int t, uint8_t *n)   /* type t's rows (v58: the copies use them too) */
 {
-    static const struct ui_param *const pages[OD_TYPES] = {drive_params, od1, od2, od3, od4, od5, od6, od7, od8, od9};
-    static const uint8_t count[OD_TYPES] = {4, 3, 3, 3, 5, 5, 4, 4, 4, 4};
-    if (t < 0 || t >= OD_TYPES) t = 0;
-    *n = count[t];
-    return pages[t];
+    static const struct ui_param *const pg[OD_TYPES] = {drive_params, od1, od2, od3, od4, od5, od6, od7, od8, od9};
+    static const uint8_t cnt[OD_TYPES] = {NROWS(drive_params), NROWS(od1), NROWS(od2), NROWS(od3), NROWS(od4), NROWS(od5),
+                                          NROWS(od6), NROWS(od7), NROWS(od8), NROWS(od9)};
+    return rows_of(pg, cnt, OD_TYPES, t, n);
 }
 #ifndef FX_TYPE_VIEWS                                      /* (v77: main.c has them from the registry: fxtypes.h) */
 static const struct ui_param *od_variant(uint8_t *n) { return od_rows((int)(od_type + 0.5f), n); }
@@ -201,8 +214,10 @@ static const struct ui_param eq10_params[] = {
 static int eq_t(void) { int t = (int)(eq_type + 0.5f); return t >= 0 && t < EQ_TYPES ? t : EQT_PARAM; }
 static const struct ui_param *eq_rows(int t, uint8_t *n)
 {
-    *n = t == EQT_G6 ? 9 : t == EQT_G10 ? 13 : 18;
-    return t == EQT_G6 ? eq6_params : t == EQT_G10 ? eq10_params : eq_params;
+    static const struct ui_param *const pg[EQ_TYPES] = {[EQT_PARAM] = eq_params, [EQT_G6] = eq6_params, [EQT_G10] = eq10_params};
+    static const uint8_t cnt[EQ_TYPES] = {[EQT_PARAM] = NROWS(eq_params), [EQT_G6] = NROWS(eq6_params),
+                                          [EQT_G10] = NROWS(eq10_params)};
+    return rows_of(pg, cnt, EQ_TYPES, t, n);
 }
 static const struct ui_param *eq_variant(uint8_t *n) { return eq_rows(eq_t(), n); }
 static void eq_knobs(int t, float *k)                      /* type t's values, as the DSP gets them */
@@ -256,7 +271,7 @@ LABELS2(mod_label, "Chorus", "Vibrato", "Flanger", "Phaser", "Uni-Vibe", "Tremol
 LABELS2(vibe_mode_l, "Chorus", "Vibrato")
 LABELS2(rot_speed_l, "Slow", "Fast")
 LABELS2(env_mode_l, "Low-pass", "Band-pass")
-#define MOD_TYPE {"Type", &mod_type, 0, 8, 1, UI_LIST, 0, mod_label}
+#define MOD_TYPE {"Type", &mod_type, 0, MOD_N - 1, 1, UI_LIST, 0, mod_label}
 static const struct ui_param mod0[] = {MOD_TYPE, RATE(&mod_kv[0][0], 0.1f, 5), PCT("Depth", &mod_kv[0][1]), PCT("Mix", &mod_kv[0][2])};
 static const struct ui_param mod1[] = {MOD_TYPE, RATE(&mod_kv[1][0], 0.2f, 10), PCT("Depth", &mod_kv[1][1])};
 static const struct ui_param mod2[] = {MOD_TYPE, RATE(&mod_kv[2][0], 0.05f, 5), PCT("Depth", &mod_kv[2][1]),
@@ -274,18 +289,17 @@ static const struct ui_param mod7[] = {MOD_TYPE, PCT("Sensitivity", &mod_kv[7][0
 static const struct ui_param mod8[] = {MOD_TYPE, {"Detune", &mod_kv[8][0], 0, 30, 1, UI_CENT, 0, 0}, PCT("Mix", &mod_kv[8][1])};
 static const struct ui_param *mod_rows(int t, uint8_t *n)
 {
-    static const struct ui_param *const pg[9] = {mod0, mod1, mod2, mod3, mod4, mod5, mod6, mod7, mod8};
-    static const uint8_t cnt[9] = {4, 3, 5, 5, 4, 4, 4, 6, 3};
-    if (t < 0 || t > 8) t = 0;
-    *n = cnt[t];
-    return pg[t];
+    static const struct ui_param *const pg[MOD_N] = {mod0, mod1, mod2, mod3, mod4, mod5, mod6, mod7, mod8};
+    static const uint8_t cnt[MOD_N] = {NROWS(mod0), NROWS(mod1), NROWS(mod2), NROWS(mod3), NROWS(mod4), NROWS(mod5),
+                                       NROWS(mod6), NROWS(mod7), NROWS(mod8)};
+    return rows_of(pg, cnt, MOD_N, t, n);
 }
 #ifndef FX_TYPE_VIEWS
 static const struct ui_param *mod_variant(uint8_t *n) { return mod_rows((int)(mod_type + 0.5f), n); }
 #endif
 LABELS2(dly_label, "Digital", "Analog", "Tape", "Mod", "Reverse")
 LABELS2(note_label, "1/4", "Dotted 1/8", "1/8", "1/8 triplet", "1/16")
-#define DLY_TYPE {"Type", &delay_type, 0, 4, 1, UI_LIST, 0, dly_label}
+#define DLY_TYPE {"Type", &delay_type, 0, DLY_N - 1, 1, UI_LIST, 0, dly_label}
 #define DLY_TIME {"Time", &delay_time, 20, 2000, 10, UI_MS, 0, 0}
 #define DLY_NOTE {"Tap note", &delay_note, 0, 4, 1, UI_LIST, 0, note_label}
 LABELS2(sync_label, "Tempo", "Own")                        /* build 86: Tempo: time = tempo x Tap note; Own: Time */
@@ -301,17 +315,15 @@ static const struct ui_param dly3[] = {DLY_TYPE, DLY_TIME, DLY_FB(3, 0.95f), PCT
 static const struct ui_param dly4[] = {DLY_TYPE, DLY_TIME, DLY_FB(4, 0.95f), PCT("Mix", &dly_kv[4][1]), DLY_SYNC, DLY_NOTE};
 static const struct ui_param *dly_rows(int t, uint8_t *n)
 {
-    static const struct ui_param *const pg[5] = {dly0, dly1, dly2, dly3, dly4};
-    static const uint8_t cnt[5] = {6, 7, 8, 8, 6};
-    if (t < 0 || t > 4) t = 0;
-    *n = cnt[t];
-    return pg[t];
+    static const struct ui_param *const pg[DLY_N] = {dly0, dly1, dly2, dly3, dly4};
+    static const uint8_t cnt[DLY_N] = {NROWS(dly0), NROWS(dly1), NROWS(dly2), NROWS(dly3), NROWS(dly4)};
+    return rows_of(pg, cnt, DLY_N, t, n);
 }
 #ifndef FX_TYPE_VIEWS
 static const struct ui_param *dly_variant(uint8_t *n) { return dly_rows((int)(delay_type + 0.5f), n); }
 #endif
 LABELS2(rev_label, "Room", "Hall", "Plate", "Spring", "Shimmer")
-#define REV_TYPE {"Type", &rev_type, 0, 4, 1, UI_LIST, 0, rev_label}
+#define REV_TYPE {"Type", &rev_type, 0, REV_N - 1, 1, UI_LIST, 0, rev_label}
 #define PRE(t) {"Pre-delay", &rev_kv[t][1], 0, 99, 2, UI_MS, 0, 0}
 static const struct ui_param rev0[] = {REV_TYPE, TENTH("Decay", &rev_kv[0][0]), TENTH("Tone", &rev_kv[0][1]), PCT("Mix", &rev_kv[0][2])};
 static const struct ui_param rev1[] = {REV_TYPE, TENTH("Decay", &rev_kv[1][0]), PRE(1), TENTH("Tone", &rev_kv[1][2]), PCT("Mix", &rev_kv[1][3])};
@@ -321,11 +333,9 @@ static const struct ui_param rev4[] = {REV_TYPE, TENTH("Decay", &rev_kv[4][0]), 
                                        PCT("Mix", &rev_kv[4][3])};
 static const struct ui_param *rev_rows(int t, uint8_t *n)
 {
-    static const struct ui_param *const pg[5] = {rev0, rev1, rev2, rev3, rev4};
-    static const uint8_t cnt[5] = {4, 5, 5, 4, 5};
-    if (t < 0 || t > 4) t = 0;
-    *n = cnt[t];
-    return pg[t];
+    static const struct ui_param *const pg[REV_N] = {rev0, rev1, rev2, rev3, rev4};
+    static const uint8_t cnt[REV_N] = {NROWS(rev0), NROWS(rev1), NROWS(rev2), NROWS(rev3), NROWS(rev4)};
+    return rows_of(pg, cnt, REV_N, t, n);
 }
 #ifndef FX_TYPE_VIEWS
 static const struct ui_param *rev_variant(uint8_t *n) { return rev_rows((int)(rev_type + 0.5f), n); }

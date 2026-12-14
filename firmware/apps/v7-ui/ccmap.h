@@ -67,31 +67,13 @@ static int cc_kind(int t)
     float lo = cc_tlo(t), hi = cc_thi(t);
     return lo > 0.0f && hi >= 10.0f * lo ? CK_LOG : CK_LIN;
 }
-static float cc_log2(float x)                              /* (no libm) ~1e-6: m in [1, 2), ln m by atanh's series */
-{
-    union { float f; uint32_t u; } a = {x};
-    int e = (int)((a.u >> 23) & 255u) - 127;
-    a.u = (a.u & 0x7FFFFFu) | 0x3F800000u;
-    float t = (a.f - 1.0f) / (a.f + 1.0f), t2 = t * t;    /* t <= 1/3 */
-    float ln = 2.0f * t * (1.0f + t2 * (1.0f / 3 + t2 * (1.0f / 5 + t2 * (1.0f / 7 + t2 * (1.0f / 9)))));
-    return (float)e + ln * 1.44269504f;
-}
-static float cc_exp2(float x)
-{
-    int i = (int)(x < 0.0f ? x - 1.0f : x);
-    float f = x - (float)i;
-    float p = 1.0f + f * (0.6931472f + f * (0.2402265f + f * (0.0555041f + f * (0.0096181f + f * 0.0013334f))));
-    union { float f; uint32_t u; } a = {p};
-    a.u += (uint32_t)i << 23;
-    return a.f;
-}
 static float cc_valuef(const struct ccent *e, float r)     /* r 0..1 (a CC / 127, the expression pedal) -> the target's */
 {
     int t = e->t, k = cc_kind(t);
     float lo = cc_tlo(t), hi = cc_thi(t);
     if (k == CK_SW) return r >= 0.5f ? hi : lo;            /* (CC >= 64) */
     float f = ((float)e->lo + (float)(e->hi - e->lo) * r) * 0.01f;
-    if (k == CK_LOG) return lo * cc_exp2(f * cc_log2(hi / lo));
+    if (k == CK_LOG) return lo * osm_exp2(f * osm_log2(hi / lo));
     float x = lo + f * (hi - lo);
     if (k == CK_INT) x = (float)(int)(x + 0.5f);
     return x < lo ? lo : x > hi ? hi : x;
@@ -106,7 +88,7 @@ static int cc_out_value(const struct ccent *e, float x)    /* the target's value
     float lo = cc_tlo(t), hi = cc_thi(t);
     if (k == CK_SW) return x > 0.5f * (lo + hi) ? 127 : 0;
     if (e->hi == e->lo || hi == lo) return 0;
-    float f = k == CK_LOG ? (x > 0.0f ? cc_log2(x / lo) / cc_log2(hi / lo) : 0.0f) : (x - lo) / (hi - lo);
+    float f = k == CK_LOG ? (x > 0.0f ? osm_log2(x / lo) / osm_log2(hi / lo) : 0.0f) : (x - lo) / (hi - lo);
     float r = (f * 100.0f - (float)e->lo) / (float)(e->hi - e->lo);
     r = r < 0.0f ? 0.0f : r > 1.0f ? 1.0f : r;
     return (int)(r * 127.0f + 0.5f);
@@ -295,4 +277,58 @@ __attribute__((noipa)) static void cc_poll(uint32_t ms)   /* main loop (tests ca
         if (to == 2) ui_message("Removed CC ", cc_names[r]);
         return;                                            /* (the rows are rebuilt: one change a pass) */
     }
+}
+
+/* USB: cc [list] | cc targets | cc set / del / clear g|p ... | cc learn ... (the reply: o, in buf: out_room) */
+static char *cc_usb(char *buf, char *o, const char *a)
+{
+    const char *q;
+    char tk[6][20];                                    /* the words after "cc" */
+    int nt = 0;
+    for (q = a; *q && nt < 6;) {
+        while (*q == ' ') q++;
+        if (!*q) break;
+        int l = 0;
+        while (*q && *q != ' ') { if (l < 19) tk[nt][l++] = *q; q++; }
+        tk[nt++][l] = 0;
+    }
+    float f1 = -1, f2 = 0, f3 = 100;
+    int pre = nt > 1 && keyeq(tk[1], "p"), map_ok = nt > 1 && (pre || keyeq(tk[1], "g"));
+    if (!nt || keyeq(tk[0], "list")) {                 /* cc n=<g>/<p> g,<cc>,<target>,<lo>,<hi> ... p,... */
+        o = put(o, "cc n="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);
+        for (int m = 0; m < 2; m++)
+            for (int i = 0, n = m ? nccp : nccg; i < n; i++) {
+                const struct ccent *e = m ? &ccp[i] : &ccg[i];
+                o = out_room(buf, o);
+                o = put(o, m ? " p," : " g,"); o = fmt_u(o, e->cc); *o++ = ',';
+                o = put(o, e->t < 0 ? "none" : cc_tname(e->t)); *o++ = ',';
+                o = fmt_u(o, e->lo); *o++ = ','; o = fmt_u(o, e->hi);
+            }
+    } else if (keyeq(tk[0], "targets")) {              /* every name a CC may drive */
+        o = put(o, "cc targets");
+        for (int t = 0; t < CC_NT; t++) if (cc_tok(t)) { o = out_room(buf, o); *o++ = ' '; o = put(o, cc_tname(t)); }
+    } else if (keyeq(tk[0], "set") && map_ok && nt >= 4 && parse_float(tk[2], &f1) && f1 >= 0 && f1 <= EXP_CC + 1
+               && (nt < 6 || (parse_float(tk[4], &f2) && parse_float(tk[5], &f3)))) {
+        int t = keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3]);
+        int lo = f2 < 0 ? 0 : f2 > 100 ? 100 : (int)(f2 + 0.5f), hi = f3 < 0 ? 0 : f3 > 100 ? 100 : (int)(f3 + 0.5f);
+        if (t == -1 && !keyeq(tk[3], "none")) o = put(o, "err cc: no such target (cc targets)");
+        else if (pre && preset_cur < 0) o = put(o, "err cc: no preset loaded");
+        else if (cc_put(pre, (int)f1, t, lo, hi)) o = put(o, "err cc: the map is full");
+        else o = put(o, "ok cc set");
+    } else if (keyeq(tk[0], "del") && map_ok && nt >= 3 && parse_float(tk[2], &f1)) {
+        int t = nt >= 4 ? (keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3])) : -2;
+        o = put(o, "ok cc del "); o = fmt_u(o, (uint32_t)cc_del(pre, (int)f1, t));
+    } else if (keyeq(tk[0], "clear") && map_ok) {
+        if (pre) { nccp = 0; cc_changed(1); } else cc_settings_reset();
+        o = put(o, "ok cc clear");
+    } else if (keyeq(tk[0], "learn") && nt > 1 && (keyeq(tk[1], "a") || keyeq(tk[1], "b") || keyeq(tk[1], "exp_off"))) {
+        exp_learn_arm(keyeq(tk[1], "a") ? 1 : keyeq(tk[1], "b") ? 2 : 0);   /* build 89: cc learn a|b|exp_off */
+        o = put(o, "ok cc learn "); o = put(o, tk[1]);
+    } else if (keyeq(tk[0], "learn")) {                /* cc learn [on|off] */
+        cc_learn_on = nt > 1 ? keyeq(tk[1], "on") : !cc_learn_on;
+        cc_learn_ms = main_ms;
+        o = put(o, cc_learn_on ? "ok cc learn on" : "ok cc learn off");
+    } else o = put(o, "? cc [list] | cc targets | cc set g|p <cc (128 / 129: expression A / B)> <target|none> [lo% hi%] | cc del g|p <cc> [target] | "
+                      "cc clear g|p | cc learn [on|off|a|b|exp_off]");
+    return o;
 }

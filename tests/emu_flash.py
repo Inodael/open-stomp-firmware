@@ -2538,7 +2538,7 @@ if "command" in sym and "accept_upload" in sym:
         if btn is not None:
             wr(G1, (rd(G1) & ~(1 << 15)) | (0 if btn else 1 << 15))
         for _ in range(n):
-            call("exp_poll", 0)
+            call("exp_poll")
     wr(sym["hw_model"], 2); wf(sym["s_exp_en"], 0.0); call("groups_order"); ng_lite = rd(sym["ngroups"])
     pedal(960, 5, btn=False); off_lite = (rf(sym["exp_vol"]), getf("wah"))
     wr(sym["hw_model"], 1); call("groups_order"); ng_dual = rd(sym["ngroups"])

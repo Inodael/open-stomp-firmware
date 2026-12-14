@@ -234,6 +234,19 @@ static int issue_write(int seq, uint32_t off, uint8_t *data, uint32_t len)
 
 int flash_erase_4k(uint32_t off) { return issue_write(SEQ_ERASE4K, off, 0, 0x1000u); }
 
+/* Read back and compare, 256 bytes at a time (after a program: did it take?) */
+int flash_same(uint32_t off, const void *data, uint32_t len)
+{
+    const uint8_t *d = data;
+    uint8_t b[256];
+    for (uint32_t k = 0; k < len; k += sizeof b) {
+        uint32_t n = len - k < sizeof b ? len - k : (uint32_t)sizeof b;
+        if (flash_read(off + k, b, n)) return 0;
+        for (uint32_t i = 0; i < n; i++) if (b[i] != d[k + i]) return 0;
+    }
+    return 1;
+}
+
 int flash_program(uint32_t off, const void *data, uint32_t len)
 {
     /* the whole request must be writable: never write part of it and then refuse the rest */

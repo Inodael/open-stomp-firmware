@@ -3,8 +3,8 @@
  *   - each EQ type's bands from its knob values (eqd_layout)
  *   - RBJ "Audio EQ Cookbook" biquad coefficients per band (eqd_coef; public-domain formulas)
  *   - the response in dB (eqd_response)
- * Plain C (static inline: compiles as C and C++), single precision, no libm (its own exp2 / sin / log2, the same
- * polynomials as os_math.h), every literal a float (no double-precision code: Unicorn's M7 model lacks it).
+ * Plain C (static inline: compiles as C and C++), single precision, no libm (os_math.h's osm_exp2 / osm_sin /
+ * osm_log2), every literal a float (no double-precision code: Unicorn's M7 model lacks it).
  *
  * Types and their knobs (k[], natural units, in the UI's order):
  *   EQT_PARAM  Parametric: 0 low cut Hz (<= 20: off), 1 bass dB, 2 bass Hz (low shelf), 3 low mid dB, 4 Hz, 5 Q,
@@ -16,6 +16,7 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#include "os_math.h"
 
 #define EQ_K      16              /* knob values per EQ (the largest type, Parametric) */
 #define EQ_SECT   10              /* biquad sections (the largest type, 10-band) */
@@ -27,46 +28,6 @@ enum { EQB_PEAK, EQB_LSHELF, EQB_HSHELF, EQB_LCUT, EQB_HCUT };
 
 struct eq_band { uint8_t kind, off; float hz, db, q; };
 
-static inline float eqd_exp2(float x)
-{
-    if (x < -126.0f) return 0.0f;
-    if (x > 126.0f) x = 126.0f;
-    int32_t i = (int32_t)x;
-    if ((float)i > x) i--;
-    float f = x - (float)i;
-    float p = 1.0f + f * (0.693147182f + f * (0.240226507f + f * (0.0555041087f +
-              f * (0.00961812911f + f * (0.00133335581f + f * 0.000154035304f)))));
-    uint32_t bits;
-    memcpy(&bits, &p, 4);
-    bits += (uint32_t)i << 23;
-    memcpy(&p, &bits, 4);
-    return p;
-}
-static inline float eqd_sin(float x)
-{
-    const float pi = 3.14159265358979f, two_pi = 6.28318531f, half_pi = 1.57079633f;
-    int32_t k = (int32_t)(x / two_pi);
-    x -= (float)k * two_pi;
-    if (x > pi) x -= two_pi;
-    if (x < -pi) x += two_pi;
-    if (x > half_pi) x = pi - x;
-    if (x < -half_pi) x = -pi - x;
-    float x2 = x * x;
-    return x * (1.0f + x2 * (-0.166666667f + x2 * (0.00833333333f + x2 * (-0.000198412698f +
-           x2 * (2.75573192e-6f + x2 * -2.50521084e-8f)))));
-}
-static inline float eqd_log2(float x)
-{
-    if (!(x > 0.0f)) return -126.0f;
-    uint32_t bits;
-    memcpy(&bits, &x, 4);
-    int32_t e = (int32_t)((bits >> 23) & 0xFFu) - 127;
-    bits = (bits & 0x007FFFFFu) | 0x3F800000u;
-    float m;
-    memcpy(&m, &bits, 4);
-    float t = (m - 1.0f) / (m + 1.0f), t2 = t * t;
-    return (float)e + 2.88539008f * t * (1.0f + t2 * (0.333333333f + t2 * (0.2f + t2 * 0.142857143f)));
-}
 static inline float eqd_clamp(float v, float lo, float hi) { return !(v >= lo) ? lo : v > hi ? hi : v; }   /* NaN: lo */
 
 /* the bands of type t from its knobs; returns how many (>= 1), *level_db = its output level */
@@ -106,15 +67,15 @@ __attribute__((cold)) static inline void eqd_coef(const struct eq_band *b, float
     if (b->off || (!cut && b->db == 0.0f)) { c[0] = 1.0f; c[1] = c[2] = c[3] = c[4] = 0.0f; return; }
     float f = eqd_clamp(b->hz, 10.0f, b->kind == EQB_HCUT ? 0.4995f * fs : 0.45f * fs), w = 6.28318531f * f / fs;   /* (a high cut
                                                            * switches on from 0.4995 fs, where it is nearly the identity) */
-    float sw = eqd_sin(w), cw = eqd_sin(w + 1.57079633f);
-    float A = eqd_exp2(b->db * 0.0830482024f);              /* 10^(dB/40) */
+    float sw = osm_sin(w), cw = osm_sin(w + 1.57079633f);
+    float A = osm_exp2(b->db * 0.0830482024f);              /* 10^(dB/40) */
     float b0, b1, b2, a0, a1, a2;
     if (b->kind == EQB_PEAK) {
         float al = sw / (2.0f * b->q);
         b0 = 1.0f + al * A; b1 = -2.0f * cw; b2 = 1.0f - al * A;
         a0 = 1.0f + al / A; a1 = -2.0f * cw; a2 = 1.0f - al / A;
     } else if (!cut) {                                     /* shelves, slope 1 */
-        float s = 2.0f * eqd_exp2(b->db * 0.0415241012f) * sw * 0.70710678f;   /* 2 sqrt(A) alpha */
+        float s = 2.0f * osm_exp2(b->db * 0.0415241012f) * sw * 0.70710678f;   /* 2 sqrt(A) alpha */
         float ap = A + 1.0f, am = A - 1.0f;
         if (b->kind == EQB_LSHELF) {
             b0 = A * (ap - am * cw + s); b1 = 2.0f * A * (am - ap * cw); b2 = A * (ap - am * cw - s);
@@ -147,7 +108,7 @@ static inline float eqd_mag2(const struct eq_band *b, float A, float W)
     default: return 1.0f / (1.0f + W2 * W2);
     }
 }
-static inline float eqd_tan(float x) { return eqd_sin(x) / eqd_sin(x + 1.57079633f); }
+static inline float eqd_tan(float x) { return osm_sin(x) / osm_sin(x + 1.57079633f); }
 
 /* the settled response of type t with knobs k (level included), in dB, at n frequencies */
 static inline void eqd_response(int t, const float *k, float fs, const float *hz, int n, float *db)
@@ -158,7 +119,7 @@ static inline void eqd_response(int t, const float *k, float fs, const float *hz
     for (int i = 0; i < m; i++) {                          /* the same clamps as eqd_coef */
         float f = eqd_clamp(b[i].hz, 10.0f, b[i].kind == EQB_HCUT ? 0.4995f * fs : 0.45f * fs);
         t0[i] = eqd_tan(3.14159265f * f / fs);
-        A[i] = eqd_exp2(b[i].db * 0.0830482024f);
+        A[i] = osm_exp2(b[i].db * 0.0830482024f);
     }
     for (int j = 0; j < n; j++) {
         float tw = eqd_tan(3.14159265f * eqd_clamp(hz[j], 1.0f, 0.49f * fs) / fs), g = 1.0f;
@@ -167,6 +128,6 @@ static inline void eqd_response(int t, const float *k, float fs, const float *hz
             if (b[i].off || (!cut && b[i].db == 0.0f)) continue;
             g *= eqd_mag2(&b[i], A[i], tw / t0[i]);
         }
-        db[j] = 3.01029996f * eqd_log2(g) + lvl;            /* 10 log10 */
+        db[j] = 3.01029996f * osm_log2(g) + lvl;            /* 10 log10 */
     }
 }

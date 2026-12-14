@@ -50,13 +50,11 @@ static int linked;                               /* a device connected: apart fr
 static uint32_t ble_step_at;                     /* ms: when it is due */
 /* v49b: what the module can pass on. It takes 11.5 KB/s from the UART but delivered only ~1.8 KB/s over BLE to a
  * Linux host, and dropped the rest (replies cut into each other, whole status lines lost). So the interrupt sends
- * only bytes that have been allowed, at BLE_TX_BPS, with a burst of up to TX_BURST (a MIDI message goes at once). */
+ * only bytes that have been allowed, at BLE_TX_BPS, with a burst of up to tx_burst (a MIDI message goes at once). */
 #define BLE_TX_BPS   3000u                       /* (v49c: the default, `ble rate` changes it until power-off; v50c:
                                                     3000, was 1500: what the module lost here is sent again) */
 static int32_t tx_burst = 16;                    /* v49d: (64 in v49b/c: after a pause, the module lost the first lines) */
-#define TX_BURST     tx_burst
 static uint32_t byte_c = CYCLES_PER_MS * 1000u / BLE_TX_BPS;   /* cycles a byte */
-#define BYTE_CYCLES  byte_c
 static volatile int32_t tx_allow;                /* bytes the interrupt may still send */
 static uint32_t pump_c;                          /* DWT: allowance counted up to here */
 
@@ -93,17 +91,16 @@ void LPUART5_IRQHandler(void)
 static uint32_t tx_free(void) { return (tx_tail + sizeof tx_ring - tx_head - 1u) % sizeof tx_ring; }
 static void pump(void)                       /* the allowance up to now; sending started if it may */
 {
-    uint32_t pm;
-    __asm volatile("mrs %0, primask\n cpsid i" : "=r"(pm) :: "memory");
-    uint32_t d = DWT_CYCCNT - pump_c;                      /* (inside: the audio tick calls it too, v51) */
-    if (d >= BYTE_CYCLES) {
-        uint32_t n = d / BYTE_CYCLES;
-        pump_c += n * BYTE_CYCLES;
-        int32_t a = tx_allow + (int32_t)(n > (uint32_t)TX_BURST ? (uint32_t)TX_BURST : n);   /* (TX_BURST: v49d variable) */
-        tx_allow = a > TX_BURST ? TX_BURST : a;
+    uint32_t pm = irq_save();                              /* (the audio tick calls it too, v51) */
+    uint32_t d = DWT_CYCCNT - pump_c;
+    if (d >= byte_c) {
+        uint32_t n = d / byte_c;
+        pump_c += n * byte_c;
+        int32_t a = tx_allow + (int32_t)(n > (uint32_t)tx_burst ? (uint32_t)tx_burst : n);
+        tx_allow = a > tx_burst ? tx_burst : a;
     }
     if (tx_allow > 0 && tx_head != tx_tail) U_CTRL |= CTRL_TIE;
-    __asm volatile("msr primask, %0" :: "r"(pm) : "memory");
+    irq_restore(pm);
 }
 /* v51: from the audio tick (1.5 kHz): the allowance kept up while the main loop is busy (a pass of 15-20 ms gave
  * 16 bytes a pass: ~1 KB/s, not the 3 KB/s set) */

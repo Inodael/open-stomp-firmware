@@ -28,8 +28,8 @@ int ble_read_line(char *buf, int cap);
 int ble_read_raw(uint8_t *buf, int cap);
 int ble_text(const char *s);
 uint32_t ble_room(void);
-void ble_tick(void);
-extern volatile uint32_t ble_beat;          /* v51b: counts while waiting for the module (the hang watch) */                       /* v51: the send allowance, from the audio tick */
+void ble_tick(void);                         /* v51: the send allowance, from the audio tick */
+extern volatile uint32_t ble_beat;          /* v51b: counts while waiting for the module (the hang watch) */
 /* For bring-up over USB: ble_at sends one AT command (0xFF, the text, 0xFE; blocks ~0.5 s); ble_log writes the
  * module's last 4 lines (oldest first, " | " between) into o (at most max - 1 chars and a 0). */
 void ble_at(const char *cmd);

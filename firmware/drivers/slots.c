@@ -30,18 +30,17 @@ uint32_t slot_offset(int kind, int i)
 
 uint32_t slot_capacity(int kind) { return kind == SLOT_KIND_NAM ? NAM_SIZE : kind == SLOT_KIND_IR ? IR_SIZE : 0; }
 
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 static int parse_header(int kind, const uint8_t *h, struct slot_info *out)
 {
     out->used = 0;
-    if (h[0] != 'O' || h[1] != 'S' || h[2] != 'S' || h[3] != 'B' || rd32(h + 4) != 1) return 0;
-    if ((int)rd32(h + 8) != kind) return 0;
-    uint32_t plen = rd32(h + 12);
+    if (h[0] != 'O' || h[1] != 'S' || h[2] != 'S' || h[3] != 'B' || rd32le(h + 4) != 1) return 0;
+    if ((int)rd32le(h + 8) != kind) return 0;
+    uint32_t plen = rd32le(h + 12);
     if (plen == 0 || plen > slot_capacity(kind) - SLOT_HDR_SIZE) return 0;
     out->payload_len = plen;
-    out->payload_crc = rd32(h + 16);
-    uint32_t lb = rd32(h + 20);
+    out->payload_crc = rd32le(h + 16);
+    uint32_t lb = rd32le(h + 20);
     __builtin_memcpy(&out->loudness, &lb, 4);
     for (int i = 0; i < 47; i++) out->name[i] = (char)h[24 + i];   /* name[32] + reserved[16] (v37) */
     out->name[47] = 0;
@@ -74,8 +73,6 @@ int slot_load(int kind, int i, void *buf, uint32_t cap)
     return (int)si.payload_len;
 }
 
-static uint8_t verify_buf[256];
-
 int slot_save(int kind, int i, const uint8_t *image, uint32_t len)
 {
     uint32_t off = slot_offset(kind, i);
@@ -89,13 +86,7 @@ int slot_save(int kind, int i, const uint8_t *image, uint32_t len)
     }
     int r = flash_program(off, image, len);
     if (r) return r;
-    for (uint32_t p = 0; p < len; p += sizeof verify_buf) {   /* read back and compare */
-        uint32_t n = len - p < sizeof verify_buf ? len - p : sizeof verify_buf;
-        r = flash_read(off + p, verify_buf, n);
-        if (r) return r;
-        for (uint32_t k = 0; k < n; k++) if (verify_buf[k] != image[p + k]) return -30;
-    }
-    return 0;
+    return flash_same(off, image, len) ? 0 : -30;           /* read back and compare */
 }
 
 int slot_delete(int kind, int i)

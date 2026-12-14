@@ -149,6 +149,14 @@ void unfade()
     cab.set_part(faded, bk);
     faded = -1;
 }
+void fade(int k)                                         /* partition k fades out over its 32 samples (its own in bk) */
+{
+    float x[IR_BLOCK];
+    cab.get_part(k, bk);
+    for (int i = 0; i < IR_BLOCK; i++) x[i] = bk[i] * (0.5f + 0.5f * tw_re[i]);   /* cos(pi i / 32) */
+    cab.set_part(k, x);
+    faded = k;
+}
 /* the Length: partitions in use, the last faded out (main loop; the audio meanwhile may use a half-changed partition
  * for a block: the IR's tail, not heard) */
 void apply_len()
@@ -159,24 +167,12 @@ void apply_len()
     if (lp == cab.lim && (lp == cab.parts) == (faded < 0)) return;
     if (lp < cab.lim) {                                  /* shorter: fade the new last one, then stop using the rest */
         unfade();
-        if (lp < cab.parts) {
-            float x[IR_BLOCK];
-            cab.get_part(lp - 1, bk);
-            for (int i = 0; i < IR_BLOCK; i++) x[i] = bk[i] * (0.5f + 0.5f * tw_re[i]);   /* cos(pi i / 32) */
-            cab.set_part(lp - 1, x);
-            faded = lp - 1;
-        }
+        if (lp < cab.parts) fade(lp - 1);
         cab.lim = lp;
     } else {                                             /* longer: use them, then fade the new last one */
         cab.lim = lp;
         unfade();
-        if (lp < cab.parts) {
-            float x[IR_BLOCK];
-            cab.get_part(lp - 1, bk);
-            for (int i = 0; i < IR_BLOCK; i++) x[i] = bk[i] * (0.5f + 0.5f * tw_re[i]);
-            cab.set_part(lp - 1, x);
-            faded = lp - 1;
-        }
+        if (lp < cab.parts) fade(lp - 1);
     }
 }
 }  // namespace
@@ -205,10 +201,11 @@ extern "C" int ir_load(const void *blob, size_t len)
     length = rd32(p + 8);
     /* Silence before the impulse (mic distance left in, padding) only delays the sound: start 2 samples before the
      * first one within 40 dB of the peak (v38; tools/ir2os.py trims new files the same way) */
+    auto mag = [p](uint32_t i) { float v = rdf(p + 16 + 4 * i); return v < 0 ? -v : v; };
     float peak = 0.0f;
-    for (uint32_t i = 0; i < length; i++) { float v = rdf(p + 16 + 4 * i); v = v < 0 ? -v : v; if (v > peak) peak = v; }
+    for (uint32_t i = 0; i < length; i++) if (mag(i) > peak) peak = mag(i);
     uint32_t on = 0;
-    while (on < length && (rdf(p + 16 + 4 * on) < 0 ? -rdf(p + 16 + 4 * on) : rdf(p + 16 + 4 * on)) < peak * 0.01f) on++;
+    while (on < length && mag(on) < peak * 0.01f) on++;
     skip = on > 2 ? on - 2 : 0;
     length -= skip;
     p += 4 * skip;                                       /* (sample s is now at p + 16 + 4 s) */

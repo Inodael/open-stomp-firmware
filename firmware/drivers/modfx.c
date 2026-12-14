@@ -245,9 +245,21 @@ int modfx_sandbox_init(int code_reg, int ram_reg, uint32_t ram_base, int ram_log
 }
 
 /* ---- loading ------------------------------------------------------------------------------------------------- */
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 #define A64(v) (((v) + 63u) & ~63u)
+
+/* Apply the relocations of one segment (data: bit 31 of each entry set) to its copy at seg: a word pointing into the
+ * module's data (bit 30) moves to where its data is now, one pointing into its code to where its code is. (Checked
+ * before: modfx_load.) */
+static void relocate(uint8_t *seg, int data, const uint8_t *rel, uint32_t nrel, uint32_t data_at, uint32_t code_at)
+{
+    for (uint32_t i = 0; i < nrel; i++) {
+        uint32_t r = rd32le(rel + 4u * i);
+        if ((int)(r >> 31) != data) continue;
+        uint8_t *p = seg + (r & 0x3FFFFFFFu);
+        uint32_t v = rd32le(p);
+        wr32le(p, (r >> 30) & 1u ? v - OSFX_DATA_BASE + data_at : v + code_at);
+    }
+}
 
 uint32_t modfx_ram_need(const struct osfx_header *h)
 {
@@ -274,9 +286,9 @@ int modfx_load(struct modfx *m, const uint8_t *f, uint32_t size, uint8_t *code_a
     const uint8_t *code = f + o, *data = code + h.code_size, *rel = data + h.data_size;
     uint32_t call = (uint32_t)ram_at + h.stack, data_at = A64(call + (uint32_t)sizeof(struct osfx_call));
     for (uint32_t i = 0; i < h.nreloc; i++) {                  /* every relocation checked before anything is written */
-        uint32_t r = rd32(rel + 4u * i), off = r & 0x3FFFFFFFu, seg = (r >> 31) ? h.data_size : h.code_size;
+        uint32_t r = rd32le(rel + 4u * i), off = r & 0x3FFFFFFFu, seg = (r >> 31) ? h.data_size : h.code_size;
         if (off + 4u > seg) return MODFX_E_LAYOUT;
-        uint32_t v = rd32(((r >> 31) ? data : code) + off);
+        uint32_t v = rd32le(((r >> 31) ? data : code) + off);
         if ((r >> 30) & 1u ? (v < OSFX_DATA_BASE || v - OSFX_DATA_BASE > h.data_size + h.bss_size) : v > h.code_size + 1u)
             return MODFX_E_LAYOUT;
     }
@@ -284,27 +296,15 @@ int modfx_load(struct modfx *m, const uint8_t *f, uint32_t size, uint8_t *code_a
      * module running in the meantime couldn't run its code) */
     uint32_t pm = irq_save(), rasr = 0;
     if (code_region >= 0) { MPU_RNR = (uint32_t)code_region; rasr = MPU_RASR; MPU_RASR = rasr & ~1u; __asm volatile("dsb\n isb"); }
-    for (uint32_t i = 0; i < h.code_size; i += 4) *(volatile uint32_t *)(code_at + i) = rd32(code + i);
-    for (uint32_t i = 0; i < h.nreloc; i++) {
-        uint32_t r = rd32(rel + 4u * i);
-        if (r >> 31) continue;
-        uint8_t *p = code_at + (r & 0x3FFFFFFFu);
-        uint32_t v = rd32(p);
-        wr32(p, (r >> 30) & 1u ? v - OSFX_DATA_BASE + data_at : v + (uint32_t)code_at);
-    }
+    for (uint32_t i = 0; i < h.code_size; i += 4) *(volatile uint32_t *)(code_at + i) = rd32le(code + i);
+    relocate(code_at, 0, rel, h.nreloc, data_at, (uint32_t)code_at);
     if (code_region >= 0) { MPU_RNR = (uint32_t)code_region; MPU_RASR = rasr; }
     __asm volatile("dsb\n isb");
     irq_restore(pm);
     /* its RAM: data, relocated; bss zeroed (the arena: Host::alloc zeroes what it hands out) */
     uint8_t *d = (uint8_t *)data_at;
     for (uint32_t i = 0; i < h.data_size; i++) d[i] = data[i];
-    for (uint32_t i = 0; i < h.nreloc; i++) {
-        uint32_t r = rd32(rel + 4u * i);
-        if (!(r >> 31)) continue;
-        uint8_t *p = d + (r & 0x3FFFFFFFu);
-        uint32_t v = rd32(p);
-        wr32(p, (r >> 30) & 1u ? v - OSFX_DATA_BASE + data_at : v + (uint32_t)code_at);
-    }
+    relocate(d, 1, rel, h.nreloc, data_at, (uint32_t)code_at);
     for (uint32_t i = 0; i < h.bss_size; i++) d[h.data_size + i] = 0;
     m->h = h;
     m->code = code_at;
@@ -333,6 +333,12 @@ int modfx_start(struct modfx *m, float fs)
     return 0;
 }
 
+static int sane(const float *v, int n)                     /* every sample a number, and not absurdly loud */
+{
+    for (int i = 0; i < n; i++) if (!(v[i] > -1.0e6f && v[i] < 1.0e6f)) return 0;
+    return 1;
+}
+
 int modfx_process(struct modfx *m, float *x, float *y, int n, int on, const float *kn, float k_ctl, float bpm)
 {
     if (m->state != MODFX_READY || n < 1 || n > OSFX_MAX_BLOCK) return 0;
@@ -349,14 +355,7 @@ int modfx_process(struct modfx *m, float *x, float *y, int n, int on, const floa
     if (y) for (int i = 0; i < n; i++) c->y[i] = y[i];
     int why = call(m, modfx_limit_process);
     if (why) { off(m, why); return 0; }
-    for (int i = 0; i < n; i++) {
-        float v = c->x[i];
-        if (!(v > -1.0e6f && v < 1.0e6f)) { off(m, MODFX_NAN); return 0; }
-    }
-    if (y) for (int i = 0; i < n; i++) {
-        float v = c->y[i];
-        if (!(v > -1.0e6f && v < 1.0e6f)) { off(m, MODFX_NAN); return 0; }
-    }
+    if (!sane(c->x, n) || (y && !sane(c->y, n))) { off(m, MODFX_NAN); return 0; }
     for (int i = 0; i < n; i++) x[i] = c->x[i];
     if (y) for (int i = 0; i < n; i++) y[i] = c->y[i];
     return 1;

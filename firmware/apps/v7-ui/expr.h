@@ -86,7 +86,7 @@ static void exp_button(void)
     ui_message("Expression: ", lab_exp_slot(exp_slot()));
 }
 
-__attribute__((noipa)) static void exp_poll(uint32_t ms)  /* main loop, 100 Hz (noipa: tests) */
+__attribute__((noipa)) static void exp_poll(void)        /* main loop, 100 Hz (noipa: tests) */
 {
     if (!exp_here()) {
         exp_vol = 1.0f;
@@ -140,7 +140,6 @@ __attribute__((noipa)) static void exp_poll(uint32_t ms)  /* main loop, 100 Hz (
         exp_vol = 1.0f;
         if (wah && ex.pos != ex.sent && !preset_settle) { ex.sent = ex.pos; xk[DSP_WAH][0] = ex.pos; }
     }
-    (void)ms;
 }
 
 static int exp_mode(void)                                  /* the status bar: 0 none, 1 Volume, 2 Wah, 3 / 4 A / B mapped */

@@ -17,15 +17,21 @@ static inline void dsb(void) { __asm volatile("dsb" ::: "memory"); }
 static inline void isb(void) { __asm volatile("isb" ::: "memory"); }
 static int dcache_on(void) { return (SCB_CCR >> 16) & 1u; }
 
-void dcache_clean_inval_all(void)
+/* Every line of the level 1 data cache through one set / way operation register (M7: 32-byte lines; the counts from
+ * CCSIDR) */
+static void dcache_all(volatile uint32_t *op)
 {
-    if (!dcache_on()) return;
     SCB_CSSELR = 0;                                       /* level 1 data cache */
     dsb();
     uint32_t id = SCB_CCSIDR, sets = (id >> 13) & 0x7FFFu, ways = (id >> 3) & 0x3FFu;
     for (uint32_t s = 0; s <= sets; s++)
-        for (uint32_t w = 0; w <= ways; w++) SCB_DCCISW = (s << 5) | (w << 30);   /* M7: 32-byte lines, 4 ways */
+        for (uint32_t w = 0; w <= ways; w++) *op = (s << 5) | (w << 30);
     dsb(); isb();
+}
+
+void dcache_clean_inval_all(void)
+{
+    if (dcache_on()) dcache_all(&SCB_DCCISW);
 }
 
 void dcache_clean(const volatile void *p, uint32_t bytes)
@@ -47,35 +53,23 @@ int dcache_enabled(void) { return dcache_on(); }
  * FUN_60004ba0) and nothing turned them on again: the app ran with no data cache at all (v35 benchmarks). */
 void dcache_set(int on)
 {
-    uint32_t pm;
-    __asm volatile("mrs %0, primask\n cpsid i" : "=r"(pm) :: "memory");
+    uint32_t pm = irq_save();
     if (on && !dcache_on()) {
-        SCB_CSSELR = 0;
-        dsb();
-        uint32_t id = SCB_CCSIDR, sets = (id >> 13) & 0x7FFFu, ways = (id >> 3) & 0x3FFu;
-        for (uint32_t s = 0; s <= sets; s++)
-            for (uint32_t w = 0; w <= ways; w++) SCB_DCISW = (s << 5) | (w << 30);   /* invalidate: nothing stale */
-        dsb();
+        dcache_all(&SCB_DCISW);                           /* invalidate: nothing stale */
         SCB_CCR |= 1u << 16;
         dsb(); isb();
     } else if (!on && dcache_on()) {
         SCB_CCR &= ~(1u << 16);                           /* off, then write back what was dirty */
         dsb(); isb();
-        SCB_CSSELR = 0;
-        dsb();
-        uint32_t id = SCB_CCSIDR, sets = (id >> 13) & 0x7FFFu, ways = (id >> 3) & 0x3FFu;
-        for (uint32_t s = 0; s <= sets; s++)
-            for (uint32_t w = 0; w <= ways; w++) SCB_DCCISW = (s << 5) | (w << 30);
-        dsb(); isb();
+        dcache_all(&SCB_DCCISW);
     }
-    __asm volatile("msr primask, %0" :: "r"(pm) : "memory");
+    irq_restore(pm);
 }
 
 int mpu_region(int region, uint32_t base, int size_log2, int type)
 {
     if (((MPU_TYPE >> 8) & 0xFFu) <= (uint32_t)region || type < 0 || type >= MEM_TYPES || size_log2 < 5) return -1;
-    uint32_t pm;
-    __asm volatile("mrs %0, primask\n cpsid i" : "=r"(pm) :: "memory");
+    uint32_t pm = irq_save();
     dcache_clean_inval_all();                             /* nothing of the old type stays dirty in the cache */
     MPU_RNR = (uint32_t)region;
     MPU_RASR = 0;                                         /* off while its base changes */
@@ -85,7 +79,7 @@ int mpu_region(int region, uint32_t base, int size_log2, int type)
     MPU_RASR = (1u << 28) | (1u << 24) | attr[type] | ((uint32_t)(size_log2 - 1) << 1) | 1u;
     dsb(); isb();
     dcache_clean_inval_all();
-    __asm volatile("msr primask, %0" :: "r"(pm) : "memory");   /* (interrupts as they were) */
+    irq_restore(pm);                                      /* (interrupts as they were) */
     return 0;
 }
 

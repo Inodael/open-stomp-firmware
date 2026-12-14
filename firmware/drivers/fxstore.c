@@ -29,7 +29,6 @@ static __attribute__((section(".sdram"), aligned(8))) struct hidden H;
 static int nreg, used;
 static uint32_t gen = 1;
 
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 /* tools/fxmods.py lz(): LZ4's block format. n bytes out of the zn in s, or 0 */
 static uint32_t unlz(const uint8_t *s, uint32_t zn, uint8_t *d, uint32_t n)
@@ -55,11 +54,11 @@ static uint32_t unlz(const uint8_t *s, uint32_t zn, uint8_t *d, uint32_t n)
 static void pack(void)                 /* once (the first registry build, at start-up) */
 {
     if (fxpack) return;
-    if (rd32(fxpack_z) == PACK_MAGIC) { fxpack = fxpack_z; return; }     /* (as it is: the QEMU DSP check) */
-    if (rd32(fxpack_z) != PACKZ_MAGIC) return;
-    uint32_t n = rd32(fxpack_z + 4), crc = rd32(fxpack_z + 8), zn = rd32(fxpack_z + 12);
+    if (rd32le(fxpack_z) == PACK_MAGIC) { fxpack = fxpack_z; return; }     /* (as it is: the QEMU DSP check) */
+    if (rd32le(fxpack_z) != PACKZ_MAGIC) return;
+    uint32_t n = rd32le(fxpack_z + 4), crc = rd32le(fxpack_z + 8), zn = rd32le(fxpack_z + 12);
     if (unlz(fxpack_z + 16, zn, fxpack_ram, n) == n && crc32_image(fxpack_ram, n, CRC_NO_SKIP) == crc &&
-        rd32(fxpack_ram) == PACK_MAGIC) fxpack = fxpack_ram;
+        rd32le(fxpack_ram) == PACK_MAGIC) fxpack = fxpack_ram;
 }
 static uint32_t place_off(int p) { return FXSTORE_BASE + (uint32_t)p * FXSTORE_PLACE; }
 static int kind_of(uint8_t k) { static const uint8_t t[5] = {1, 5, 6, 7, 1}; return k < 5 ? t[k] : 0; }   /* osfx.py KINDS */
@@ -134,12 +133,12 @@ int fxreg_build(void)
     nreg = 0; used = 0;
     read_hidden();
     pack();
-    if (fxpack && rd32(fxpack) == PACK_MAGIC) {                      /* the factory modules, in the pack's order */
-        uint32_t n = rd32(fxpack + 4);
+    if (fxpack && rd32le(fxpack) == PACK_MAGIC) {                      /* the factory modules, in the pack's order */
+        uint32_t n = rd32le(fxpack + 4);
         for (uint32_t i = 0; i < n && i < 64u && nreg < FXREG_MAX; i++) {
             const uint8_t *e = fxpack + 8 + 12u * i;
             struct fxreg *r = &R[nreg];
-            fill(r, fxpack + rd32(e + 4), rd32(e + 8));
+            fill(r, fxpack + rd32le(e + 4), rd32le(e + 8));
             r->kind = e[0];                                /* (the pack's own: the engine's kind) */
             r->val = e[1];
             r->at = (uint8_t)i;
@@ -153,7 +152,7 @@ int fxreg_build(void)
         if (flash_read(place_off(p), &rec, sizeof rec) || rec.magic != REC_MAGIC || rec.size > FXSTORE_FILE_MAX ||
             rec.size < sizeof(struct osfx_header)) continue;
         uint32_t want = rec.size < sizeof head ? rec.size : (uint32_t)sizeof head;
-        if (flash_read(place_off(p) + 64u, head, want) || rd32(head) != OSFX_MAGIC) continue;
+        if (flash_read(place_off(p) + 64u, head, want) || rd32le(head) != OSFX_MAGIC) continue;
         used++;
         struct fxreg *r = &R[nreg];
         fill(r, head, rec.size);
@@ -189,7 +188,7 @@ const struct fxreg *fxreg_play(int kind, int32_t val, const uint8_t **file, uint
     *file = 0; *flash_off = 0;
     if (!r) return 0;
     if (r->where == FXR_INSTALLED) *flash_off = place_off(r->at) + 64u;
-    else *file = fxpack + rd32(fxpack + 8 + 12u * r->at + 4);
+    else *file = fxpack + rd32le(fxpack + 8 + 12u * r->at + 4);
     return r;
 }
 const char *fxreg_knob_label(const struct fxreg *r, int knob, int i)
@@ -215,17 +214,6 @@ static int free_place(void)
     }
     return 0;
 }
-static int same_flash(uint32_t off, const uint8_t *d, uint32_t len)
-{
-    uint8_t b[256];
-    for (uint32_t k = 0; k < len; k += sizeof b) {
-        uint32_t n = len - k < sizeof b ? len - k : (uint32_t)sizeof b;
-        if (flash_read(off + k, b, n)) return 0;
-        for (uint32_t i = 0; i < n; i++) if (b[i] != d[k + i]) return 0;
-    }
-    return 1;
-}
-
 const char *fxstore_put(const uint8_t *f, uint32_t len, const struct fxreg **got)
 {
     const struct osfx_header *h = (const struct osfx_header *)f;
@@ -260,8 +248,8 @@ const char *fxstore_put(const uint8_t *f, uint32_t len, const struct fxreg **got
     struct fxstore_rec rec = {REC_MAGIC, len, h->crc, num, {0}, {0}};
     for (int i = 0; i < OSFX_ID_LEN && id[i]; i++) rec.id[i] = id[i];
     for (uint32_t s = 0; s < 64u + len; s += 4096u) if (flash_erase_4k(a + s)) return "flash";
-    if (flash_program(a + 64u, f, len) || !same_flash(a + 64u, f, len)) return "flash";
-    if (flash_program(a, &rec, sizeof rec) || !same_flash(a, (const uint8_t *)&rec, sizeof rec)) return "flash";
+    if (flash_program(a + 64u, f, len) || !flash_same(a + 64u, f, len)) return "flash";
+    if (flash_program(a, &rec, sizeof rec) || !flash_same(a, &rec, sizeof rec)) return "flash";
     if (old && flash_erase_4k(place_off(old))) return "flash";   /* (the new one is in: the old goes) */
     fxreg_build();
     for (int i = 0; i < nreg; i++) if (R[i].where == FXR_INSTALLED && R[i].at == p) *got = &R[i];
