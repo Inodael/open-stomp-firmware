@@ -37,6 +37,11 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Fixed
 
+- A wall charger plugged in while the pedal is on no longer counts as a computer. The pedal took the USB port's
+  connect signal alone as a computer, and some chargers set it, so with **Charge from computer** off it showed the
+  USB symbol, **Computer: Connected** and **Charging: Paused (computer)**, and didn't charge. Now, like the stock
+  firmware, it counts a computer only after the computer has started talking to the pedal.
+  ([#51](https://github.com/JackMechem/open-stomp-firmware/issues/51))
 - A chain using about 98-100 % of the DSP no longer makes the pedal hang. It kept up with the audio, so the
   overload protection never stepped in, while the screen, buttons and USB got almost no time: the pedal reacted only
   every second or two, then saved a HANG ("HANG in exception 0") and had to be switched off. Now, when the screen and

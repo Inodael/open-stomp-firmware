@@ -112,8 +112,15 @@ void usb_init(void)
 
 void usb_task(void) { task_calls++; if (tud_task_event_ready()) task_ready++; tud_task(); }
 int usb_connected(void) { return tud_cdc_connected(); }
-/* PORTSC1 CCS, which stock's charge logic uses (charging_report.md); a charger never resets the bus. */
-int usb_host_present(void) { return (REG32(0x402E0184u) & 1u) || tud_mounted(); }
+/* PORTSC1 CCS, as stock's charge logic uses it (analysis/charging_report.md): only with the port-speed bits (26-27,
+ * PSPD) non-zero, i.e. after a host's bus reset and speed handshake. Issue #51: CCS alone can read 1 on a wall charger
+ * (a DCP's shorted D+ / D-), which paused charging as if a computer were there. A computer that configured the pedal
+ * counts whatever its speed (tud_mounted). */
+int usb_host_present(void)
+{
+    uint32_t ps = REG32(0x402E0184u);
+    return ((ps & 1u) && ((ps >> 26) & 3u)) || tud_mounted();
+}
 
 /* v57b: all of it: a reply longer than the free part of the 2 KB TX FIFO (v56's "settings": ~3 KB) goes out in
  * pieces, the USB task running while the host reads, for at most 100 ms (a host that stopped reading loses the rest,
