@@ -125,20 +125,43 @@ more than 100 % of the CPU starves the main loop: the screen, buttons and USB st
 pedal usable. Costing installed modules by their own header fixed issue #34: they had been costed as factory type 0,
 so heavy modules passed the guard.
 
-The guard can be switched off in Settings > Chain > Overload guard.
+The guard can be switched off in Settings > Chain > Overload guard. Its limit (`OVL_LIMIT`, 92 %) is Settings > Chain >
+Guard: limit (`ovl_limit`, an index into `ovl_lim_tab`: 80 to 95 %; the table is `ITCM_RO`, since the guard runs in the
+audio interrupt).
 
 ### Overload shedding in the audio driver
 
 If the DSP falls more than 4 blocks behind anyway, `drivers/audio.c` drops the backlog, outputs 50 ms of silence
 without calling the processor, then fades the next block in. The main loop then switches off the heaviest block that
-is on (`overload_relief`), at most every 250 ms. Within 1.5 s of a preset change the first overload is taken for the
+is on (`overload_relief`), at most every 250 ms. With Settings > Audio > Overload protection on **Lighten first**
+(the default, `s_ovl` 1) it first tries `overload_lighten`: the Amp to Light (Fitted Filter, when the model has Light
+data) and a Cab longer than 21 ms to 21 ms, one step per overload; **Switch blocks off** (2) skips that, **Off** (0)
+only shows the message. The saved value 1 was "On" before, so everyone who had it on gets Lighten first. The Amp's
+switch to Light is a jump (`dsp_amp_light_jump`), not the usual 20 ms crossfade: during a crossfade both engines run,
+which right after an overload overloaded again; the overload's silence and fade-in cover the jump. Within 1.5 s of a preset change the first overload is taken for the
 switch itself and only shown ("DSP overload (preset change)"); a second one means the preset is too heavy and is
-acted on at once (Settings > Chain > Overload: wait after switch; off: every overload is acted on).
+acted on at once (Settings > Chain > Overload: wait after switch; off: every overload is acted on; its 1.5 s is Wait:
+length, `ovl_grace_t`). Settings > Audio > Protection: act after (`ovl_delay`, 0 to 3 s, default at once) holds
+Overload protection back until overloads have gone on that long: `ovl_run_ms` is the first overload of a run (a gap
+of more than 1 s starts a new one); until then each overload only shows "DSP overload".
 
 **Why:** this is the second line of defence, for loads the guard didn't predict. Silence for 50 ms frees the CPU for
 the main loop so the pedal stays controllable. The fade-in avoids a click when the processor resumes. Before issue
 #49 the pedal excused every overload in the 1.5 s and then waited 1 s between switch-offs: a preset far too heavy
 stuttered for seconds. Every overload after a switch-off comes from a chain still too heavy, so 250 ms is enough.
+
+**Why Lighten first:** switching the Amp off changes the sound completely, while its Fitted Filter keeps it close at
+about a third of the cost; the Cab's cost follows its length, and 21 ms keeps most of a cab's character.
+
+### The DSP limit warning
+
+`near_limit` (in `crash.h`, every 100 ms after the load is measured): a load above 92 % for 2 s shows "DSP near its
+limit" once; it can warn again after the load went below 85 % or another preset loaded. Settings > Audio > DSP limit
+warning switches it off; Warning: after (`ovl_warn_t`, 1 to 10 s) sets the 2 s. The 92 % stays fixed whatever the
+guard's limit: it is about the pedal's real headroom.
+
+**Why:** 92 % is the guard's default limit. Above it, a busier passage or one more block and the pedal drops out or starves
+its screen; saying so early lets the player lighten the preset before it matters.
 
 ### Shedding for a starved main loop
 

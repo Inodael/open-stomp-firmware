@@ -78,7 +78,8 @@ The Tiny Stomp only, after Footswitches: **Open the menu** and **Footswitches in
 
 ## Chain
 
-- **Overload guard** [On] and **Overload: wait after switch** [On]: see [DSP load](dsp-load.md).
+- **Overload guard** [On], **Guard: limit** [92 %], **Overload: wait after switch** [On] and **Wait: length**
+  [1.5 s]: see [DSP load](dsp-load.md).
 - **Wah in fixed chains** [On]: Fixed chains hold the Wah block (first, until you move it). Off: the eight only.
 - **Tails across presets** [Ring out]: what delay repeats and reverb tails do when you load another preset.
   **Ring out**: they ring on after the load gap if the new preset's chain has that block, on or off. **Cut**: every
@@ -176,7 +177,10 @@ Opens the Global EQ page ([Global EQ](blocks.md#global-eq)). The list shows whet
 ## Audio
 
 - **Input trim** [0 dB]: -12 to +12 dB before the chain.
-- **Overload protection** [On]: see [DSP load](dsp-load.md).
+- **Overload protection** [Lighten first]: Lighten first, Switch blocks off or Off; see [DSP load](dsp-load.md).
+- **Protection: act after** [At once]: how long overloads go on before Overload protection acts (0.5 to 3 s).
+- **DSP limit warning** [On]: a message when the load stays above 92 %; see [DSP load](dsp-load.md).
+- **Warning: after** [2 s]: how long the load stays above 92 % before the warning (1 to 10 s).
 - **Pedal sound to outputs** [On]: off when you monitor through a computer. Off mutes the pedal's own sound (the
   chain and the looper) on the outputs; the drums, USB playback and Bluetooth audio still play, and USB recording
   goes on.
@@ -277,6 +281,7 @@ Where a feature changed how the pedal behaves, a setting brings back the earlier
 | Display > **Screen updates: Faster** | Faster drawing, with possible lines on fast turns. |
 | Display > **Settings order: As before** | The earlier group order. |
 | Knob and lists > **List settings: Hold opens the list** | A press edits a list row in place. |
+| Audio > **Overload protection: Switch blocks off** | After an overload, the heaviest block goes off at once, without the Fitted Filter and Cab Length steps first. |
 | Chain > **Overload guard: Off**, **Overload: wait after switch: Off** | No guard; overloads after a preset change are handled like any other. |
 | Preset page > **Chain: Fixed** | The eight blocks, each on or off. |
 | Display > **Battery: Icon and % (as before)** | The percentage beside the battery icon. |

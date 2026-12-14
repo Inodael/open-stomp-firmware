@@ -160,6 +160,9 @@ uint32_t dsp_prof(uint32_t *each, int reset);
 /* v73: where the Native / Light crossfade is (0 Native .. 1 Light). At 1, Native is idle (its history stale): the app
  * prewarms it (nam_reset, while amp_light is still 1) before sending 0. */
 float dsp_amp_light(void);
+/* Issue #49: the next change of the Amp's Engine jumps instead of crossfading (both engines run for the 20 ms of a
+ * crossfade: too much right after an overload, whose silence and fade-in cover the jump). */
+void dsp_amp_light_jump(void);
 
 #ifdef __cplusplus
 }

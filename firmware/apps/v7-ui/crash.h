@@ -157,10 +157,38 @@ __attribute__((noipa)) static void crash_show_saved(void)
 /* DSP overload (audio.c falls more than AUDIO_OVL_BLOCKS behind, then rests 50 ms): switch off the heaviest block
  * that is on (the NAM amp costs about half the budget; off blocks cost nothing once faded), and say so. One per
  * second at most, so the load can drop first. */
-static uint32_t ovl_seen, ovl_ms;
+static uint32_t ovl_seen, ovl_ms, ovl_run_ms;            /* (build 101: ovl_run_ms, the first of a run of overloads) */
+/* Issue #49: Settings > Audio > Overload protection 1, Lighten first (the default): before a block goes off, the Amp
+ * goes to Light, the Fitted Filter engine (only when its model has Light data: 14 % instead of 48 %), then a Cab
+ * longer than 21 ms is cut to 21 ms (its IR's cost follows its length). The sound stays close instead of the amp disappearing. Returns 1 if it
+ * lightened something. */
+static int overload_lighten(void)
+{
+    if (inst_in(2) && amp_on > 0.5f && amp_mode < 0.5f && light_loaded()) {
+        amp_mode = 1.0f;
+        amp_sync();                                        /* (amp_light for the DSP's next block, then: */
+        dsp_amp_light_jump();                              /*  no 20 ms of both engines, which overloaded again) */
+        ui_message("DSP overload: Amp to Fitted Filter", "");
+        return 1;
+    }
+    int cl = (int)(cab_len + 0.5f);                        /* (0 Full, 1 43 ms, 2 21 ms ...: the setting, which
+                                                              ir_used follows only at the next main-loop pass) */
+    if (inst_in(3) && cab_on > 0.5f && cl < 2 && ir_used() > cab_len_n[2]) {
+        cab_len = 2.0f;                                    /* (21 ms) */
+        ui_message("DSP overload: Cab length 21 ms", "");
+        return 1;
+    }
+    return 0;
+}
+
+/* The heaviest block that is on goes off. Overload protection: 0 Off (only the message), 1 Lighten first, 2 Switch
+ * blocks off (as before issue #49). */
 __attribute__((noipa)) static void overload_relief(void)     /* noipa: tests call it */
 {
     static const uint8_t heaviest[] = {2, 3, 7, 5, 6, 1, 4, 0};   /* Amp, Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate */
+    int mode = (int)(s_ovl + 0.5f);
+    if (mode == 0) { ui_message("DSP overload", ""); return; }
+    if (mode == 1 && overload_lighten()) return;
     for (unsigned i = 0; i < sizeof heaviest; i++)
         for (int b = NINST - 1; b >= 0; b--) {             /* v58: a kind's copies first (the last one first) */
             if (DSP_KIND(b) != heaviest[i] || !inst_in(b) || *inst_on(b) < 0.5f) continue;
@@ -169,6 +197,22 @@ __attribute__((noipa)) static void overload_relief(void)     /* noipa: tests cal
             return;
         }
     ui_message("DSP overload", "");
+}
+
+/* Issue #49: Settings > Audio > DSP limit warning: a load above 92 % (a little more and the pedal drops out; fixed,
+ * whatever the guard's limit) for 2 s (build 101: "DSP limit warning: after") is named once; again after it went below 85 % or after another preset loaded. Every 100 ms, after
+ * ovl_load10. */
+static void near_limit(uint32_t ms)
+{
+    static uint32_t high_ms, preset_seen;
+    static uint8_t warned;
+    if (preset_ms != preset_seen || ovl_load10 < 850u) { preset_seen = preset_ms; warned = 0; }
+    if (ovl_load10 <= 920u) { high_ms = ms; return; }
+    if (warned || s_ovl_warn < 0.5f || ms - high_ms < warn_t_tab[(unsigned)(s_warn_t + 0.5f) % 5u]) return;
+    warned = 1;
+    char b[8];
+    put(fmt_u(b, (ovl_load10 + 5u) / 10u), " %");
+    ui_message("DSP near its limit: ", b);
 }
 
 /* debounced button: 1 on a press edge (two equal samples 10 ms apart). Buttons start as "held",

@@ -13,18 +13,38 @@ The heaviest block by far is the **Amp** (NAM model): about half of the processo
 compressors, EQ, Mod, Delay and Gate cost little. Blocks that are off cost next to nothing. A copy in a Free chain
 costs a little more than the first block of its kind; a second Reverb about twice as much.
 
-Three settings decide what happens:
+These settings decide what happens:
 
-- **Overload protection** (Settings > Audio, on): after an overload, the pedal switches off the heaviest block that is
-  on, in this order: Amp, Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate (copies before the first of their kind). It shows
-  **DSP overload: switched off** and the block. It does this at most once a second, so the load can settle. Off: the
-  pedal only shows **DSP overload** and switches nothing off.
+- **Overload protection** (Settings > Audio, **Lighten first**): what the pedal does after an overload.
+  - **Lighten first**: first it makes the sound lighter to run without losing it. The Amp's **Engine** goes to
+    **Fitted Filter** (if its model has one), then a Cab longer than 21 ms is set to **Length: 21 ms**. Only if
+    that's not enough does it switch blocks off, as below. It shows **DSP overload: Amp to Fitted Filter**,
+    **DSP overload: Cab length 21 ms** or **DSP overload: switched off** and the block.
+  - **Switch blocks off** (as before): it switches off the heaviest block that is on, in this order: Amp,
+    Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate (copies before the first of their kind). It shows **DSP overload:
+    switched off** and the block.
+  - **Off**: the pedal only shows **DSP overload** and changes nothing; it keeps dropping out while the preset is too
+    heavy.
+
+  It acts at most every 250 ms, so the load can settle. **Protection: act after** (Settings > Audio, **At once**)
+  makes it wait until overloads have gone on for 0.5, 1, 2 or 3 s: a short burst (a busy passage) then only drops out
+  briefly and changes nothing, but a preset that keeps overloading drops out until then.
 - **Overload guard** (Settings > Chain, on): before a block you switch on (or add) starts, the pedal estimates its
   cost. If the load would pass 92 %, the block stays off and the pedal says **Block: kept off, the DSP would be at
   N %**. Loading a preset is not guarded: a saved preset comes up as it was saved. Off: blocks always switch on.
-- **Overload: wait after switch** (Settings > Chain, on): for 1.5 s after a preset change, an overload only mutes
-  briefly (**DSP overload (preset change)**) and nothing is switched off, because a preset change can cause a short
-  peak that is not a real problem. Off: overloads right after a preset change are handled like any other.
+  **Guard: limit** (Settings > Chain, **92 %**) moves that line: 80 to 90 % keeps more headroom, 95 % lets heavier
+  chains on but leaves little room before the pedal drops out.
+- **Overload: wait after switch** (Settings > Chain, on): the first overload within 1.5 s of a preset change
+  (**Wait: length**, 0.5 to 3 s) only mutes briefly (**DSP overload (preset change)**) and changes nothing, because a
+  preset change can cause a short peak that is not a real problem. A second one means the preset is too heavy, and Overload protection acts at once.
+  Off: every overload right after a preset change is handled like any other.
+- **DSP limit warning** (Settings > Audio, on): when the load stays above 92 % for 2 s (**Warning: after**: 1 to
+  10 s), the pedal shows **DSP near
+  its limit** and the load. A little more (a block switched on, a busier passage) and it drops out. The warning comes
+  once, and again after the load went below 85 % or another preset loaded.
+
+Near 100 % the pedal can also run out of time for the screen and buttons while the sound keeps up. When they haven't
+had a turn for half a second, the pedal treats that as an overload too (a short dropout, then Overload protection).
 
 If a preset keeps overloading: set the Amp's **Engine** to **Fitted Filter** (about 14 % instead of about half), shorten the
 Cab's **Length**, switch off or remove a block, or pick a lighter reverb type. The guard checks blocks you switch on,

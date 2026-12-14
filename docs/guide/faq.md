@@ -37,8 +37,9 @@ Check, in this order:
 - **The Cab's Length.** Shorter than Full changes the sound a little ([Cab](blocks.md#cab-irs)).
 - **An effect that isn't installed.** Its Type shows **Missing** and the block plays dry
   ([Effect modules](effect-modules.md)).
-- **A block switched off by overload protection.** The pedal said **DSP overload: switched off** and the block's
-  name. Switch it on again; see [DSP load and overloads](dsp-load.md).
+- **A block switched off or lightened by overload protection.** The pedal said **DSP overload: switched off** and
+  the block's name, or **Amp to Fitted Filter** or **Cab length 21 ms**. Switch it on or set it back; see
+  [DSP load and overloads](dsp-load.md).
 - **The delay time.** A Delay on **Sync: Tempo** plays the current tempo, not the Time it was saved with
   ([Tap tempo](blocks.md#tap-tempo)).
 - **Things outside the preset**: the Global EQ, **Settings > Audio > Input trim** and **Output**, the master knob, the

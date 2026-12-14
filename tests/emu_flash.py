@@ -2443,6 +2443,16 @@ if "command" in sym and "accept_upload" in sym:
     mu.mem_write(sym["ovl_load10"], struct.pack("<I", 915)); wf(sym["s_ovl_guard"], 0.0); setf("delay2", 1)
     call("ovl_guard", rd(sym["chain_len"]) & 0xFF); g3 = getf("delay2"); wf(sym["s_ovl_guard"], 1.0)
     mu.mem_write(sym["ovl_load10"], struct.pack("<I", 0))
+    # build 101: Settings > Chain > Guard: limit (index 0: 80 %): at 80 % a block stays off, at 50 % it goes on; 92 % again
+    wf(sym["s_ovl_lim"], 0.0); setf("delay2", 0); call("ovl_guard", rd(sym["chain_len"]) & 0xFF)
+    mu.mem_write(sym["ovl_load10"], struct.pack("<I", 800)); setf("delay2", 1)
+    call("ovl_guard", rd(sym["chain_len"]) & 0xFF); l80 = getf("delay2"); setf("delay2", 0); call("ovl_guard", rd(sym["chain_len"]) & 0xFF)
+    mu.mem_write(sym["ovl_load10"], struct.pack("<I", 500)); setf("delay2", 1)
+    call("ovl_guard", rd(sym["chain_len"]) & 0xFF); l50 = getf("delay2"); setf("delay2", 0); call("ovl_guard", rd(sym["chain_len"]) & 0xFF)
+    wf(sym["s_ovl_lim"], 4.0); mu.mem_write(sym["ovl_load10"], struct.pack("<I", 800)); setf("delay2", 1)
+    call("ovl_guard", rd(sym["chain_len"]) & 0xFF); l92 = getf("delay2"); mu.mem_write(sym["ovl_load10"], struct.pack("<I", 0))
+    check("app (build 101): Guard: limit 80 %: at 80 % a Delay stays off, at 50 % it goes on; at 92 % (the default) 80 % goes on",
+          l80 == 0 and l50 == 1 and l92 == 1, f"{l80} {l50} {l92}")
     check("app (v58): overload guard: at 91.5 % a Delay switched on stays off ('Delay 2: kept off, the DSP would be at "
           "9x %'); at 50 % it goes on; guard off: on", g1 == 0 and "kept off, the DSP would be at 9" in gm and g2 == 1 and g3 == 1,
           f"{g1} {gm!r} {g2} {g3}")
@@ -2742,10 +2752,39 @@ if "command" in sym and "accept_upload" in sym:
         mu.hook_del(h)
 
     # 9. DSP overload: the heaviest block that is on goes off first (Amp, then Cab, then Reverb ...)
+    sovl = lambda v: mu.mem_write(sym["s_ovl"], struct.pack("<f", v))
+    sovl(2.0)                                                 # (issue #49: Switch blocks off, the old way)
     setf("amp", 1); setf("cab", 1); setf("rev", 0)
     call("overload_relief"); a1, c1 = getf("amp"), getf("cab")
     call("overload_relief"); c2 = getf("cab")
     check("app: overload switches off the Amp first, then the Cab", a1 == 0 and c1 == 1 and c2 == 0, f"{a1} {c1} {c2}")
+    # issue #49: Overload protection 0 Off: nothing goes off; 1 Lighten first: the Amp to Light (its model has Light
+    # data), then a Cab longer than 21 ms to 21 ms, then blocks as before; no Light data, a short IR: blocks at once
+    def returns(name, v):                                     # the firmware function returns v
+        def h(uc, a, sz, d):
+            uc.reg_write(UC_ARM_REG_R0, v); uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+        a0 = sym[name] & ~1
+        hd = mu.hook_add(UC_HOOK_CODE, h, begin=a0, end=a0)
+        mu.ctl_remove_cache(a0, a0 + 4)
+        return hd
+    sovl(0.0); setf("amp", 1); setf("cab", 1)
+    call("overload_relief"); o0 = (getf("amp"), getf("cab"), um())
+    sovl(1.0); setf("amp_mode", 0); setf("cab_len", 0)
+    hl = [returns("light_loaded", 1), returns("ir_used", 2048)]
+    call("overload_relief"); l1 = (getf("amp"), getf("amp_mode"), getf("cab_len"), um())
+    call("overload_relief"); l2 = (getf("amp"), getf("cab"), getf("cab_len"), um())
+    call("overload_relief"); l3 = (getf("amp"), getf("cab"))
+    for h in hl: mu.hook_del(h)
+    setf("amp", 1); setf("amp_mode", 0); setf("cab_len", 0)
+    hl = [returns("light_loaded", 0), returns("ir_used", 1024)]
+    call("overload_relief"); l4 = (getf("amp"), getf("amp_mode"), getf("cab_len"))
+    for h in hl: mu.hook_del(h)
+    check("app (issue #49): Overload protection Off: nothing goes off; Lighten first: the Amp to Fitted Filter, then the Cab to "
+          "21 ms, then the Amp off; without Light data and with a short IR, the Amp off at once",
+          o0 == (1.0, 1.0, "DSP overload") and l1 == (1.0, 1.0, 0.0, "DSP overload: Amp to Fitted Filter")
+          and l2 == (1.0, 1.0, 2.0, "DSP overload: Cab length 21 ms") and l3 == (0.0, 1.0)
+          and l4 == (0.0, 0.0, 0.0), f"{o0} {l1} {l2} {l3} {l4}")
+    sovl(1.0); setf("amp", 1); setf("cab", 1); setf("amp_mode", 0); setf("cab_len", 0)
     # 8m. v61: the Tiny Stomp (model 3, tiny_setup): its footswitches (GPIO1_14 left, GPIO1_19 right) and knob press
     # (GPIO1_20) count presses; the Lite's other buttons, whose pins float low on the Tiny, never do; the knob turns on
     # GPIO1_21 (A) / GPIO1_17 (B), not the Lite's GPIO1_9 / 10; volume from ADC1 IN12; its outputs made outputs, its

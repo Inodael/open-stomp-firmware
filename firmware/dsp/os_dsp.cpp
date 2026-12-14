@@ -81,6 +81,7 @@ float s_vol = 1.0f;                       /* build 92: the preset's volume (dsp_
 float s_gate_on = 1.0f;
 float s_amp_on = 0.0f, s_amp_in = 1.0f, s_amp_out = 1.0f;
 float s_light = 0.0f;                     /* v73: 0 Native .. 1 Light (the crossfade between them) */
+volatile bool s_light_jump = false;       /* issue #49: the next change of Engine is a jump, not a crossfade */
 float pre[DSP_MAX_BLOCK], ampbuf[DSP_MAX_BLOCK], lightbuf[DSP_MAX_BLOCK];
 /* build 77, stereo (dsp_params.out_stereo): st, the chain is stereo at this point of this block: pre the left, preR the
  * right. Mono blocks take the mix (to_mono); a stereo engine where the chain is still mono copies pre (to_stereo). */
@@ -257,6 +258,7 @@ extern "C" void dsp_reset(void)
 }
 
 extern "C" float dsp_amp_light(void) { return s_light; }
+extern "C" void dsp_amp_light_jump(void) { s_light_jump = true; }
 
 namespace {
 
@@ -432,6 +434,11 @@ void st_amp(const Ctx &c)
     /* v73: Native / Light, crossfaded over 20 ms; each runs only while it is heard, Light from silence when it starts
      * (Native's history is the app's: it prewarms it before asking for Native again, dsp_amp_light) */
     float lt = p->amp_light > 0.5f ? 1.0f : 0.0f, l0 = s_light, st = (float)n / (fs_ * 0.02f);
+    if (s_light_jump && lt != l0) {                        /* issue #49: overload protection, out of its silence */
+        s_light_jump = false;
+        if (lt > 0.0f) light_reset();                      /* (Light from silence, as when it starts) */
+        l0 = lt;
+    }
     float l1 = l0 < lt ? (l0 + st < lt ? l0 + st : lt) : (l0 - st > lt ? l0 - st : lt);
     if (ao0 > 1e-4f || ao1 > 1e-4f) {
         for (int i = 0; i < n; i++) ampbuf[i] = pre[i] * (ai0 + (ai1 - ai0) * (float)(i + 1) * inv);
