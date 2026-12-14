@@ -434,6 +434,7 @@ static volatile float s_def_amp = 0, s_def_cab = 0;         /* v73: Settings > A
 static volatile float s_ovl_grace = 1;                      /* v59g: Settings > Chain > Overload: wait after a switch */
 static volatile uint32_t main_ms;
 static uint32_t preset_ms = 0xFFFFFFFFu;                   /* v59g: main_ms of the last preset load / new preset */
+static uint32_t ovl_excused = 0xFFFFFFFFu;                 /* issue #49: the preset_ms whose one overload was excused */
 static uint32_t ovl_after_ms = 0xFFFFFFFFu;                /* v59g: at the last overload, ms since the preset change */
 static volatile uint32_t ovl_load10;                        /* main loop: the DSP load just measured (tenths of %) */
 static volatile float ovl_pend[2];                          /* switched on since (not in that measurement yet) */
@@ -3136,12 +3137,17 @@ int main(void)
         if (ms - last_foot >= 100) {
             last_foot = ms;
             audio_take(&s);
-            if (s.overloads != ovl_seen && ms - ovl_ms >= 1000) {   /* the DSP fell behind: shed the heaviest block */
+            if (s.overloads != ovl_seen && ms - ovl_ms >= 250) {   /* the DSP fell behind: shed the heaviest block */
+                uint32_t nw = s.overloads - ovl_seen;
                 ovl_seen = s.overloads; ovl_ms = ms;
                 ovl_after_ms = ms - preset_ms;
                 /* v59g: within 1.5 s of a preset change an overload is the switch itself (the 50 ms of silence covers
-                 * it): no block switched off. Past that, a chain that can't keep up loses its heaviest block, as before. */
-                if (s_ovl_grace > 0.5f && ovl_after_ms < 1500u) ui_message("DSP overload (preset change)", "");
+                 * it): no block switched off. Past that, a chain that can't keep up loses its heaviest block, as before.
+                 * Issue #49: only the first one is the switch; a second means the preset itself is too heavy, so it
+                 * acts at once (waiting out the 1.5 s, then 1 s between switch-offs, stuttered for seconds). Every
+                 * overload counted after a switch-off is a chain still too heavy, so the next check is 250 ms later. */
+                int excuse = s_ovl_grace > 0.5f && ovl_after_ms < 1500u && nw == 1 && ovl_excused != preset_ms;
+                if (excuse) { ovl_excused = preset_ms; ui_message("DSP overload (preset change)", ""); }
                 else if (s_ovl > 0.5f) overload_relief();          /* (Settings > Audio > Overload protection) */
                 else ui_message("DSP overload", "");
             }
@@ -3179,6 +3185,7 @@ int main(void)
             o = put(o, " ovl_gap="); o = fmt_fix(o, (int32_t)((uint64_t)s.ovl_gap * 1000u / period), 1);   /* v59g: % of */
             o = put(o, " ovl_cyc="); o = fmt_fix(o, (int32_t)((uint64_t)s.ovl_cyc * 1000u / period), 1);   /* a block */
             o = put(o, " ovl_after="); o = fmt_u(o, ovl_after_ms);
+            o = put(o, " ovl_starved="); o = fmt_u(o, s.ovl_starved);   /* issue #49: of ovl, the main loop starved */
             o = put(o, " starve=");  o = fmt_u(o, s.starved[0] + s.starved[1]);
             o = put(o, " err="); o = fmt_u(o, s.errors[0] + s.errors[1]);
             o = put(o, " rate="); o = fmt_u(o, rate);

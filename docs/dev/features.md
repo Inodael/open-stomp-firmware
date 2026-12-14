@@ -90,7 +90,7 @@ reaches the DSP. The loudness value lets the amp block match levels between mode
 
 A fault (from `apps/common/startup.c`'s fault handler) or a hang is saved to one flash sector and drawn on the
 screen. A hang means the main loop showed no sign of life for 2 s while the SAI interrupt kept running
-(`hang_watch` in `main.c`). The record holds:
+(`hang_watch` in `crash.h`). The record holds:
 
 - the registers;
 - the fault status registers;
@@ -110,7 +110,8 @@ Three counters count as a sign of life: `main_beat`, `ble_beat` and `flash_beat`
 being stuck. Without these counters the hang watch took them for hangs.
 
 The record holds the DSP load (issue #34) because a hang at high DSP load is usually the main loop starved by the
-audio, not stuck in a loop. The fix is then a lighter chain, not a code change.
+audio, not stuck in a loop. For a hang it is the DSP's share of the last 0.5 s, measured by the hang watch itself
+(`audio_busy_cycles`): the main loop's own figure is from before it starved (issue #49's record said 89 %).
 
 ### The overload guard
 
@@ -130,10 +131,30 @@ The guard can be switched off in Settings > Chain > Overload guard.
 
 If the DSP falls more than 4 blocks behind anyway, `drivers/audio.c` drops the backlog, outputs 50 ms of silence
 without calling the processor, then fades the next block in. The main loop then switches off the heaviest block that
-is on (`overload_relief`), at most once a second.
+is on (`overload_relief`), at most every 250 ms. Within 1.5 s of a preset change the first overload is taken for the
+switch itself and only shown ("DSP overload (preset change)"); a second one means the preset is too heavy and is
+acted on at once (Settings > Chain > Overload: wait after switch; off: every overload is acted on).
 
 **Why:** this is the second line of defence, for loads the guard didn't predict. Silence for 50 ms frees the CPU for
-the main loop so the pedal stays controllable. The fade-in avoids a click when the processor resumes.
+the main loop so the pedal stays controllable. The fade-in avoids a click when the processor resumes. Before issue
+#49 the pedal excused every overload in the 1.5 s and then waited 1 s between switch-offs: a preset far too heavy
+stuttered for seconds. Every overload after a switch-off comes from a chain still too heavy, so 250 ms is enough.
+
+### Shedding for a starved main loop
+
+A chain at about 98–100 % keeps up, so it never falls 4 blocks behind and the driver never counts an overload. The
+main loop gets what is left, almost nothing: one pass took 1.5 s, then more than 2 s, and the hang watch saved a HANG
+(issue #49, reproduced on a Dual Stomp with USB audio running). So every 0.5 s without a main-loop pass, `hang_watch`
+works out the DSP's share of that time. Above 90 % it calls `audio_shed()`: the driver rests as at an overload (50 ms
+of silence, counted in `overloads` and in `ovl_starved` on the status line), the main loop runs, and
+`overload_relief` switches the heaviest block off as above.
+
+**Why:** the protection that switches blocks off runs in the main loop, so it can only act if the main loop gets
+time; near 100 % only the interrupt side can make room. The DSP's share decides it, so a main loop that is really
+stuck (the DSP not busy) is still reported as a hang, and a preset loading with the DSP paused sheds nothing.
+
+The DSP load (`dsp_cycles`, the status line's `dsp=` and `max=`) is measured per block. Measured per interrupt, as
+before issue #49, a load near 100 % read as thousands of %: the interrupt then runs many blocks back to back.
 
 ## Audio engine
 

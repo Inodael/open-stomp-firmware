@@ -251,18 +251,37 @@ static inline int32_t to_q31(float x)
 
 static uint32_t shed, fade_in;                         /* overload: silent blocks left; fade the next one in */
 static uint32_t irq_exit;                              /* v59g: when the DSP interrupt last finished (cycles) */
+static volatile uint32_t shed_req;                     /* issue #49: audio_shed() asked for a rest */
+static volatile uint32_t busy, run_t0, running;        /* audio_busy_cycles(): the finished runs; the one going on */
+
+void audio_shed(void) { shed_req = 1; }
+
+uint32_t audio_busy_cycles(void)                       /* (from the SAI1 interrupt, which the DSP's can't interrupt) */
+{
+    return busy + (running ? DWT_CYCCNT - run_t0 : 0u);
+}
+
+static void overload(uint32_t t0)                      /* a rest: AUDIO_SHED_MS of silence without the processor */
+{
+    st.overloads++;
+    st.ovl_gap = t0 - irq_exit; st.ovl_cyc = st.dsp_cycles;
+    shed = AUDIO_SHED_MS * 48u / block;
+}
 
 void GPR_IRQ_IRQHandler(void)
 {
     uint32_t t0 = DWT_CYCCNT;
+    run_t0 = t0; running = 1;
     while (in_wr - in_rd >= block) {
-        uint32_t backlog = in_wr - in_rd;
+        uint32_t backlog = in_wr - in_rd, tb = DWT_CYCCNT;
         if (backlog > AUDIO_OVL_BLOCKS * block) {          /* the processor can't keep up: drop, then rest */
-            st.overloads++;
-            st.ovl_gap = t0 - irq_exit; st.ovl_cyc = st.dsp_cycles;
+            overload(t0);
             in_rd = in_wr - backlog % block;               /* whole blocks dropped, the partial one stays */
-            shed = AUDIO_SHED_MS * 48u / block;
             continue;
+        }
+        if (shed_req) {                                    /* issue #49: keeping up, but the main loop starved */
+            shed_req = 0;
+            if (!shed) { overload(t0); st.ovl_starved++; }
         }
         if (backlog > 2 * block) st.late++;
         uint32_t r = in_rd;
@@ -299,12 +318,14 @@ void GPR_IRQ_IRQHandler(void)
         st.out_peak = op;
         out_wr = w + block;
         st.blocks++;
+        uint32_t c = DWT_CYCCNT - tb;                      /* (issue #49: per block; an interrupt may run many) */
+        st.dsp_cycles = c;
+        if (c > st.dsp_cycles_max) st.dsp_cycles_max = c;
     }
-    uint32_t c = DWT_CYCCNT - t0;
     irq_exit = DWT_CYCCNT;
+    running = 0;                                           /* (first: the SAI1 interrupt may come between) */
+    busy += irq_exit - t0;
     if (tick) tick();
-    st.dsp_cycles = c;
-    if (c > st.dsp_cycles_max) st.dsp_cycles_max = c;
 }
 
 void audio_take(struct audio_stats *out)

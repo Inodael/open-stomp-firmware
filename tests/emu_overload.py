@@ -9,6 +9,8 @@ would while a too-slow processor works. Checks:
      overload, and is resting (blocks go out silent without the processor)
   2. 90 % load: no overload, the backlog drains
   3. after the rest, the first processed block fades in (no click)
+  5. issue #49: 98 % load keeps up (no overload of its own), so the main loop starves; audio_shed() (the hang watch)
+     makes it rest once, counted as an overload and in ovl_starved; asked again while resting, nothing more
 """
 import struct
 import sys
@@ -25,7 +27,8 @@ elf = ELFFile(open(sys.argv[1], "rb"))
 symtab = list(elf.get_section_by_name(".symtab").iter_symbols())
 sym = {s.name: s["st_value"] for s in symtab}
 # several files have a static `st`: audio.c's is the 64-byte struct audio_stats
-sym["st"] = next(s["st_value"] for s in symtab if s.name == "st" and s["st_size"] == 72)   # v59g: + ovl_gap, ovl_cyc
+sym["st"] = next(s["st_value"] for s in symtab if s.name == "st" and s["st_size"] == 76)   # v59g: + ovl_gap, ovl_cyc;
+                                                                                          # issue #49: + ovl_starved
 mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
 mu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
 for base, size in ((0, 0x40000), (0x20000000, 0x40000), (0x20200000, 0x80000), (0xE0000000, 0x100000),
@@ -50,6 +53,7 @@ mu.hook_add(UC_HOOK_CODE, lambda uc, a, s, d: uc.emu_stop(), begin=STOP, end=STO
 thumb_it.install(mu, elf, default=False)       # (not needed here: tests/thumb_it.py)
 IN_RING = OUT_RING = 256
 OVL_OFF = 4 * 15                                          # struct audio_stats: ... dsp_cycles_max, overloads
+STARVED_OFF = 4 * 18                                      # ... ovl_gap, ovl_cyc, ovl_starved (issue #49)
 feed = {"per_block": 0}
 
 
@@ -138,5 +142,30 @@ lag = rd(sym["aux_wr"]) - rd(sym["aux_rd"])
 check("Bluetooth audio (v48c): SAI3 left and right reach the processor, every frame once, in order, ~16 behind",
       all(frames_) and seq == [(seq[0] + i) % AUX for i in range(len(seq))] and 16 <= lag <= 32,
       f"(lag {lag}, first {seq[:3]}, {len(seq)} frames)")
+def call(name):                                           # a void function of the firmware's
+    mu.reg_write(UC_ARM_REG_SP, 0x2003F000)
+    mu.reg_write(UC_ARM_REG_LR, STOP | 1)
+    mu.emu_start(sym[name] | 1, STOP, timeout=1_000_000)
+
+
+# 5. issue #49: 98 % (31 new frames per 32-frame block) keeps up: no overload, however long it runs; audio_shed() rests
+wr(sym["st"] + OVL_OFF, 0); wr(sym["st"] + STARVED_OFF, 0); wr(sym["shed"], 0); wr(sym["fade_in"], 0)
+wr(sym["shed_req"], 0)
+wr(sym["in_rd"], 0); wr(sym["in_wr"], 2 * block); wr(sym["out_wr"], 0)
+feed["per_block"] = block * 31 // 32
+returned = handler()
+check("98 % load: keeps up, so no overload of its own (the main loop would starve)", returned and
+      rd(sym["st"] + OVL_OFF) == 0 and rd(sym["shed"]) == 0)
+wr(sym["in_rd"], 0); wr(sym["in_wr"], 2 * block)
+call("audio_shed")                                        # (what the hang watch calls)
+returned = handler()
+ovl, starved, shed = rd(sym["st"] + OVL_OFF), rd(sym["st"] + STARVED_OFF), rd(sym["shed"])
+check("... audio_shed(): a rest, counted as an overload and as ovl_starved", returned and ovl == 1 and starved == 1
+      and shed > 0 and rd(sym["shed_req"]) == 0, f"(overloads {ovl}, ovl_starved {starved}, silent blocks left {shed})")
+call("audio_shed")
+wr(sym["in_wr"], rd(sym["in_rd"]) + block)
+handler()
+check("... asked again while resting: no second overload", rd(sym["st"] + OVL_OFF) == 1 and
+      rd(sym["st"] + STARVED_OFF) == 1, f"(overloads {rd(sym['st'] + OVL_OFF)})")
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)

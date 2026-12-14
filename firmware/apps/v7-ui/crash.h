@@ -13,8 +13,9 @@ struct crash_rec {
     uint32_t magic, kind, exc, frame[8];   /* kind 0 fault, 1 hang; frame: r0 r1 r2 r3 r12 lr pc xpsr */
     uint32_t cfsr, hfsr, mmfar, bfar, icsr, shcsr, iabr[5], ms, ua_rec, ua_play, ua_fifo;
     uint32_t build, code_bad, code_first, code_last, code_got, code_want;   /* the code in ITCM vs flash */
-    uint32_t dsp10;                        /* the DSP load the main loop last measured, tenths of % (issue #34: a hang
-                                              at a high load can be the main loop starved, not stuck) */
+    uint32_t dsp10;                        /* the DSP load in tenths of % (issue #34: a hang at a high load can be the
+                                              main loop starved, not stuck): a crash, the main loop's last figure; a hang,
+                                              the DSP's share of the last 0.5 s (issue #49) */
 };
 
 static void crash_fill(struct crash_rec *r, uint32_t kind, const uint32_t *frame, uint32_t exc)
@@ -106,19 +107,34 @@ void app_fault_report(const uint32_t *frame, uint32_t exc)
 }
 
 /* SAI1 interrupt (6 kHz): frame = what it interrupted. 2 s without a main-loop pass = a hang: saved once. v75: also
- * the effect modules' time limit (modfx_tick: a module running too long is ended). */
+ * the effect modules' time limit (modfx_tick: a module running too long is ended).
+ * Issue #49: every 0.5 s without a pass, the DSP's share of that time: above 90 % the main loop is starved, not stuck
+ * (a chain at 98-100 % keeps up, so the audio interrupt never counts an overload), and audio_shed() gives it a rest,
+ * so the main loop's overload protection can switch the heaviest block off. A hang's record keeps that share. */
+#define HANG_TICKS   12000u                                /* 2 s */
+#define STARVE_TICKS  3000u                                /* 0.5 s */
 static void hang_watch(const uint32_t *frame, uint32_t exc_return)
 {
-    static uint32_t last, lastb, lastf, n, fired;
+    static uint32_t last, lastb, lastf, n, fired, busy0, t0, dsp10;
     modfx_tick((uint32_t *)frame, exc_return);
     if (main_beat != last || ble_beat != lastb || flash_beat != lastf) {   /* (v51b: text draining to Bluetooth isn't
                                                               a hang; v69: nor long flash work, e.g. flashcrc of 1 MB) */
-        last = main_beat; lastb = ble_beat; lastf = flash_beat; n = 0; return;
+        last = main_beat; lastb = ble_beat; lastf = flash_beat; n = 0;
+        busy0 = audio_busy_cycles(); t0 = DWT_CYCCNT;
+        return;
     }
-    if (++n < 12000u || fired) return;
+    if (++n % STARVE_TICKS == 0) {                         /* (the DSP's share: its cycles / all cycles, in tenths of %) */
+        uint32_t b = audio_busy_cycles(), t = DWT_CYCCNT;
+        dsp10 = (b - busy0) / ((t - t0) / 1000u | 1u);    /* (0.5 s = 3e8 cycles: no overflow) */
+        busy0 = b; t0 = t;
+        if (dsp10 > 900u && n < HANG_TICKS) audio_shed();
+    }
+    if (n < HANG_TICKS || fired) return;
     fired = 1;
     static struct crash_rec r;
     crash_fill(&r, 1, frame, (frame[7] & 0x1FFu));        /* the interrupted context's exception number */
+    r.dsp10 = dsp10;                                       /* (the last 0.5 s, measured here: the main loop's own figure
+                                                              is from before it starved) */
     crash_save(&r);
     crash_draw(&r, "Saved; shown again at the next start.", "Power off to restart.");
 }

@@ -18,12 +18,14 @@ struct audio_stats {
     uint32_t out_peak;      /* max |output sample| since last audio_take() */
     uint32_t blocks;        /* processed blocks */
     uint32_t late;          /* times the DSP found more than 2 blocks waiting */
-    uint32_t dsp_cycles;    /* CPU cycles of the last DSP interrupt */
+    uint32_t dsp_cycles;    /* CPU cycles of the last block (issue #49: of a block, not of an interrupt, which near 100 %
+                               runs many blocks back to back and read as thousands of %) */
     uint32_t dsp_cycles_max;/* max since last audio_take() */
     uint32_t overloads;     /* times the DSP fell more than AUDIO_OVL_BLOCKS behind (then: 50 ms of silence) */
     uint32_t ovl_gap;       /* v59g: at the last overload, cycles since the DSP interrupt last finished (large: it was
                                held off; small: its own work fell behind) */
     uint32_t ovl_cyc;       /* v59g: at the last overload, the cycles of the DSP interrupt before it */
+    uint32_t ovl_starved;   /* issue #49: overloads called by audio_shed() (the main loop starved; also in overloads) */
 };
 /* Overload: more than this many blocks waiting means the processor takes longer than real time. The backlog is
  * dropped and AUDIO_SHED_MS of blocks go out as silence without the processor, so everything else (main loop: UI,
@@ -50,6 +52,12 @@ void audio_set_tick(void (*fn)(void));
 /* Called from the SAI1 interrupt (~6 kHz) with the stacked registers of what it interrupted (hang detection) and the
  * interrupt's EXC_RETURN (v75: which stack that frame is on; the module sandbox's time limit, modfx_tick). */
 void audio_set_watch(void (*fn)(const uint32_t *frame, uint32_t exc_return));
+/* Issue #49: from the hang watch (the SAI1 interrupt) when the main loop is starved by a DSP that keeps up but leaves
+ * it almost no time (about 98-100 %: never AUDIO_OVL_BLOCKS behind, so no overload): shed as at an overload, so the
+ * main loop runs again and its overload protection switches the heaviest block off. */
+void audio_shed(void);
+/* CPU cycles spent in the DSP interrupt since start, the run in progress included (wraps: take differences). */
+uint32_t audio_busy_cycles(void);
 /* Built-in monitor: input 0 (SAI1 L) -> all outputs with DC block and gain glide; -1 = silence. */
 void audio_monitor(int ch);
 void audio_set_gain(float g);

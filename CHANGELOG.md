@@ -22,6 +22,20 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Fixed
 
+- A chain using about 98-100 % of the DSP no longer makes the pedal hang. It kept up with the audio, so the
+  overload protection never stepped in, while the screen, buttons and USB got almost no time: the pedal reacted only
+  every second or two, then saved a HANG ("HANG in exception 0") and had to be switched off. Now, when the screen and
+  buttons haven't had a turn for half a second while the DSP is busy, the pedal goes quiet for 50 ms and switches the
+  heaviest block off, with the usual "DSP overload: switched off" message.
+  ([#49](https://github.com/JackMechem/open-stomp-firmware/issues/49),
+  [#34](https://github.com/JackMechem/open-stomp-firmware/issues/34))
+- A preset too heavy for the DSP no longer stutters for seconds after it loads. The pedal ignored every overload in
+  the first 1.5 s after a preset change (meant for the switch itself) and then switched off one block a second, so it
+  kept dropping out until enough was off. Now only the first overload after a change is ignored, and the next check
+  comes 250 ms after a switch-off: one or two short dropouts. ([#49](https://github.com/JackMechem/open-stomp-firmware/issues/49))
+- The DSP load on the screen, in the Manager and on the HANG screen is now right near 100 %. It was measured per
+  audio interrupt, which near 100 % runs many blocks in a row, so it jumped between 0 and thousands of %; the HANG
+  screen showed the load from before the pedal got stuck.
 - The overload guard (Settings > Chain) now knows what an installed effect module costs, from the cost measured when
   the module was built. Before, it counted any installed module as its kind's first factory type (a Chorus, a Room
   reverb), so a heavy module could be switched on with the DSP already near its limit. The DSP then took almost all
