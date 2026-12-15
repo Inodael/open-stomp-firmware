@@ -108,6 +108,10 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 - **1.1.2-beta.1** (build 103): no hang at 98-100 % DSP, Overload protection choices (Lighten first), the DSP limit
   warning, the overload timing settings, no stutter after a heavy preset, the wall charger fix. Use it with Open
   Stomp Manager 0.13.0-beta.1.
+- **1.1.2-beta.2** (build 121): the new Settings menu (cards, help line, MIDI and Developer pages), Per Preset
+  footswitches, Stomp jobs for every block, room for more settings, the Tiny Stomp's menu button and double press,
+  Charge from Computer on by default, and fixes for crashes on the Info pages. Use it with Open Stomp Manager
+  0.13.0-beta.2.
 
 ## [1.1.1] - 2026-12-12
 
