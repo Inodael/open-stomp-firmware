@@ -7,6 +7,8 @@
 #define PRESET_SIZE  0x1000u
 #define LAST_LOG     0x00F58000u
 #define SETTINGS_OFF 0x00F59000u                          /* pedal settings, same image format */
+#define SETTINGS2_OFF 0x00F5B000u                         /* build 109: what doesn't fit the first (after the crash
+                                                             record's 0x00F5A000) */
 #define LOG_WORDS    (0x1000u / 4u)
 #define HDR          16u                                  /* magic, version, n, crc */
 #define IMAGE_MAX    (HDR + PRESET_NAME + PRESET_MAX * 20u)
@@ -15,6 +17,7 @@ _Static_assert(PRESET_BASE + 20u * PRESET_SIZE <= FLASH_WRITABLE_HI, "presets pa
 _Static_assert(PRESET_BASE2 + (PRESET_COUNT - 20u) * PRESET_SIZE <= FLASH_WRITABLE2_HI, "presets past their range");
 _Static_assert(LAST_LOG >= 0x00F58000u, "the log overlaps the IR slots");
 _Static_assert(SETTINGS_OFF >= LAST_LOG + 0x1000u && SETTINGS_OFF + 0x1000u <= PRESET_BASE, "settings overlap");
+_Static_assert(SETTINGS2_OFF >= SETTINGS_OFF + 0x2000u && SETTINGS2_OFF + 0x1000u <= PRESET_BASE, "settings 2 overlap");
 
 static uint8_t img[IMAGE_MAX] __attribute__((section(".tuner.io"), aligned(4)));   /* v48: cold; DTCM and OCRAM are
                        full: the tuner's cached SDRAM (app.ld, MPU region 11 from perf_apply, before any preset code) */
@@ -99,6 +102,8 @@ static int write_at(uint32_t off, const struct preset *p)
 int preset_write(int i, const struct preset *p) { return write_at(preset_offset(i), p); }
 int settings_read(struct preset *p) { return read_at(SETTINGS_OFF, p); }
 int settings_write(const struct preset *p) { return write_at(SETTINGS_OFF, p); }
+int settings2_read(struct preset *p) { return read_at(SETTINGS2_OFF, p); }
+int settings2_write(const struct preset *p) { return p->n ? write_at(SETTINGS2_OFF, p) : flash_erase_4k(SETTINGS2_OFF); }
 
 int preset_delete(int i)
 {

@@ -6,6 +6,7 @@
  *    [ |    |    |    |   |#|   |    |    |    | ]       cents -50..+50, the needle; the green zone is +-2 cents
  *    [////    ////    ////    ////    ////    //]       strobe: drifts right when sharp, left when flat, stands still
  *    -3.2 cents                           41.18 Hz      in tune (speed ~ cents: 0.2 cent still moves visibly)
+ *    ( Output       Dry (DI) )  ( A4          440 Hz )      build 104: the two options (press: Output, knob: A4)
  *
  * Green within IN_TUNE cents, yellow within CLOSE, red beyond. A held reading (the note has stopped) is dimmed.
  * Each part is redrawn only when what it shows changes (the strobe while it moves). */
@@ -26,18 +27,20 @@
 #define ARR_W    36
 #define ARR_H    46
 #define MET_Y    146                     /* the meter: a panel with the cents scale and the needle */
-#define MET_H    42
+#define MET_H    36                      /* (build 104: 42; the strobe 16, the readout at 214: room for the chips) */
 #define SC_X0    24                      /* -50 cents */
 #define SC_X1    296                     /* +50 cents */
 #define STR_X    8                       /* the strobe band */
 #define STR_W    (LCD_W - 16)
-#define STR_Y    192
-#define STR_H    16
+#define STR_Y    186
+#define STR_H    12
 #define STR_P    32.0f                   /* its pattern's period (px) */
 #define STR_V    8.0f                    /* px / s per cent */
-#define RD_Y     214                     /* the readout line (font_body, 21 px) */
+#define RD_Y     199                     /* the readout line (font_body, 21 px) */
+#define CH_Y     221                     /* build 104: the option chips */
+#define CH_H     18
 
-static uint32_t h_head, h_note, h_met, h_str, h_read;
+static uint32_t h_head, h_note, h_met, h_str, h_read, h_chip;
 static int fresh = 1;
 static float phase;
 static uint32_t last_ms;
@@ -172,7 +175,7 @@ static void draw_strobe(const struct ui_tuner *t)
 static void draw_read(const struct ui_tuner *t)
 {
     const struct ui_theme *T = ui_theme_now();
-    lcd_fill(0, RD_Y, LCD_W, LCD_H - RD_Y, T->bg);
+    lcd_fill(0, RD_Y, LCD_W, CH_Y - RD_Y, T->bg);
     if (!t->valid) {
         const char *h = "Knob: reference   Press: mute   Footswitch: exit";
         lcd_text_aa((LCD_W - lcd_text_width(h, &font_small)) / 2, RD_Y + 3, h, T->dim, T->bg, &font_small);
@@ -189,6 +192,21 @@ static void draw_read(const struct ui_tuner *t)
     lcd_text_aa(LCD_W - 12 - lcd_text_width(b, &font_body), RD_Y, b, T->dim, T->bg, &font_body);
 }
 
+static void draw_chips(const struct ui_tuner *t)           /* build 104: Output, A4 */
+{
+    const struct ui_theme *T = ui_theme_now();
+    char b[16];
+    ui_put(ui_put_u(b, (uint32_t)ui_iround(t->a4)), " Hz");
+    const char *lab[2] = {"Output", "A4"}, *val[2] = {t->mute ? "Muted" : "Dry (DI)", b};
+    lcd_fill(0, CH_Y, LCD_W, LCD_H - CH_Y, T->bg);
+    for (int i = 0; i < 2; i++) {
+        int x = 6 + i * 157, w = 151;
+        ui_rbox(x, CH_Y, w, CH_H, 6, T->panel, T->bg);
+        lcd_text_aa(x + 8, CH_Y, lab[i], T->dim, T->panel, &font_small);
+        lcd_text_aa(x + w - 8 - lcd_text_width(val[i], &font_small), CH_Y, val[i], i == 0 && t->mute ? RED : T->text, T->panel, &font_small);
+    }
+}
+
 void ui_tuner_open(void) { fresh = 1; }
 
 void ui_tuner_draw(const struct ui_tuner *t, uint32_t ms)
@@ -199,7 +217,7 @@ void ui_tuner_draw(const struct ui_tuner *t, uint32_t ms)
     if (th != th_drawn) { fresh = 1; th_drawn = th; }      /* another theme: everything again */
     if (fresh) {
         lcd_fill(0, 0, LCD_W, LCD_H, T->bg);
-        h_head = h_note = h_met = h_str = h_read = 0;
+        h_head = h_note = h_met = h_str = h_read = h_chip = 0;
         last_ms = ms;
         fresh = 0;
     }
@@ -216,6 +234,7 @@ void ui_tuner_draw(const struct ui_tuner *t, uint32_t ms)
     int side = t->valid && t->live && absf(t->cents) > IN_TUNE ? (t->cents < 0 ? 1 : 2) : 0;
     uint32_t h = ui_hash(ui_hash(th, (uint32_t)ui_iround(t->a4)), t->mute);
     if (h != h_head) { draw_head(t); h_head = h; }
+    if (h != h_chip) { draw_chips(t); h_chip = h; }
     h = ui_hash(ui_hash(ui_hash(ui_hash(th, (uint32_t)cls), (uint32_t)side), (uint32_t)(t->valid ? t->note : -1)), t->live);
     if (h != h_note) { draw_note(t); h_note = h; }
     h = ui_hash(ui_hash(th, (uint32_t)cls), (uint32_t)(t->valid ? ui_iround(cents_x(t->cents) * 16.0f) : -1));

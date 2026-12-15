@@ -131,7 +131,7 @@ __attribute__((noipa)) static void exp_poll(void)        /* main loop, 100 Hz (n
     if (ex.pre_ms != preset_ms) { ex.pre_ms = preset_ms; ex.sent = -1.0f; }   /* (a preset loaded: apply the pedal) */
     if (cc_mapped(EXP_CC + slot)) {
         exp_vol = 1.0f;
-        if (ex.pos != ex.sent && !preset_settle) { ex.sent = ex.pos; cc_applyf(EXP_CC + slot, ex.pos); }
+        if (ex.pos != ex.sent && !preset_settle) { ex.sent = ex.pos; cc_applyf(EXP_CC + slot, ex.pos, 0); }
     } else if (slot == 0) {
         int pc = (int)(ex.pos * 100.0f + 0.5f);
         exp_vol = volume_curve[pc < 0 ? 0 : pc > 100 ? 100 : pc];
@@ -216,19 +216,19 @@ static int exp_rows_mapped = -1;                           /* (bit s: slot s map
 static void exp_rows_build(void)
 {
     static const struct ui_param head[] = {
-        {"Expression pedal", &s_exp_en, 0, 2, 1, UI_LIST, 0, lab_exp_en},
-        {"Now on", &s_exp_slot, 0, 1, 1, UI_LIST, 0, lab_exp_slot},
+        {"Expression Pedal", &s_exp_en, 0, 2, 1, UI_LIST, 0, lab_exp_en},
+        {"Now On", &s_exp_slot, 0, 1, 1, UI_LIST, 0, lab_exp_slot},
     }, slot[2][4] = {
-        {{"Slot A", 0, 0, 0, 0, UI_ACTION, 0, act_exp_map_a}, {"A at heel", &exp_rng[0][0], 0, 1, 0.01f, UI_PCT, 0, 0},
-         {"A at toe", &exp_rng[0][1], 0, 1, 0.01f, UI_PCT, 0, 0}, {"Clear slot A", 0, 0, 0, 0, UI_ACTION, 0, act_exp_clr_a}},
-        {{"Slot B", 0, 0, 0, 0, UI_ACTION, 0, act_exp_map_b}, {"B at heel", &exp_rng[1][0], 0, 1, 0.01f, UI_PCT, 0, 0},
-         {"B at toe", &exp_rng[1][1], 0, 1, 0.01f, UI_PCT, 0, 0}, {"Clear slot B", 0, 0, 0, 0, UI_ACTION, 0, act_exp_clr_b}},
+        {{"Slot A", 0, 0, 0, 0, UI_ACTION, 0, act_exp_map_a}, {"A at Heel", &exp_rng[0][0], 0, 1, 0.01f, UI_PCT, 0, 0},
+         {"A at Toe", &exp_rng[0][1], 0, 1, 0.01f, UI_PCT, 0, 0}, {"Clear Slot A", 0, 0, 0, 0, UI_ACTION, 0, act_exp_clr_a}},
+        {{"Slot B", 0, 0, 0, 0, UI_ACTION, 0, act_exp_map_b}, {"B at Heel", &exp_rng[1][0], 0, 1, 0.01f, UI_PCT, 0, 0},
+         {"B at Toe", &exp_rng[1][1], 0, 1, 0.01f, UI_PCT, 0, 0}, {"Clear Slot B", 0, 0, 0, 0, UI_ACTION, 0, act_exp_clr_b}},
     }, tail[] = {
-        {"Learn into", &s_cc_into, 0, 1, 1, UI_LIST, 0, lab_cc_into},
+        {"Learn Into", &s_cc_into, 0, 1, 1, UI_LIST, 0, lab_cc_into},
         {"Position", 0, 0, 0, 0, UI_ACTION, 0, act_exp_pos},
         {"Calibrate", 0, 0, 0, 0, UI_ACTION, 0, act_exp_cal},
-        {"Pedal button", &s_exp_btn, 0, 9, 1, UI_LIST, 0, lab_exp_btn},
-        {"Reset the calibration", 0, 0, 0, 0, UI_ACTION, 0, act_exp_calreset},
+        {"Pedal Button", &s_exp_btn, 0, 9, 1, UI_LIST, 0, lab_exp_btn},
+        {"Reset the Calibration", 0, 0, 0, 0, UI_ACTION, 0, act_exp_calreset},
     };
     int n = 0, mapped = cc_mapped(EXP_CC) | cc_mapped(EXP_CC + 1) << 1;
     for (unsigned i = 0; i < 2; i++) exp_rows[n++] = head[i];

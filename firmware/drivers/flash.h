@@ -28,4 +28,7 @@ int flash_erase_4k(uint32_t off);                             /* writable range 
 int flash_program(uint32_t off, const void *data, uint32_t len); /* writable range only, erased first */
 int flash_same(uint32_t off, const void *data, uint32_t len); /* 1: the flash there holds data (read back) */
 uint32_t flash_refused(void);                                 /* calls refused by the range guard */
+/* build 105: flash the app reads or runs in place (its resource area), set by the app: its cached lines are dropped
+ * after every erase / program (flash.c). len 0: not (USB "restest nofix", to test that it matters). */
+extern uint32_t flash_xip_base, flash_xip_len;
 extern volatile uint32_t flash_beat, flash_busy;              /* v69: progress of long work; a read / write under way */

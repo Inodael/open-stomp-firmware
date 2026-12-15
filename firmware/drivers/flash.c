@@ -11,6 +11,7 @@
  * former data area. Never the boot program, the update loader or its staged copy, or our app. Reads may go anywhere.
  * Everything runs from ITCM; nothing executes from or reads flash over AHB while a command runs. */
 #include "flash.h"
+#include "mem.h"
 #include "rt.h"
 
 #define FX           0x402A8000u
@@ -66,6 +67,7 @@ static volatile uint32_t refused;
  * taken for a hang; flash_busy is non-zero while a read or write is under way, when an interrupt must not use the
  * flash (its own commands would mix with the ones in progress). */
 volatile uint32_t flash_beat, flash_busy;
+uint32_t flash_xip_base, flash_xip_len;
 
 static void wait_idle(void)
 {
@@ -228,6 +230,10 @@ static int issue_write(int seq, uint32_t off, uint8_t *data, uint32_t len)
     if (!r) r = transfer(off, seq == SEQ_PROGRAM ? WRITE : CMD, seq, data, seq == SEQ_PROGRAM ? len : 0);
     if (!r) r = wait_ready(seq == SEQ_ERASE4K ? 2000u : 50u);
     soft_reset();
+    /* build 105: the CPU may read ahead (speculatively) from the flash while it is busy with the erase / program, and
+     * then gets garbage. With the D-cache on, such a line stays cached: the resource area's code and data (run and read
+     * in place, app.ld) would then be wrong until it is evicted (build 104 crashed on a veneer's address). Drop them. */
+    if (flash_xip_len) { dcache_inval((const void *)flash_xip_base, flash_xip_len); icache_inval(); }
     flash_busy--;
     return r;
 }

@@ -10,8 +10,8 @@ the **Tuner** action, the expression pedal's button set to **Tuner**, **Tuner** 
 (64 or more).
 
 **The screen** shows, from the top: the reference (**A4 440 Hz**) and **DI** or **MUTED** (what the outputs play); the
-note in large letters between two arrows; a cents meter from -50 to +50 with a needle; a strobe; and the cents and the
-frequency in Hz.
+note in large letters between two arrows; a cents meter from -50 to +50 with a needle; a strobe; the cents and the
+frequency in Hz; and two chips, **Output** (**Dry (DI)** or **Muted**) and **A4** (for example **440 Hz**).
 
 - The left arrow lights when the note is flat (tune up), the right one when it is sharp. Both light up green when
   it is in tune.
@@ -23,18 +23,20 @@ frequency in Hz.
 
 | Control | In the tuner |
 |---|---|
-| Edit knob (turn) | Reference A4, 430 to 450 Hz (default 440). This is **Settings > Tuner > Reference A4**. |
-| Edit knob (press) | Mute / unmute the output. This is **Settings > Tuner > Output while tuning**, so it stays that way next time. |
+| Edit knob (turn) | Reference A4, 430 to 450 Hz (default 440): the **A4** chip. It stays that way next time. |
+| Edit knob (press) | Mute / unmute the output: the **Output** chip. It stays that way next time. |
 | Edit knob (hold, Tiny Stomp) | Closes the tuner. |
 | Any footswitch, or HOME | Closes the tuner. |
 | A button with the **Tuner** action, MIDI CC 68 below 64 | Closes the tuner. |
 | The other buttons | Nothing. |
 
+The two chips are the tuner's settings: Settings has no Tuner card.
+
 On the Dual Stomp Lite and the Dual Stomp, the footswitch lights show the tuning too: left lit when flat, right lit
 when sharp, both when in tune (within 2 cents). See [Footswitch lights](footswitches.md#footswitch-lights).
 
-While tuning, the outputs play your dry signal at the master volume (or nothing:
-**Settings > Tuner > Output while tuning: Mute**). The effects rest meanwhile. When you leave the tuner, delay and
+While tuning, the outputs play your dry signal at the master volume (or nothing, with the **Output** chip on
+**Muted**). The effects rest meanwhile. When you leave the tuner, delay and
 reverb tails from before are cleared, so the preset starts clean.
 
 ## Looper
@@ -48,7 +50,12 @@ back to their previous mode; the loop keeps playing. Press EQ + Mod to come back
 
 The Looper page shows the state (**Empty**, **Recording**, **Playing**, **Overdubbing**, **Stopped**), the time (empty:
 the most it can hold, **up to 135 s**), where the loop is (or how full a recording is), and what each footswitch does
-now (dimmed while Looper mode is off). Its rows: **Loop level**, **Position**, **After recording**.
+now (dimmed while Looper mode is off). Its rows: **Loop level**, **Position**, **After recording**, **Footswitches**
+and **Start on opening**. These are the looper's settings: Settings has no Looper card.
+
+- **Footswitches**: **On its page only** (default: leaving the page ends Looper mode) or **Until switched off**
+  (Looper mode stays on after you leave the page).
+- **Start on opening** (off by default): on, EQ + Mod switch Looper mode on as the page opens.
 
 ![Recording](images/looper-recording.png) ![Playing](images/looper-playing.png)
 
@@ -70,7 +77,7 @@ cleared** or **Looper: nothing to undo**.
 The footswitch bar shows what each press does, the state in the middle (**REC** and the seconds, **PLAY**, **DUB**,
 **STOPPED**) and a line under the bar for where the loop is.
 
-**Position** (**Settings > Looper**):
+**Position** (on the Looper page):
 
 - **After the effects** (default): records what you hear and plays it back after the chain. The loop follows the
   master knob.
@@ -78,7 +85,9 @@ The footswitch bar shows what each press does, the state in the middle (**REC** 
   preset. Change presets and the loop changes sound.
 
 Other ways in: a Stomp footswitch set to **Looper: rec / play / dub** or **Looper: stop / play**; MIDI CC 60 to 63;
-or, with **Footswitches > Looper: Footswitch cycle** (or **Both**), Looper mode in the tap-both cycle.
+or, with **Settings > Footswitches > Looper Mode: Footswitch cycle** (or **Both**), Looper mode in the tap-both cycle.
+**Settings > Knob and Buttons > EQ + Mod: Looper Page: Off** makes EQ + Mod switch Looper mode on and off directly,
+with no page.
 
 In the tuner, a loop after the effects keeps playing; a loop before the effects is silent.
 
@@ -88,8 +97,10 @@ A drum machine with synthesised kick, snare, hi-hats and rim, mixed into the out
 
 **Getting to it.** Press **Delay + Reverb** together: the **Drums** page opens. Press them again there (or press the
 knob on the card) to start or stop. The page shows the pattern as a grid with the step playing lit. Rows:
-**Pattern**, **Tempo**, **Level**, **Tempo follows tap**. You can also start and stop the drums from the **Drums** row
-in **Settings > Drums**.
+**Pattern**, **Tempo**, **Level**, **Tempo follows tap** and **Start on opening** (off by default: on, the drums
+start as the page opens). These are the drums' settings: Settings has no Drums card. **Settings > Knob and Buttons**
+has the button pair's: **Delay + Reverb: Drums Page** (off: the pair starts and stops the drums directly, with no
+page) and **Delay + Reverb Buttons** (**Blocks only**: no drums combination).
 
 **Patterns:** Metronome, Rock (default), Rock 16ths, Pop, Half-time, Funk, Disco, Hip-hop, Metal, Shuffle, Blues 12/8,
 Waltz, Country, Reggae, Bossa nova.
@@ -105,5 +116,5 @@ The drums are not recorded by the looper or into USB recording. In the tuner the
 signal; with the tuner's output muted they are silent too. While they play, the status bar shows the tempo and a dot
 on each beat (green on the first beat of the bar).
 
-The pedal says **Drums: Rock, 100 BPM** when they start from the button pair (with **Buttons open the page** off) and
+The pedal says **Drums: Rock, 100 BPM** when they start from the button pair (with **Delay + Reverb: Drums Page** off) and
 **Drums off** when they stop. A Tempo set by taps or MIDI clock isn't saved by itself; it is kept the next time a setting changes.

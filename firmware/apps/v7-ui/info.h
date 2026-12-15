@@ -3,6 +3,14 @@
 /* ---- Settings > Info ------------------------------------------------------------------------------- */
 static int info_dsp, info_dsp_max, info_in_db10 = -999;   /* tenths of a percent / dB, from the main loop */
 static uint32_t info_ovl, info_err;
+static void put_cut(char *o, const char *s)               /* build 106: a name, cut to 31 characters (ui.h: an Info
+                                                              value is < 32; an IR or model name can be 47: the Cab IR
+                                                              line ran over the page's buffer and crashed the pedal) */
+{
+    int i = 0;
+    for (; s[i] && i < 31; i++) o[i] = s[i];
+    o[i] = 0;
+}
 static int info_line(int i, char *l, char *v)
 {
     const struct power_status *ps = power_get();
@@ -47,9 +55,9 @@ static int info_line(int i, char *l, char *v)
         put(l, "Presets saved"); o = fmt_u(o, (uint32_t)n); o = put(o, " of "); fmt_u(o, PRESET_COUNT);
         return UI_INFO_TEXT;
     }
-    case 11: put(l, "Amp model"); put(o, pk_nam.loaded < 0 ? "None" : pk_nam.name); return UI_INFO_TEXT;
-    case 12: put(l, "Cab IR"); put(o, pk_ir.loaded < 0 ? "None" : pk_ir.name); return UI_INFO_TEXT;
-    case 13: put(l, "Theme"); put(o, theme_now.name); return UI_INFO_TEXT;
+    case 11: put(l, "Amp model"); put_cut(o, pk_nam.loaded < 0 ? "None" : pk_nam.name); return UI_INFO_TEXT;
+    case 12: put(l, "Cab IR"); put_cut(o, pk_ir.loaded < 0 ? "None" : pk_ir.name); return UI_INFO_TEXT;
+    case 13: put(l, "Theme"); put_cut(o, theme_now.name); return UI_INFO_TEXT;
     case 14: put(l, "Flash"); put(o, flash_ok ? "OK" : "Not available"); return flash_ok ? UI_INFO_GOOD : UI_INFO_WARN;
     case 15: put(l, "Audio errors"); fmt_u(o, info_err); return info_err ? UI_INFO_WARN : UI_INFO_DIM;
     default: *l = 0; return UI_INFO_END;

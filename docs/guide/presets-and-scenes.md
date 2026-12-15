@@ -4,11 +4,11 @@ A preset is a whole sound: its chain, every block's settings, and four scenes. T
 
 ## Presets
 
-There are 100 preset slots. At power-on the pedal loads the last preset you used (**Footswitches > At power-on**).
+There are 100 preset slots. At power-on the pedal loads the last preset you used (**Settings > Footswitches > Preset at Power-On**).
 
 **Loading.** On Home, turn to the preset name and press. The **Presets** list opens on the current preset (a dot
 marks it, with a **\*** after the name if it has unsaved changes). Turn to a preset and press: it loads and you are back on Home.
-With **Knob and lists > Preset list loads: As you turn**, each preset loads as you scroll to it. You can also step
+With **Settings > Knob and Buttons > Preset List Loads: As you turn**, each preset loads as you scroll to it. You can also step
 through presets with the footswitches in Presets mode, and with MIDI.
 
 ![The Presets list](images/presets.png)
@@ -17,7 +17,7 @@ Unsaved changes are lost when you load another preset. The **\*** after the name
 
 Loading a preset goes silent for a moment while it loads, then the new sound fades in. Delay repeats and reverb
 tails from the last preset ring on after the gap when the new preset's chain has that Delay or Reverb, on or off
-(**Settings > Chain > Tails across presets: Cut** drops them instead). See the trails in [Delay](blocks.md#delay)
+(**Settings > Sound > Tails Across Presets: Cut** drops them instead). See the trails in [Delay](blocks.md#delay)
 and [Reverb](blocks.md#reverb) (under **More about**). Scenes switch without any gap.
 
 **Saving and renaming.**
@@ -61,7 +61,7 @@ the drums.
 
 **Messages.** **Saved to NN: name**; **Could not save to NN** (the flash failed); **Preset NN deleted**;
 **No preset loaded** (Delete preset with none loaded). With no preset loaded the status bar says **No preset**. If the
-pedal can't read its flash at all, the footswitches say **Presets unavailable (flash)** and **Settings > Info > Flash**
+pedal can't read its flash at all, the footswitches say **Presets unavailable (flash)** and **Settings > Info and Reset > Info > Flash**
 says **Not available**.
 
 ## Scenes

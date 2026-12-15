@@ -11,7 +11,7 @@ From top to bottom:
   does (**VOL**, **WAH**, **EXP A**, **EXP B**), **DSP** load in percent (red from 90 %), the drum tempo with a dot on
   each beat while the drums play, a USB symbol while a computer is connected, a Bluetooth logo while a Bluetooth
   MIDI device (or Open Stomp Manager) is connected over Bluetooth, a bolt while charging, and the battery (its percentage turns red at 10 % or less when not
-  charging). **Settings > Display** chooses what shows.
+  charging). **Settings > Appearance** chooses what shows.
 - **Preset name** in large letters. To its right, a **gear** that opens the Preset page. When the preset's own
   volume (**Mixer > This preset**) is not 0 dB, it shows small after the name, for example **-3 dB**.
 - **Scene boxes** **1 2 3 4**, the current scene filled.
@@ -64,10 +64,10 @@ open what is selected:
 The top card shows the block's name, its type, model or IR, and an **On** / **Off** pill. Press the knob on the card
 to switch the block on or off. Below are its controls:
 
-- A number row: press to edit, turn to change, press again when done. Fast turns move further (**Fast turning** in
-  Settings).
+- A number row: press to edit, turn to change, press again when done. Fast turns move further (**Fast Turning** in
+  Settings > Knob and Buttons).
 - A list row (type, model, IR, preset): a press opens it as a list; turn and press to pick, HOME to cancel. Holding
-  the knob on the row edits it in place instead. (**Knob and lists > List settings** swaps press and hold.)
+  the knob on the row edits it in place instead. (**Settings > Knob and Buttons > List Settings** swaps press and hold.)
 
 ![The OD/FX page](images/odfx-page.png) ![Editing the gain](images/odfx-editing.png)
 
@@ -94,7 +94,7 @@ the Preset page empties the whole chain (**The chain is empty: Home > + Add**); 
 chain free first**.
 
 **Moving a block (both kinds).** On Home, select the block and hold the edit knob (0.5 s by default). Turn to move it
-along the chain, press to put it down. HOME puts it back where it was. **Knob and lists > Hold to move a block** sets
+along the chain, press to put it down. HOME puts it back where it was. **Settings > Knob and Buttons > Hold to Move a Block** sets
 the hold time, or **Off**.
 
 ![Moving the Amp along the chain](images/home-moving.png)
@@ -106,7 +106,7 @@ defaults. A module button opens the first block of its kind in the chain; each f
 **Tiles.** The fewer the blocks, the bigger the tiles: up to 4 blocks in a 2 x 2 grid with two lines of detail, up to
 6 in 3 x 2, up to 8 in 4 x 2, a Fixed chain with the Wah in 5 x 2, more in 4 x 3.
 
-**Display > Chain tiles show** picks what a tile shows.
+**Settings > Appearance > Chain Tiles Show** picks what a tile shows.
 
 ## Split: two rows side by side
 
@@ -122,7 +122,7 @@ blocks above, row B's below, each row with its own **+**. The arrow on the left 
 
 **Its page.** Select **Split** at the top of the Split view and press. Its card switches it on and off (off, the
 signal passes by both rows). **Level A** and **Level B** (-60 to +12 dB) and **Pan A** and **Pan B** (L 100 to R 100)
-mix the rows. By default row A is hard left and row B hard right: with the output set to Stereo (**Settings > Audio >
+mix the rows. By default row A is hard left and row B hard right: with the output set to Stereo (**Settings > Sound >
 Output**), each row is one side. Set both pans to C for a mono mix of the two. With a Mono output the two sides
 are added together.
 
@@ -141,7 +141,7 @@ and change its levels and pans.
 
 ## Level meters
 
-Switch on **Settings > Display > Level meters** (or the last row of the [Mixer](settings.md#mixer)) to see the
+Switch on **Settings > Appearance > Level Meters** (or the last row of the [Mixer](settings.md#mixer)) to see the
 levels while you play. The bars go from -48 dBFS (empty) to 0 dBFS (full): green, yellow from -12 dBFS, red from
 -3 dBFS. They rise at once and fall slowly; a thin mark holds the highest level for a second.
 

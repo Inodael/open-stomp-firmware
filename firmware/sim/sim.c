@@ -218,6 +218,8 @@ void audio_take(struct audio_stats *out)
 }
 void audio_dsp_pause(int on) { (void)on; }
 void audio_take_counters(struct audio_stats *out) { memset(out, 0, sizeof *out); }
+void audio_shed(void) { }                                  /* (issue #49: the main loop is never starved here) */
+uint32_t audio_busy_cycles(void) { return 0; }
 void usb_audio_record(const float *l, const float *r, int n) { (void)l; (void)r; (void)n; }
 void usb_audio_play(float *l, float *r, int n) { (void)l; (void)r; (void)n; }
 void usb_audio_get_stats(struct usb_audio_stats *s) { memset(s, 0, sizeof *s); }

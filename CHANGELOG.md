@@ -12,6 +12,28 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Added
 
+- **A new Settings menu.** Settings opens on cards: Footswitches, Knob and Buttons, Sound, Mixer, DSP and
+  Overloads, Appearance, MIDI, USB and Bluetooth, Power, Expression Pedal (full Dual Stomp only), Info and Reset, and
+  Developer. Each card's page has sections, and a help line at the bottom says what the selected row (or a list's
+  option) does. A dot marks a setting that isn't at its default, and lists mark the default option. Rows that only
+  matter when the row above is on are indented, and dimmed while it is off. The top bar shows where you are. The
+  Looper and Drums settings are now on their own pages. The tuner shows its Output and A4 at the bottom. To get the
+  plain list back, use **Developer > Advanced Settings > Settings Home: List**.
+- Room for more settings: they can now take two flash sectors, where they had one with space for just two more. Your
+  settings carry over as they are. The firmware also keeps more of its memory free for new features.
+- Tiny Stomp: **press the knob twice fast** on Home to open the menu, from wherever the knob is
+  (**Settings > Knob and Buttons > Double Press Opens It** switches this off). The menu icon at the top left is larger,
+  and underlined when selected.
+- **MIDI does more on the pedal itself.** **Send On**: a send channel of its own. **Outgoing**: switch each message
+  the pedal sends on or off, including two new ones, Tap Tempo (CC 64) and MIDI Clock at the tap tempo.
+  **Incoming**: everything the pedal responds to, built-in and mapped, with the built-ins a mapping replaces dimmed.
+  A mapping's page edits its CC, its own **channel** (new), the parameter, its range (before: Manager only) and
+  whether it is global or the preset's. **Add Mapping** maps a CC without a controller. **PC Offset** makes PC 1
+  load preset 1. **USB MIDI** and **Bluetooth MIDI** can each be switched off, **MIDI Thru** passes messages from one
+  port to the other, and the **MIDI Monitor** shows the last messages in and out.
+- **Developer tools** (Settings > Developer), for bug reports and new hardware: **Pin Monitor** (every pin, live),
+  **Find a Port** (which pins a jack uses, e.g. the Tiny Stomp's Exp / Ctrl port), **Controls Test**, **Audio and
+  DSP**, **Battery and Power**, **Crash Log** and **Save a Report** (read over USB with `report`).
 - **Overload protection** (Settings > Audio) has three choices. **Lighten first**, the new default, makes a preset
   that overloads lighter to run before anything is switched off: the Amp's Engine goes to Fitted Filter (if its
   model has one), then a long Cab is set to 21 ms, and only then are blocks switched off. **Switch blocks off** is
@@ -27,6 +49,8 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Changed
 
+- **Charge from Computer** (Settings > Power) is now On by default: the pedal charges while connected to a computer.
+  Pedals that already have saved settings keep the setting they had (Off unless you changed it); switch it on there.
 - A cleanup pass over the whole firmware (drivers, DSP, screen, app), with no change in what the pedal does: the sound
   is bit-for-bit the same and every screen pixel-for-pixel. The app is about 2.5 KB smaller, which leaves that much
   more room for installed effect modules' code, and the code is easier to follow and change. For contributors:
@@ -37,6 +61,8 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Fixed
 
+- Home: the preset's output meter (the thin bar under the preset name) no longer sits on top of the blocks; it has
+  room of its own between the name and the chain. The Tiny Stomp's menu icon lines up with the preset number.
 - A wall charger plugged in while the pedal is on no longer counts as a computer. The pedal took the USB port's
   connect signal alone as a computer, and some chargers set it, so with **Charge from computer** off it showed the
   USB symbol, **Computer: Connected** and **Charging: Paused (computer)**, and didn't charge. Now, like the stock

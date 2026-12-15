@@ -9,21 +9,21 @@ Short answers to the questions people ask most, with links to the pages that tel
 Check, in this order:
 
 - The master knob.
-- **Settings > Audio > Pedal sound to outputs** is On. Off mutes the pedal's own sound (the drums, USB and Bluetooth
+- **Settings > Sound > Pedal Sound to Outputs** is On. Off mutes the pedal's own sound (the drums, USB and Bluetooth
   audio still play).
 - The tuner isn't open. In the tuner the outputs play your dry signal, or nothing when the top right says
   **MUTED**: press the knob to unmute, or leave the tuner with a footswitch.
 - On a full Dual Stomp, **VOL** in the status bar means the expression pedal is a volume pedal: silent at the heel.
-  Rock it forward. If it never gets loud, calibrate it (**Settings > Expression pedal > Calibrate**, see
+  Rock it forward. If it never gets loud, calibrate it (**Settings > Expression Pedal > Calibrate**, see
   [Expression pedal](controls.md#expression-pedal-full-dual-stomp)).
 - A block that turns the sound down: a Gate with a high **Threshold**, or a low **Output** or **Level** on the Amp,
   Cab, EQ, Wah or an OD/FX.
 - A MIDI CC mapped to **volume** that was sent a low value: it turns the sound down on top of the master knob, until
   it is sent again or the pedal is powered off and on.
-- One cable from a Dual Stomp Lite or Dual Stomp with **Settings > Audio > Output: Stereo**: the other side is missing
+- One cable from a Dual Stomp Lite or Dual Stomp with **Settings > Sound > Output: Stereo**: the other side is missing
   (a Split row or a stereo effect panned there). Set **Output** to **Mono**
   ([Stereo output](blocks.md#stereo-output)).
-- **Settings > Info > Input peak** shows whether anything comes in at all (**silent**: nothing).
+- **Settings > Info and Reset > Info > Input peak** shows whether anything comes in at all (**silent**: nothing).
 
 ### A preset sounds different from before
 
@@ -42,7 +42,7 @@ Check, in this order:
   [DSP load and overloads](dsp-load.md).
 - **The delay time.** A Delay on **Sync: Tempo** plays the current tempo, not the Time it was saved with
   ([Tap tempo](blocks.md#tap-tempo)).
-- **Things outside the preset**: the Global EQ, **Settings > Audio > Input trim** and **Output**, the master knob, the
+- **Things outside the preset**: the Global EQ, **Settings > Sound > Input Trim** and **Output**, the master knob, the
   expression pedal's position. They stay the same whatever preset you load.
 
 ### The sound drops out for a moment
@@ -53,21 +53,21 @@ That is a DSP overload: the preset needs more of the processor than there is. Se
 
 ### The input sounds distorted
 
-**Settings > Info > Input peak** is highlighted when the input comes within 1 dB of the top. Turn down what goes into
-the pedal (your guitar's volume, a pedal before it). **Settings > Audio > Input trim** sets the level going into the
+**Settings > Info and Reset > Info > Input peak** is highlighted when the input comes within 1 dB of the top. Turn down what goes into
+the pedal (your guitar's volume, a pedal before it). **Settings > Sound > Input Trim** sets the level going into the
 chain, -12 to +12 dB.
 
 ### Delay or reverb tails stop when I change preset
 
 By default they ring on only if the new preset's chain has that Delay or Reverb, on or off. A preset without a Delay
-or Reverb in its chain cuts them. **Settings > Chain > Tails across presets** chooses. Scene changes never cut them.
+or Reverb in its chain cuts them. **Settings > Sound > Tails Across Presets** chooses. Scene changes never cut them.
 
 ## Connecting
 
 ### The pedal doesn't show up on the computer
 
 - Use a USB cable that carries data: some only charge.
-- While a computer is connected, the status bar shows a USB symbol, and **Settings > Info > Computer** says
+- While a computer is connected, the status bar shows a USB symbol, and **Settings > Info and Reset > Info > Computer** says
   **Connected**. The computer lists the pedal as **Open Stomp custom firmware**
   ([MIDI, Bluetooth and USB audio](midi-bluetooth-usb.md)).
 - On Linux, the Manager needs USB access: see [USB access on Linux](install.md#usb-access-on-linux).
@@ -79,17 +79,22 @@ or Reverb in its chain cuts them. **Settings > Chain > Tails across presets** ch
 
 ### MIDI doesn't do anything
 
-- **Settings > MIDI > Receive on**: the controller has to send on that channel (or set **All channels**).
-- A CC you mapped in **Settings > MIDI CCs** no longer does its fixed job ([MIDI](midi-bluetooth-usb.md#midi)).
-- Program change 0 to 99 loads preset 1 to 100; an empty slot does nothing.
-- MIDI clock only sets the tempo with **Settings > MIDI > Clock sets the tempo** on.
-- Bluetooth MIDI needs **Settings > Bluetooth > Bluetooth** on.
+- **Settings > MIDI > Receive On**: the controller has to send on that channel (or set **All channels**). A mapping
+  with its own **Channel** listens on that one.
+- **Settings > MIDI > MIDI Monitor** shows what arrives, on which port and channel.
+- **Settings > MIDI > USB MIDI** and **Bluetooth MIDI** must be on for the port you use.
+- A CC you mapped no longer does its fixed job: **Settings > MIDI > Incoming** shows it as **overridden**
+  ([MIDI](midi-bluetooth-usb.md#midi)).
+- Program change 0 to 99 loads preset 1 to 100 (1 to 100 with **Settings > MIDI > PC Offset: PC 1 = Preset 1**); an
+  empty slot does nothing.
+- MIDI clock only sets the tempo with **Settings > MIDI > Clock Sets the Tempo** on.
+- Bluetooth MIDI needs **Settings > USB and Bluetooth > Bluetooth** on.
 
 ## Versions and updates
 
 ### Which firmware version do I have?
 
-**Settings > Info > Firmware**, for example `1.1.0 build 88`. The start-up screen shows it too. A beta shows its
+**Settings > Info and Reset > Info > Firmware**, for example `1.1.0 build 88`. The start-up screen shows it too. A beta shows its
 version without "beta", with its build number ([Betas](install.md#betas)).
 
 ### How do I update?
@@ -129,7 +134,7 @@ Scenes 2 to 4 are stored as the values that differ from scene 1, and there is a 
 
 ### How do I reset the pedal?
 
-- **Settings > Reset all settings** puts every setting back to its default ([Reset all settings](settings.md#reset-all-settings)).
+- **Settings > Info and Reset > Reset All Settings** puts every setting back to its default ([Reset All Settings](settings.md#reset-all-settings)).
   Presets, models, IRs and installed effects stay.
 - A preset: **Delete preset** on the Preset page (the gear on Home).
 - The built-in effects you deleted: Open Stomp Manager's **Reinstall Built-in Effects**
@@ -152,21 +157,21 @@ are in the menu (the three bars at the top left of Home). See [Tiny Stomp: knob 
 
 - Only the full Dual Stomp has one. On the Dual Stomp Lite, use a MIDI expression pedal mapped with MIDI learn. Open
   Stomp doesn't use the Tiny Stomp's exp / ctrl jack.
-- **Settings > Expression pedal > Expression pedal** should be **Auto** or **On**.
-- Calibrate it once: **Settings > Expression pedal > Calibrate**. **Position** shows what it reads.
+- **Settings > Expression Pedal > Expression Pedal** should be **Auto** or **On**.
+- Calibrate it once: **Settings > Expression Pedal > Calibrate**. **Position** shows what it reads.
 - Slot B moves the Wah block's Position: with no Wah in the chain it does nothing until you map it
   ([Expression pedal](controls.md#expression-pedal-full-dual-stomp)).
 
 ### How do I make the expression pedal control something other than volume or wah?
 
-**Settings > Expression pedal**: press **Slot A** (or **Slot B**), select the control on its page, then rock the pedal
-through about a quarter of its travel. **A at heel** and **A at toe** then set its range, and **Clear slot A** undoes
+**Settings > Expression Pedal**: press **Slot A** (or **Slot B**), select the control on its page, then rock the pedal
+through about a quarter of its travel. **A at Heel** and **A at Toe** then set its range, and **Clear Slot A** undoes
 it ([Expression pedal](controls.md#expression-pedal-full-dual-stomp)). In Open Stomp Manager: **Pedal Settings >
 Expression pedal**.
 
 ### The footswitch lights are only yellow, or dark
 
-**Settings > Footswitch lights**: **Colours: Yellow (as before)** makes them yellow; **Lights: Off** keeps them dark
+**Settings > Footswitches > Footswitch Lights**: **Colours: Yellow (as before)** makes them yellow; **Lights: Off** keeps them dark
 (except in the tuner); **Brightness** dims them. The Tiny Stomp has no footswitch lights
 ([Footswitch lights](footswitches.md#footswitch-lights)).
 
@@ -177,8 +182,9 @@ The preset has a Free chain without that block. Add it with **+** on Home
 
 ### The pedal doesn't charge from my computer
 
-That is the default: **Settings > Power > Charge from computer** is Off, and **Settings > Info > Charging** says
-**Paused (computer)**. Switch it on, or use a USB charger. The battery level on the screen moves slowly and reads
+Check **Settings > Power > Charge from Computer**: when it's Off, **Settings > Info and Reset > Info > Charging** says
+**Paused (computer)**. Switch it on, or use a USB charger. (It's On by default since 1.1.2; a pedal that had its
+settings saved before keeps Off.) The battery level on the screen moves slowly and reads
 high while charging ([Power](settings.md#power)).
 
 ### The pedal shows a CRASH or HANG screen

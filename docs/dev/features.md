@@ -125,24 +125,24 @@ more than 100 % of the CPU starves the main loop: the screen, buttons and USB st
 pedal usable. Costing installed modules by their own header fixed issue #34: they had been costed as factory type 0,
 so heavy modules passed the guard.
 
-The guard can be switched off in Settings > Chain > Overload guard. Its limit (`OVL_LIMIT`, 92 %) is Settings > Chain >
-Guard: limit (`ovl_limit`, an index into `ovl_lim_tab`: 80 to 95 %; the table is `ITCM_RO`, since the guard runs in the
-audio interrupt).
+The guard can be switched off in Settings > DSP and Overloads > Overload Guard. Its limit (`OVL_LIMIT`, 92 %) is
+Settings > DSP and Overloads > Guard Limit (`ovl_limit`, an index into `ovl_lim_tab`: 80 to 95 %; the table is
+`ITCM_RO`, since the guard runs in the audio interrupt).
 
 ### Overload shedding in the audio driver
 
 If the DSP falls more than 4 blocks behind anyway, `drivers/audio.c` drops the backlog, outputs 50 ms of silence
 without calling the processor, then fades the next block in. The main loop then switches off the heaviest block that
-is on (`overload_relief`), at most every 250 ms. With Settings > Audio > Overload protection on **Lighten first**
-(the default, `s_ovl` 1) it first tries `overload_lighten`: the Amp to Light (Fitted Filter, when the model has Light
+is on (`overload_relief`), at most every 250 ms. With Settings > DSP and Overloads > Overload Protection on
+**Lighten first** (the default, `s_ovl` 1) it first tries `overload_lighten`: the Amp to Light (Fitted Filter, when the model has Light
 data) and a Cab longer than 21 ms to 21 ms, one step per overload; **Switch blocks off** (2) skips that, **Off** (0)
 only shows the message. The saved value 1 was "On" before, so everyone who had it on gets Lighten first. The Amp's
 switch to Light is a jump (`dsp_amp_light_jump`), not the usual 20 ms crossfade: during a crossfade both engines run,
 which right after an overload overloaded again; the overload's silence and fade-in cover the jump. Within 1.5 s of a preset change the first overload is taken for the
 switch itself and only shown ("DSP overload (preset change)"); a second one means the preset is too heavy and is
-acted on at once (Settings > Chain > Overload: wait after switch; off: every overload is acted on; its 1.5 s is Wait:
-length, `ovl_grace_t`). Settings > Audio > Protection: act after (`ovl_delay`, 0 to 3 s, default at once) holds
-Overload protection back until overloads have gone on that long: `ovl_run_ms` is the first overload of a run (a gap
+acted on at once (Settings > DSP and Overloads > Wait After Switch; off: every overload is acted on; its 1.5 s is
+Wait Length, `ovl_grace_t`). Settings > DSP and Overloads > Act After (`ovl_delay`, 0 to 3 s, default at once) holds
+Overload Protection back until overloads have gone on that long: `ovl_run_ms` is the first overload of a run (a gap
 of more than 1 s starts a new one); until then each overload only shows "DSP overload".
 
 **Why:** this is the second line of defence, for loads the guard didn't predict. Silence for 50 ms frees the CPU for
@@ -156,8 +156,8 @@ about a third of the cost; the Cab's cost follows its length, and 21 ms keeps mo
 ### The DSP limit warning
 
 `near_limit` (in `crash.h`, every 100 ms after the load is measured): a load above 92 % for 2 s shows "DSP near its
-limit" once; it can warn again after the load went below 85 % or another preset loaded. Settings > Audio > DSP limit
-warning switches it off; Warning: after (`ovl_warn_t`, 1 to 10 s) sets the 2 s. The 92 % stays fixed whatever the
+limit" once; it can warn again after the load went below 85 % or another preset loaded. Settings > DSP and
+Overloads > DSP Limit Warning switches it off; Warn After (`ovl_warn_t`, 1 to 10 s) sets the 2 s. The 92 % stays fixed whatever the
 guard's limit: it is about the pedal's real headroom.
 
 **Why:** 92 % is the guard's default limit. Above it, a busier passage or one more block and the pedal drops out or starves
@@ -226,8 +226,8 @@ hardware-independent: the same code runs on the pedal, in the desktop harness an
   On the pedal each engine is a module (see [Effect modules](#effect-modules)); on the desktop the same code is
   compiled in (`fx_host_builtin.cpp`). **Why:** one source, so the pedal and the desktop sound the same, and the
   `ONLY` template parameter builds just one type's code into each module.
-- **Tails at a preset change.** Delay and reverb tails ring out into the new preset by default; Settings can cut them
-  or keep the older behaviour (issue #1).
+- **Tails at a preset change.** Delay and reverb tails ring out into the new preset by default; Settings > Sound >
+  Tails Across Presets can cut them or keep the older behaviour (issue #1).
 - **Off blocks cost nothing.** A block that is off and has faded out (or whose tail is below -100 dB) skips its
   processing. **Why:** the DSP budget is shared by the whole chain; an idle delay or EQ still cost about 0.5–0.7 % of
   it each, every block.
@@ -306,7 +306,8 @@ partials that pull the measured period sharp by several cents and drift as they 
   a value being edited, or a block page. **Why:** each screen's rules stay in one place and can be read on their own.
 - **Knob only.** The Tiny Stomp has no HOME, SYS or SAVE buttons, so the app sets `knob_only`: a hold of the knob is
   Back, pages get an on-screen Back stop, and Home gets a menu icon. The other pedals can use the same mode.
-- **Fast turning.** While a value is edited, a fast turn moves 3 or 5 steps at a time (Settings: Fast turning).
+- **Fast turning.** While a value is edited, a fast turn moves 3 or 5 steps at a time (Settings > Knob and Buttons >
+  Fast Turning).
   Frequencies, Q and the cuts move in proportion, not in fixed steps, so the whole range is reachable.
 - **Units.** `fmt_value` formats every value by its format (dB, Hz / kHz, ms, %, pan, cents, semitones, lists).
 - **The tuner screen.** `tuner_ui.c` draws the note, the arrows, the cents meter, the strobe and the readout. Each is
@@ -316,7 +317,7 @@ partials that pull the measured period sharp by several cents and drift as they 
 ## The app: controls, presets and settings
 
 `apps/v7-ui/main.c` and the headers it includes (`blocks.h`, `chain.h`, `fxtypes.h`, `ccmap.h`, `buttons.h`,
-`lights.h`, `expr.h`, `commands.h`, `crash.h`, `info.h`). The headers are included into `main.c`, not compiled on
+`lights.h`, `expr.h`, `commands.h`, `crash.h`, `info.h`, `settings.h`, `icons.h`). The headers are included into `main.c`, not compiled on
 their own: everything stays one compilation unit, so the compiler can inline across them and splitting a feature out
 costs no code space.
 
@@ -327,6 +328,26 @@ costs no code space.
   in newer firmware (see Storage).
 - **Settings are saved 1 s after the last change.** **Why:** a turn of the knob is many changes; saving each would
   wear the flash and stall the main loop.
+- **The Settings menu** (build 104; `groups_def[]` in `main.c`, `settings.h`, `ui.c`). A home of cards (a group with
+  an icon from `icons.h`, made by `tools/mkicons.py`; 3 a row, scrolling by a row; a turn redraws only the cards
+  that changed, a page's help bar only when the row changes), each a page of rows under section headings (`UI_HEAD`), with a
+  help line per row (the `h_*` table beside each `g_*` table; a `_Static_assert` keeps them the same length). Rows
+  that open another page are `UI_GO`; a row marked `UI_DEP` is indented and dimmed while the row above is off.
+  `settings_defaults` keeps every setting's default (`set_default[]`), so the UI can put a dot by a changed row and
+  say "Default" in a list (`set_isdef`). `groups_order` makes the shown copy (`groups[]`): no Expression Pedal card
+  without a pedal, and on the Tiny Stomp no lights and a Menu section instead of the buttons. Looper, Drums and
+  Tuner have no card: their settings are on their own pages (the tuner's as two chips). Settings Home: List (as
+  before) shows the cards as a list. **Why:** 21 groups in one long list made settings hard to find; cards with a
+  few named sections, and a line saying what a row does, make a setting findable without the manual.
+  The tables are `const` and their functions `UI_COLD`, so the new menu costs flash, not RAM or ITCM (that code runs
+  from flash through the CPU's caches: see architecture.md, "Memory"). Rows, lists, Info lines and the help bar share
+  one set of margins (`SR_BX`, `SR_TX`, `SR_VR` in `ui.c`, from the mockup).
+- **Developer tools** (`settings.h`). Pages of lines (`LINES`, a function per page) for testers: the pin monitor (every
+  GPIO pad, its use if known, its mux mode or ADC reading), Find a Port (the pins that change between unplugged,
+  plugged in and moved), a controls test, audio and battery readings, the MIDI monitor and the crash record. Save a
+  Report keeps the pins and Find a Port's result for the USB command `report`. **Why:** porting to more pedals (the
+  Tiny Stomp's exp / ctrl jack) needs pin data from units the developers don't have; a tester can now collect it on
+  the pedal and send it with a bug report.
 - **The main loop.** No RTOS: one loop polls everything. In order, it runs USB, effect-module loading, the link
   (`link_poll`: an upload's bytes, else a command line; MIDI in), the inputs at 100 Hz (`inputs_poll`: volume knob,
   expression pedal, footswitches and their lights, module lights, the edit knob, buttons, battery), settings saving,
@@ -347,6 +368,17 @@ costs no code space.
 - **MIDI CCs** (`ccmap.h`). A global map and the preset's own map, the preset's replacing the global entries for
   the same CC. A CC drives any key over a range, linear, logarithmic (frequencies, rates, times), rounded (lists) or
   as a switch. Changes made on the pedal go out as the same CC. MIDI learn takes the next CC for the selected control.
+  Since build 104 an entry can have its own channel (`ch`, 0: the receive channel), and MIDI > Incoming lists the
+  fixed jobs and the entries; its editor (`cced_*` in `settings.h`) edits a copy of an entry, CC, channel, target and
+  range, and `cced_poll` applies it.
+- **MIDI out and the ports** (build 104, `main.c`). What goes out is a mask (`midi_mo`, key `midi_send`: preset,
+  scene, blocks, tuner, tap, clock, mapped CCs) and the ports another (`midi_pm`, key `midi_ports`: USB, Bluetooth,
+  thru); `midi_masks` keeps them in step with their switches. Send On (`midi_tx`) picks the channel, PC Offset
+  (`pc_off`) shifts program changes both ways, `midi_clock_out` sends 24 clocks a beat at the tap tempo, and MIDI
+  Thru passes a message from one port to the other. Every message in and out goes into a 32-entry ring for the MIDI
+  monitor. The old key `midi_out` still works: off clears every message but the clock. **Why:** a switch per message
+  lets the pedal fit a rig that only wants some of them; keeping `midi_out` keeps older Manager versions and scripts
+  working.
 - **Buttons** (`buttons.h`). Every action (Back, Settings, Save, Tuner, the module buttons...) has a set of buttons. A
   button that is part of a set of two waits briefly for the rest of the set, so pairs work without slowing single
   presses. Back and Settings always keep buttons, so the pedal can't be locked out.

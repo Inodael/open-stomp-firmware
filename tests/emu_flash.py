@@ -543,6 +543,18 @@ if "command" in sym and "accept_upload" in sym:
     cmd("delete 2 ir")
     check("app: 'delete 2 ir' empties IR slot 2", label(pk_ir, 1) == "2 (empty)" and st["ops"] == [("erase", lo2, 0x1000, True)],
           f"{label(pk_ir, 1)!r} {st['ops']}")
+    # build 106: the Info page's Cab IR / Amp model lines cut a name to 31 characters (ui.h: an Info value is < 32).
+    # A 42-character IR name ran over the page's 40-byte buffer and crashed the pedal (build 104 / 105, on hardware).
+    PK_LOADED, PK_NAME = PK_SLOT + 8, PK_SLOT + 24                # (struct picker: loaded, err, two gens, then name[48])
+    was = bytes(mu.mem_read(pk_ir + PK_LOADED, 4)) + bytes(mu.mem_read(pk_ir + PK_NAME, 48))
+    long_nm = b"Ampeg_SVT_-_DI_-_4x10_-_8x10_-_|_4033_A107_abcd"   # (47 characters: the most a slot name holds)
+    mu.mem_write(pk_ir + PK_LOADED, _st.pack("<i", 0)); mu.mem_write(pk_ir + PK_NAME, long_nm + b"\0")
+    mu.mem_write(BUF, b"\xAA" * 128)
+    c_ = call("info_line", 12, BUF, BUF + 64)
+    v_ = bytes(mu.mem_read(BUF + 64, 64))
+    check("app (build 106): Info's Cab IR line cuts a 47-character name to 31 (nothing past the value's 32 bytes)",
+          c_ != 0 and v_[:31] == long_nm[:31] and v_[31] == 0 and v_[32:] == b"\xAA" * 32, repr(v_[:40]))
+    mu.mem_write(pk_ir + PK_LOADED, was[:4]); mu.mem_write(pk_ir + PK_NAME, was[4:])
     diff = [i for i in range(0, 0x1000000, 0x1000) if flash[i:i + 0x1000] != FLASH0[i:i + 0x1000]]
     check("app: still nothing outside the writable ranges changed", all(inside(i) for i in diff))
 
@@ -609,7 +621,7 @@ if "command" in sym and "accept_upload" in sym:
     for k_, v_ in (("s_fs_mode", 2.0), ("s_both_tap", 1.0), ("s_both_hold", 2.0), ("s_fs_l", 0.0), ("s_fs_r", 1.0)):
         mu.mem_write(sym[k_], struct.pack("<f", v_))
     PF_LIST_HOLD = 18
-    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 24                # (v57: + fs_tag_bg at 20; v60g: edited_word at 22)
+    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 26                # (v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list)
     mu.mem_write(sym["PF"] + PF_LIST_HOLD, b"\x01")
     call("bind_init"); call("settings_defaults")          # (v56: as main: the buttons first)
     call("scenes_reset")                                  # (as main does: four copies of the defaults)
@@ -802,7 +814,15 @@ if "command" in sym and "accept_upload" in sym:
     check("app: Home: left of the chain is the preset name; no hold there", sp == "home:preset" and call("ui_wants_hold") == 0, sp)
     call("ui_input", 0, 1, 0); sl = ustr()
     call("ui_input", 0, 0, 1); sb = ustr()
-    call("groups_order"); call("ui_set_settings", sym["groups"], 19)        # (v39: Tuner after Footswitches; v41: MIDI after USB; v49: Bluetooth; v51: Drums; v55: MIDI CCs; build 92: Mixer second)
+    # build 104: Settings' home is cards (struct ui_group: 36 bytes; name at 0, p 4, n 8, icon 24): Footswitches 0, Knob
+    # and Buttons 1, Sound 2, Mixer 3, DSP and Overloads 4, Appearance 5, MIDI 6, USB and Bluetooth 7, Power 8,
+    # (Expression Pedal), Info and Reset, Developer; ui_state "settings:<card>", in a group "settings:<group>.<row>"
+    # (the rows count the section headings; a group opens on its first row)
+    GSZ = 36; NGR = next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "groups") // GSZ
+    gname_ = lambda g_: bytes(mu.mem_read(rd(sym["groups"] + GSZ * g_), 24)).split(b"\0")[0].decode()
+    gcards = lambda: [gname_(g_) for g_ in range(NGR) if rd(sym["groups"] + GSZ * g_ + 24)]
+    gfield = lambda g_, o_: rd(sym["groups"] + GSZ * g_ + o_)
+    call("groups_order"); call("ui_set_settings", sym["groups"], NGR)
     call("ui_sys_button"); ss = ustr()
     call("ui_sys_button"); ss2 = ustr()
     check("app: pressing the preset name opens the preset list; HOME back; SYS opens Settings, again closes it",
@@ -810,48 +830,65 @@ if "command" in sym and "accept_upload" in sym:
           f"{sl} {sb} {ss} {ss2}")
     sv = sym["set_charge_usb"]
     fl = lambda a: struct.unpack("<f", bytes(mu.mem_read(a, 4)))[0]
-    call("ui_sys_button"); call("ui_input", 17, 0, 0); call("ui_input", 0, 1, 0); sp = ustr()   # Power (v49: 10, v51: 11, v55: 12, v56: 13, v58: 15, v73: 16, build 92: 17)
+    cdef = fl(sv)                                                         # (build 114: On by default)
+    call("ui_sys_button"); call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); sp = ustr()   # Power (build 104: card 8)
     call("ui_input", 0, 1, 0); on1 = fl(sv)
     call("ui_input", 0, 1, 0); on0 = fl(sv)
-    call("ui_input", 0, 0, 1); su = ustr()                                # HOME: up to the group list
+    call("ui_input", 0, 0, 1); su = ustr()                                # HOME: up to the cards
     th = sym["set_theme"]
-    call("ui_input", -7, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 0, 1, 0); se = ustr()   # Display > Theme: edit
+    call("ui_input", -3, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 0, 1, 0); se = ustr()   # Appearance > Theme: edit
     call("ui_input", 2, 0, 0); t2 = fl(th)                               # turn: two themes on
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); sc = ustr()   # done; HOME, HOME
-    check("app: Settings: groups (Power opens, press flips 'Charge from computer', HOME goes up); Display > Theme "
-          "is a list (turn = next theme); HOME twice closes",
-          sp == "settings:17.0" and on1 == 1.0 and on0 == 0.0 and su == "settings:17" and se == "settings:10.0:edit"
-          and t2 == 2.0 and sc == "home:preset", f"{sp} {on1} {on0} {su} {se} {t2} {sc}")
-    call("ui_sys_button"); call("ui_input", 18, 0, 0); call("ui_input", 0, 1, 0); si = ustr()
-    call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
-    check("app: Settings > Info opens", si == "settings:info", si)
-    call("ui_sys_button"); call("ui_input", 13, 0, 0); call("ui_input", 0, 1, 0); sm = ustr()     # MIDI > Receive on (v49: 8, v73: 12, build 92: 13)
+    check("app: Settings: cards (Power opens on its first row, 'Charge from Computer' On by default (build 114), a press "
+          "flips it, HOME goes up to its "
+          "card); Appearance > Theme is a list (turn = next theme); HOME twice closes",
+          sp == "settings:8.1" and cdef == 1.0 and on1 == 0.0 and on0 == 1.0 and su == "settings:8"
+          and se == "settings:5.1:edit" and t2 == 2.0 and sc == "home:preset", f"{sp} {cdef} {on1} {on0} {su} {se} {t2} {sc}")
+    call("ui_sys_button"); call("ui_input", 9, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 0, 1, 0); si = ustr()
+    call("ui_input", 0, 0, 1); sib = ustr(); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
+    check("app: Settings > Info and Reset > Info opens (a page of lines); HOME back to its row",
+          si == "settings:info" and sib == "settings:10.1", f"{si} {sib}")
+    # build 109: pressing the knob (or SAVE) on a page of lines gives its line function i = -1 (-2): build 108 passed no
+    # value buffer, and the Crash Log wrote through it (a MemManage fault at address 0 on a Tiny Stomp). On the pedal
+    # the MPU catches it; here address 0 is memory, so watch it.
+    low_w = []
+    hk_ = mu.hook_add(UC_HOOK_MEM_WRITE, lambda uc, acc, a, size, v, d: low_w.append(a), begin=0, end=0x3FF)
+    pages_ = [g_ for g_ in range(NGR) if gfield(g_, 20)]
+    for g_ in pages_:
+        call("ui_sys_button"); call("ui_settings_go", g_); call("ui_input", 0, 1, 0)
+        call("ui_settings_go", g_); call("ui_save_button"); call("ui_home_button")
+    mu.hook_del(hk_)
+    check("app (build 109): pressing the knob or SAVE on every page of lines writes nothing near address 0",
+          len(pages_) >= 7 and not low_w and ustr() == "home:preset", f"{len(pages_)} pages, writes at {low_w[:4]} {ustr()}")
+    call("ui_sys_button"); call("ui_input", 6, 0, 0); call("ui_input", 0, 1, 0); sm = ustr()     # MIDI > Receive On (build 104: card 6)
     call("ui_input", 0, 1, 0); call("ui_input", 3, 0, 0); call("ui_input", 0, 1, 0); mch = fl(sym["s_midi_ch"])
     lab = bytes(mu.mem_read(call("lab_midi_ch", 3), 16)).split(b"\0")[0].decode()
     lab0 = bytes(mu.mem_read(call("lab_midi_ch", 0), 16)).split(b"\0")[0].decode()
     wf_ = lambda a, v: mu.mem_write(a, struct.pack("<f", v)); wf_(sym["s_midi_ch"], 0.0)
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
     check("app: Settings > MIDI: Receive on is a list (All channels, Channel 1..16)",
-          sm == "settings:13.0" and mch == 3.0 and lab == "Channel 3" and lab0 == "All channels", f"{sm} {mch} {lab!r} {lab0!r}")
+          sm == "settings:6.1" and mch == 3.0 and lab == "Channel 3" and lab0 == "All channels", f"{sm} {mch} {lab!r} {lab0!r}")
     # v49: Bluetooth has its own group (on / off, audio), after USB
     b0 = fl(sym["s_ble"])
-    call("ui_sys_button"); call("ui_input", 15, 0, 0); call("ui_input", 0, 1, 0); sb = ustr()
+    call("ui_sys_button"); call("ui_input", 7, 0, 0); call("ui_input", 0, 1, 0)   # (build 104: USB and Bluetooth, card 7)
+    call("ui_input", 5, 0, 0); sb = ustr()                               # (rows 2, 3, 4, 6, 8: the headings skipped)
     call("ui_input", 0, 1, 0); b1 = fl(sym["s_ble"]); call("ui_input", 0, 1, 0); b2 = fl(sym["s_ble"])
     call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); a1 = fl(sym["s_bt_audio"]); call("ui_input", 0, 1, 0)
     a2 = fl(sym["s_bt_audio"])
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1)
-    check("app: Settings > Bluetooth (v49): its own group; press flips Bluetooth, then Bluetooth audio",
-          sb == "settings:15.0" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
+    check("app: Settings > USB and Bluetooth > Bluetooth: press flips Bluetooth, then Bluetooth Audio",
+          sb == "settings:7.8" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
     # the global EQ: a page opened from Settings (its On / Off in the card), HOME comes back to the list
     gq, gqon = sym["geq"], sym["geq_on"]
-    call("ui_sys_button"); call("ui_input", 9, 0, 0); call("ui_input", 0, 1, 0); g0 = ustr()
+    call("ui_sys_button"); call("ui_input", 2, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 3, 0, 0)   # Sound > Global EQ
+    call("ui_input", 0, 1, 0); g0 = ustr()
     call("ui_input", 0, 1, 0); gon = fl(gqon)                            # the card: on
     call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); ge = ustr()                     # Mid: +3 dB (3 detents,
     for _ in range(3): call("ui_input", 1, 0, 0)                                            # not one fast turn)
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); gb = ustr(); gmid = fl(gq + 6 * 4)
-    call("ui_input", 0, 0, 1); gc = ustr()
-    check("app: Settings > Global EQ opens its page; the card switches it on; Mid edits geq[6]; HOME back to Settings",
-          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:9"
+    call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); gc = ustr()
+    check("app: Settings > Sound > Global EQ opens its page; the card switches it on; Mid edits geq[6]; HOME back to its row",
+          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:2.5"
           and gc == "home:preset", f"{g0} {gon} {ge} {gmid} {gb} {gc}")
     # the G-EQ button: opens the global EQ page from Home, again switches it off, HOME back Home
     call("ui_page_button", sym["geq_block"]); b0 = ustr(); on0 = fl(gqon)
@@ -861,11 +898,11 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 0, 1); bs2 = ustr(); call("ui_input", 0, 0, 1)
     check("app: G-EQ button: opens the global EQ page, again switches it off, HOME back Home; from Settings, back there",
           b0 == "Global EQ:0" and on0 == 1.0 and on1 == 0.0 and bh == "home:preset" and bs == "Global EQ:0"
-          and bs2 == "settings:9", f"{b0} {on0} {on1} {bh} {bs} {bs2}")
+          and bs2 == "settings:0", f"{b0} {on0} {on1} {bh} {bs} {bs2}")
     # build 92 (#19): Settings > Mixer (second) is a page: This preset, Guitar, Playback, Looper, Drums, Level meters;
     # Guitar edits mix_gtr, its bottom shows Off; HOME back to Settings; the Mixer button action opens it from Home
     mdef = (fl(sym["s_mix_gtr"]), fl(sym["s_meters"]))                  # (the settings' defaults: 0 dB, Off)
-    call("ui_sys_button"); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); mx0 = ustr()
+    call("ui_sys_button"); call("ui_input", 3, 0, 0); call("ui_input", 0, 1, 0); mx0 = ustr()   # (build 104: card 3)
     call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); mxe = ustr()
     for _ in range(3): call("ui_input", -1, 0, 0)
     call("ui_input", 0, 1, 0); mg3 = fl(sym["s_mix_gtr"])
@@ -878,7 +915,7 @@ if "command" in sym and "accept_upload" in sym:
     check("app (build 92): Settings > Mixer opens its page (This preset, Guitar, Playback, Looper, Drums, Level meters); "
           "Guitar edits mix_gtr; HOME back to Settings; the Mixer button action and the Tiny's menu row open it; "
           "Guitar 0 dB and Level meters Off by default",
-          mdef == (0.0, 0.0) and mxt == "Mixer:0" and mx0 == "Mixer:0" and mxe == "Mixer:1:edit" and mg3 == -3.0 and mxr == "Mixer:5" and mxb == "settings:1"
+          mdef == (0.0, 0.0) and mxt == "Mixer:0" and mx0 == "Mixer:0" and mxe == "Mixer:1:edit" and mg3 == -3.0 and mxr == "Mixer:5" and mxb == "settings:3"
           and mrows == ["This preset", "Guitar", "Playback", "Looper", "Drums", "Level meters"] and mxf == "Mixer:0"
           and mxh.startswith("home"), f"{mdef} {mxt} {mx0} {mxe} {mg3} {mxr} {mxb} {mrows} {mxf} {mxh}")
     # the EQ block: Type (a list, its own controls per type), a Graphic 10 band
@@ -906,13 +943,13 @@ if "command" in sym and "accept_upload" in sym:
           p0 == 1.0 and mid == -6.0 and p2 == 2.0 and pc == 0.0 and p1 == 1.0
           and flat == [20, 0, 100, 0, 250, 1, 0, 800, struct.unpack("<f", struct.pack("<f", 0.9))[0], 0, 2500, 1, 0, 3000, 20000, 0]
           and gcut == (40.0, 10000.0) and pk == "pick:0", f"{p0} {mid} {p2} {pc} {p1} {flat} {gcut} {pk}")
-    call("ui_sys_button"); call("ui_input", 0, 0, 0); call("ui_input", 0, 1, 0)   # Footswitches > Stomp: left (row 8, v43c)
-    call("ui_input", 9, 0, 0)                                              # (v45: Cycle: Looper above)
+    call("ui_sys_button"); call("ui_input", 0, 0, 0); call("ui_input", 0, 1, 0)   # Footswitches > Left Footswitch
+    call("ui_input", 3, 0, 0)                                              # (build 104: row 5, the headings skipped)
     wh = call("ui_wants_hold"); call("ui_hold"); sp = ustr()
     call("ui_input", 4, 0, 0); call("ui_input", 0, 1, 0); sb = ustr(); fsl = fl(sym["s_fs_l"])
     call("ui_sys_button"); sc = ustr()
-    check("app: Settings list rows open as a list too (Footswitches > Stomp: left): pick, back on the page; SYS closes",
-          wh == 1 and sp == "pick:0" and sb == "settings:0.9" and fsl == 4.0 and sc == "home:preset", f"{wh} {sp} {sb} {fsl} {sc}")
+    check("app: Settings list rows open as a list too (Footswitches > Left Footswitch): pick, back on the page; SYS closes",
+          wh == 1 and sp == "pick:0" and sb == "settings:0.5" and fsl == 4.0 and sc == "home:preset", f"{wh} {sp} {sb} {fsl} {sc}")
     mu.mem_write(sym["s_fs_l"], struct.pack("<f", 0.0))
     pc0 = rd(sym["preset_cur"])
     call("ui_input", 0, 1, 0); sl0 = ustr()                              # the preset list, at the current one
@@ -996,6 +1033,30 @@ if "command" in sym and "accept_upload" in sym:
     wr(sv, 0)
     call("settings_load")
     check("app: nothing saved: the default stays", fl(sv) == 0.0, str(fl(sv)))
+    # build 109: a second settings image (0xF5B000) for what doesn't fit the first. It's read first, so the first wins
+    # when both hold a setting; once everything fits the first again, a leftover second image is erased.
+    SET2 = 0x00F5B000
+    def img_(pairs):
+        body = b"\0" * 24 + b"".join(k.encode().ljust(16, b"\0") + struct.pack("<f", v) for k, v in pairs)
+        return b"OSPR" + struct.pack("<II", 1, len(pairs)) + struct.pack("<I", zlib.crc32(body)) + body
+    first_ = bytes(flash[SET:SET + 0x1000])
+    flash[SET2:SET2 + 0x1000] = img_([("charge_usb", 1.0), ("out_stereo", 0.0)]).ljust(0x1000, b"\xff")
+    flash[SET:SET + 0x1000] = img_([("out_stereo", 1.0)]).ljust(0x1000, b"\xff")
+    wr(sv, 0); wf(sym["s_out_stereo"], 0.0)
+    call("settings_load")
+    c2, o2 = fl(sv), fl(sym["s_out_stereo"])
+    st["ops"].clear()
+    wf(sym["s_out_stereo"], 0.0)
+    call("settings_save")
+    e2 = flash[SET2:SET2 + 0x1000] == b"\xff" * 0x1000
+    one = all(SET <= a and a + n <= SET + 0x1000 or SET2 <= a and a + n <= SET2 + 0x1000 for _, a, n, _w in st["ops"])
+    st["ops"].clear(); wr(sv, 1); call("settings_save")
+    no2 = st["ops"] and not any(SET2 <= a < SET2 + 0x1000 for _, a, n, _w in st["ops"])
+    check("app (build 109): settings: a second image is read (the first wins); a leftover one is erased once all fit; "
+          "then only the first is written", c2 == 1.0 and o2 == 1.0 and e2 and one and no2,
+          f"charge {c2} stereo {o2} erased {e2} ranges {one} only-first {no2}")
+    wr(sv, 0); wf(sym["s_out_stereo"], 1.0); call("settings_save")
+    flash[SET:SET + 0x1000] = first_
     so = sym["s_out_stereo"]                               # build 77: Settings > Audio > Output (0 Mono, 1 Stereo)
     default_st = fl(so)                                    # (Stereo by default since build 81)
     wf(so, 0.0)
@@ -1458,11 +1519,33 @@ if "command" in sym and "accept_upload" in sym:
     wf(sym["s_fs_r"], 2.0); call("fs_action", 1); g = getf("gate"); m7, _ = feed(); call("fs_action", 1); feed()
     cmd("tuner on"); m8, _ = feed(); cmd("tuner off"); feed()
     wr(sym["preset_cur"], -1); feed(); cmd("preset 7"); m9, _ = feed()
-    wf(sym["s_midi_out"], 0.0); call("fs_action", 1); m10, _ = feed(); call("fs_action", 1); feed(); wf(sym["s_midi_out"], 1.0)
+    wf(sym["s_midi_out"], 0.0); call("midi_masks"); call("fs_action", 1); m10, _ = feed(); call("fs_action", 1); feed()
+    wf(sym["s_midi_out"], 1.0); call("midi_masks")         # (build 104: midi_out off clears Outgoing's switches)
     check("app: MIDI out: a footswitch on Gate -> CC 80, the tuner -> CC 68, a preset -> program change, on channel 5 "
           "(0xB4 / 0xC4); 'Send' off: nothing",
           m7 == [bytes([0x0B, 0xB4, 80, 0 if g < 0.5 else 127])] and m8 == [bytes([0x0B, 0xB4, 68, 127])]
           and m9 == [bytes([0x0C, 0xC4, 6, 0])] and m10 == [], f"{m7} {m8} {m9} {m10}")
+    # build 104: Settings > MIDI: Send On (its own channel), Outgoing's switches (Tuner off: no CC 68; Tap Tempo on: CC
+    # 64), PC Offset (PC 1 = preset 1, in and out), the ports (USB MIDI off: nothing in or out), MIDI Thru (Bluetooth in:
+    # out of USB)
+    so = sym["s_mo"]; spt = sym["s_mport"]
+    wf(sym["s_midi_tx"], 9.0); cmd("tuner on"); n1, _ = feed(); cmd("tuner off"); feed()
+    wf(so + 4 * 3, 0.0); call("midi_masks"); cmd("tuner on"); n2, _ = feed(); cmd("tuner off"); feed()
+    wf(so + 4 * 3, 1.0); wf(so + 4 * 4, 1.0); call("midi_masks")
+    wf(sym["s_fs_r"], 10.0); mo.clear(); call("fs_action", 1); n3 = list(mo); wf(so + 4 * 4, 0.0)   # (Stomp: Tap tempo)
+    wf(sym["s_pc_off"], 1.0); wr(sym["preset_cur"], -1); feed(); midi((0xC4, 7)); n4p = rb("preset_cur"); feed()
+    wr(sym["preset_cur"], -1); feed(); cmd("preset 7"); n5, _ = feed(); wf(sym["s_pc_off"], 0.0)
+    wf(spt, 0.0); call("midi_masks"); cmd("tuner on"); n6, _ = feed(); midi((0xB4, 68, 0)); n6t = rb("tun_on")
+    cmd("tuner off"); feed(); wf(spt, 1.0)
+    wf(spt + 8, 1.0); call("midi_masks"); wr(sym["midi_src"], 1); mo.clear(); midi((0xB4, 100, 5)); n7 = list(mo)
+    wr(sym["midi_src"], 0); mo.clear(); midi((0xB4, 100, 6)); n8 = list(mo); wf(spt + 8, 0.0); call("midi_masks")
+    wf(sym["s_midi_tx"], 0.0); mk = rf(sym["s_mo_mask"]), rf(sym["s_mport_mask"])
+    check("app (build 104): MIDI: Send On channel 9 (0xB8); Outgoing: Tuner off sends nothing, Tap Tempo on sends CC 64; "
+          "PC Offset 1: PC 7 in loads preset 7, preset 7 out is PC 7; USB MIDI off: nothing out, nothing in; MIDI Thru: "
+          "Bluetooth's message out of USB (not USB's back); the switches stored as masks (79, 3)",
+          n1 == [bytes([0x0B, 0xB8, 68, 127])] and n2 == [] and n3 == [bytes([0x0B, 0xB8, 64, 127])] and n4p == 6
+          and n5 == [bytes([0x0C, 0xC8, 7, 0])] and n6 == [] and n6t == 1 and n7 == [bytes([0x0B, 0xB4, 100, 5])]
+          and n8 == [] and mk == (79.0, 3.0), f"{n1} {n2} {n3} {n4p} {n5} {n6} {n6t} {n7} {n8} {mk}")
     # 8g2. v55: assignable CCs (ccmap.h): a global map and the preset's; ranges; log / list / switch targets; an
     # assigned CC replaces its fixed job; MIDI out of mapped values; learn; stored with the settings / the preset
     wf(sym["s_midi_ch"], 0.0); cmd("events off"); feed()
@@ -1527,14 +1610,32 @@ if "command" in sym and "accept_upload" in sym:
           "the global map saved with the settings ('@delay_mix') and read back",
           v0_ == 0.0 and v1_ == 1.0 and bpm_ == 240.0 and sres == 0 and b"@delay_mix" in simg and b"@volume" in simg
           and n_g == n_g2 == 8, f"{v0_} {v1_} {bpm_} {sres} {n_g} {n_g2}")
-    call("cc_rows_build"); sc0 = sym["cc_scope"]
-    mu.mem_write(sc0, struct.pack("<f", 2.0)); call("cc_poll", 0); n_rm = rd(sym["nccg"]); lst_r = ccl("cc")
-    mu.mem_write(sc0, struct.pack("<f", 1.0)); call("cc_poll", 0); lst_mv = ccl("cc")
-    check("app (v55): Settings > MIDI CCs: the first row set to Remove drops its entry (CC 20 delay mix); the next "
-          "first row set to This preset moves its entry (CC 21 drive, 20..60 %) into the preset's map",
-          n_rm == 7 and "g,20,delay_mix" not in lst_r and lst_mv.startswith("cc n=6/3") and "g,21," not in lst_mv
-          and "p,21,drive,20,60" in lst_mv,
-          f"{n_rm} {lst_r!r} {lst_mv!r}")
+    # build 104: MIDI > Incoming: the fixed jobs (rows 1..10), then a row per mapping (from 12); a press opens the CC
+    # editor (Remove: row 9; Map: row 8)
+    # build 104: a mapping's own channel: CC 40 on channel 3 only (the receive channel: all); stored as "@C<target>"
+    ccl("cc set g 40 delay_mix"); e40 = sym["ccg"] + 6 * (rd(sym["nccg"]) - 1); mu.mem_write(e40 + 3, b"\x03")
+    setf("delay_mix", 0.25); midi((0xB0, 40, 127)); c1 = getf("delay_mix"); midi((0xB2, 40, 127)); c3 = getf("delay_mix")
+    call("settings_save"); simg2 = bytes(flash[0x00F59000:0x00F5A000]); wr(sym["nccg"], 0); call("settings_load")
+    ch40 = [mu.mem_read(sym["ccg"] + 6 * i_ + 3, 1)[0] for i_ in range(rd(sym["nccg"])) if mu.mem_read(sym["ccg"] + 6 * i_, 1)[0] == 40]
+    ccl("cc del g 40"); setf("delay_mix", 0.25)
+    check("app (build 104): a mapping on its own channel (3) takes only that channel's CC; saved as '@Cdelay_mix' and "
+          "read back with it", c1 == 0.25 and c3 == 1.0 and b"@Cdelay_mix" in simg2 and ch40 == [3], f"{c1} {c3} {ch40}")
+    call("cc_rows_build")
+    call("ui_sys_button"); call("ui_input", 6, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 2, 0, 0)
+    call("ui_input", 0, 1, 0); s_in = ustr(); call("ui_input", 8, 0, 0); s_row = ustr()
+    call("ui_input", 0, 1, 0); s_ed = ustr(); call("ui_input", 6, 0, 0); call("ui_input", 0, 1, 0); s_rm = ustr()
+    n_rm = rd(sym["nccg"]); lst_r = ccl("cc")
+    call("ui_input", 0, 1, 0); call("ui_input", 5, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 1, 0, 0)
+    call("ui_input", 0, 1, 0); call("cced_poll"); lst_mv = ccl("cc")
+    call("ui_input", 0, 0, 1); call("cced_poll"); s_back = ustr()
+    for _ in range(4): call("ui_input", 0, 0, 1)
+    check("app (v55, build 104): MIDI > Incoming: a mapping's row opens the CC editor; Remove drops its entry (CC 20 "
+          "delay mix) and goes back; the next row's Map set to This preset moves its entry (CC 21 drive, 20..60 %) "
+          "into the preset's map",
+          s_in == "settings:18.1" and s_row == "settings:18.12" and s_ed == "settings:19.1" and s_rm == "settings:18.12"
+          and n_rm == 7 and "g,20,delay_mix" not in lst_r and lst_mv.startswith("cc n=6/3") and "g,21," not in lst_mv
+          and "p,21,drive,20,60" in lst_mv and s_back == "settings:18.12",
+          f"{s_in} {s_row} {s_ed} {s_rm} {n_rm} {lst_r!r} {lst_mv!r} {s_back}")
     ccl("cc clear g"); ccl("cc clear p"); call("ui_input", 0, 0, 1); cmd("preset_delete 9"); wr(sym["preset_cur"], -1)
     mu.mem_write(sym["cc_vol"], struct.pack("<f", 1.0))
     for k_, v_ in sv_cc.items():
@@ -1612,16 +1713,16 @@ if "command" in sym and "accept_upload" in sym:
           and b6br == "ok btn reset" and b6reset_ok, f"{b6bl[:80]!r} {b6bt_!r} {b6lt} {b6bo!r} {b6lo_} {b6br!r} {b6reset_ok}")
     for h in hk:
         mu.hook_del(h)
-    b6gname = lambda g_: bytes(mu.mem_read(b6u32(sym["groups"] + 16 * g_), 20)).split(b"\0")[0].decode()
-    b6new_ = [b6gname(g_) for g_ in range(18)]
-    wf(sym["s_set_order"], 1.0); call("groups_order"); b6old_ = [b6gname(g_) for g_ in range(18)]
-    wf(sym["s_set_order"], 0.0); call("groups_order"); b6new2 = [b6gname(g_) for g_ in range(18)]
-    check("app (v56): Settings order: the most used first (Footswitches, Mixer, Buttons, Looper, Drums, Tuner, Global EQ, "
-          "Display ...); 'As before': v55's (Display, Knob and lists, Buttons, Footswitches ...)",
-          b6new_[:11] == ["Footswitches", "Mixer", "Footswitch lights", "Buttons", "Chain", "Amp and Cab", "Looper", "Drums", "Tuner", "Global EQ", "Display"]
-          and b6old_[:7] == ["Display", "Knob and lists", "Buttons", "Footswitches", "Footswitch lights", "Tuner", "Audio"]
-          and b6old_[12:14] == ["Looper", "Drums"] and b6old_[15:18] == ["Chain", "Amp and Cab", "Mixer"]   # (build 92: Mixer
-          and b6new2 == b6new_, f"{b6new_} {b6old_}")                                                       # second; as before: after the others)
+    b6gname = gname_
+    b6cards = gcards()
+    pf0 = bytes(mu.mem_read(sym["PF"], 26))
+    wf(sym["s_set_order"], 1.0); call("prefs_apply"); pf1 = bytes(mu.mem_read(sym["PF"], 26))
+    wf(sym["s_set_order"], 0.0); call("prefs_apply"); pf2 = bytes(mu.mem_read(sym["PF"], 26))
+    check("app (build 104): Settings' cards (the Lite: no Expression Pedal); Advanced Settings > Settings Home: List sets "
+          "the home as a list (ui_prefs.set_list), Cards back",
+          b6cards == ["Footswitches", "Knob and Buttons", "Sound", "Mixer", "DSP and Overloads", "Appearance", "MIDI",
+                      "USB and Bluetooth", "Power", "Info and Reset", "Developer"]
+          and sum(a_ != b_ for a_, b_ in zip(pf0, pf1)) == 1 and pf2 == pf0, f"{b6cards} {pf0.hex()} {pf1.hex()}")
 
     # 8g4. v57: the footswitch lights' colours (lights.h): duties (left blue, left yellow, right blue, right yellow; 0..8)
     # by mode, brightness, unlit dim, Looper by state, Yellow (as before); the mode tag's box colour
@@ -2549,10 +2650,10 @@ if "command" in sym and "accept_upload" in sym:
             wr(G1, (rd(G1) & ~(1 << 15)) | (0 if btn else 1 << 15))
         for _ in range(n):
             call("exp_poll")
-    wr(sym["hw_model"], 2); wf(sym["s_exp_en"], 0.0); call("groups_order"); ng_lite = rd(sym["ngroups"])
+    wr(sym["hw_model"], 2); wf(sym["s_exp_en"], 0.0); call("groups_order"); ng_lite = len(gcards())
     pedal(960, 5, btn=False); off_lite = (rf(sym["exp_vol"]), getf("wah"))
-    wr(sym["hw_model"], 1); call("groups_order"); ng_dual = rd(sym["ngroups"])
-    wf(sym["s_exp_en"], 1.0); call("groups_order"); ng_dual_off = rd(sym["ngroups"])   # (v62d: Off: still shown there)
+    wr(sym["hw_model"], 1); call("groups_order"); ng_dual = len(gcards())
+    wf(sym["s_exp_en"], 1.0); call("groups_order"); ng_dual_off = len(gcards())   # (v62d: Off: still shown there)
     wf(sym["s_exp_en"], 0.0); call("groups_order")
     vc = lambda i: struct.unpack("<f", bytes(mu.mem_read(sym["volume_curve"] + 4 * i, 4)))[0]
     pedal(960); v_heel = rf(sym["exp_vol"]); pedal(3376); v_toe = rf(sym["exp_vol"]); pedal(2168); v_mid = rf(sym["exp_vol"])
@@ -2601,10 +2702,10 @@ if "command" in sym and "accept_upload" in sym:
     ccl("cc clear g")
     # build 89 (#14): Settings > Expression pedal maps the slots: Slot B armed (A in use) learns into B; the slot's
     # row says what it drives; its at heel / at toe rows show while it is mapped and set the map's range; Clear
-    def exp_n():                                           # (struct ui_group: 16 bytes, n at 8)
-        for g in range(rd(sym["ngroups"])):
-            if rd(sym["groups"] + 16 * g + 4) == sym["exp_rows"]:
-                return mu.mem_read(sym["groups"] + 16 * g + 8, 1)[0]
+    def exp_n():                                           # (struct ui_group: 36 bytes, n at 8)
+        for g in range(NGR):
+            if rd(sym["groups"] + GSZ * g + 4) == sym["exp_rows"]:
+                return mu.mem_read(sym["groups"] + GSZ * g + 8, 1)[0]
     act = lambda f, run=0: bytes(mu.mem_read(call(f, run), 48)).split(b"\0")[0].decode()
     call("exp_map_poll"); n0 = exp_n(); d0 = act("act_exp_map_b")
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); call("ui_block_button", 6, 0); call("ui_input", 2, 0, 0)
@@ -2851,7 +2952,7 @@ if "command" in sym and "accept_upload" in sym:
     # menu icon (after the preset name) opens the menu; a row picked closes it, then does it; a hold is Back (Home: the
     # menu; a block tile: still moves it); the Name page's hold: Store / Delete letter / Back to the list (on its slot);
     # Settings > Menu > Footswitches in menus: as on Home (default), left Back / right Home, left Back / right a press
-    call("groups_order"); tgn = [b6gname(g_) for g_ in range(rd(sym["ngroups"]))]
+    call("groups_order"); tgn = gcards(); tfs_n = mu.mem_read(sym["groups"] + 8, 1)[0]; tkb_p = gfield(1, 4)
     call("prefs_apply"); call("ui_set_menu", sym["menu_page"]); call("ui_home_button")
     call("ui_input", -30, 0, 0); k1 = ustr()               # (v62b: the menu icon first, left of the name)
     call("ui_input", 0, 1, 0); k2 = ustr()
@@ -2882,20 +2983,40 @@ if "command" in sym and "accept_upload" in sym:
     call("menu_do", 1); call("ui_input", -9, 0, 0); kb9 = ustr(); call("ui_input", 0, 1, 0); kb10 = ustr()
     check("app (v62b): knob only: Back, a knob stop above the first row: Settings, a picker, a block page, the menu, the "
           "save list; pressed: back",
-          kb1 == "settings:back" and kb2 == kt and kb3 == "pick:back" and kb4 == "settings:0.0" and kb5.endswith(":back")
+          kb1 == "settings:back" and kb2 == kt and kb3 == "pick:back" and kb4 == "settings:0.1" and kb5.endswith(":back")
           and kb6 == "home:4" and kb7 == "menu:back" and kb8 == "home:menu" and kb9 == "save:back" and kb10 == "home:menu",
           f"{kb1} {kb2} {kb3} {kb4} {kb5} {kb6} {kb7} {kb8} {kb9} {kb10}")
     call("ui_home_button")
-    check("app (v62): knob only (the Tiny): Settings: Menu after Footswitches, no Buttons / Footswitch lights; Home's menu "
+    # build 111: knob only: a double press on Home opens the menu (Knob and Buttons > Double Press Opens It, on): the
+    # first press acts at once, a second within 400 ms goes back Home and opens the menu; later, or off: a press
+    kp_ = lambda t_: (wr(sym["rem_press"], 1), call("knob_input", t_))
+    call("ui_input", 1, 0, 0); d0 = ustr()                  # (Home, on the preset name)
+    kp_(100000); d1 = ustr(); kp_(100200); d2 = ustr()
+    call("ui_home_button"); call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0)
+    call("ui_home_button"); call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0); d6 = ustr()
+    call("ui_home_button"); call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0)
+    kp_(101000); d3 = ustr(); kp_(101600); d4 = ustr()      # (the second too late: a press in the list)
+    call("ui_home_button"); call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0)
+    call("ui_input", 0, 1, 0); d5 = ustr()
+    call("ui_home_button"); call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0)
+    wf(sym["s_ko_dbl"], 0.0); kp_(102000); d7 = ustr(); kp_(102100); d8 = ustr(); wf(sym["s_ko_dbl"], 1.0)
+    call("ui_home_button")
+    check("app (build 111): knob only: a press on Home acts at once; a second within 400 ms goes back Home and opens "
+          "the menu; later, or with Double Press Opens It off, it's a press",
+          d0.startswith("home:") and d1 == d6 != d0 and d2.startswith("menu:") and d3 == d6 and d4 == d5
+          and d7 == d6 and d8 == d5, f"{d0} {d1} {d2} {d6} {d3} {d4} {d5} {d7} {d8}")
+    check("app (v62; build 104): knob only (the Tiny): Settings: Knob and Buttons has the menu's rows, not the buttons'; "
+          "Footswitches without Footswitch Lights; no Expression Pedal; Home's menu "
           "icon opens the menu, a row closes it and does it (Save: the save list); a hold is Back (the Name page: Store / "
           "Delete letter / Back to the list, on its slot; Home: the menu; a block tile: moves it); Footswitches in "
           "menus: as on Home by default, left Back / right Home, right a press",
-          tgn[:2] == ["Footswitches", "Menu"] and "Buttons" not in tgn and "Footswitch lights" not in tgn
+          tgn[:2] == ["Footswitches", "Knob and Buttons"] and "Expression Pedal" not in tgn and tfs_n == 15
+          and tkb_p == sym["g_kb_tiny"]
           and k1 == "home:menu" and k2 == "menu:0" and kgo == 3 and k3 == "home:menu" and k4.startswith("save:")
           and k5 == "name:0" and kw == 1 and k6 == "pick:0" and k7 == k4 and k8 == "home:menu" and k9 == "menu:0"
           and k10 == "home:menu" and kt.startswith("home:") and kt[5:].isdigit() and k11.startswith("move:")
           and k11b == kt and k12 == "settings:0" and kfs0 == 0 and kfm0 == 0 and k13 == kt
-          and k14 == kt and k15 == "settings:0.0" and kfh == 1 and k16 == "settings:0",
+          and k14 == kt and k15 == "settings:0.1" and kfh == 1 and k16 == "settings:0",
           f"{tgn[:3]} {k1} {k2} {kgo} {k3} {k4} {k5} {kw} {k6} {k7} {k8} {k9} {k10} {kt} {k11} {k11b} {k12} {kfs0} {kfm0} "
           f"{k13} {k14} {k15} {kfh} {k16}")
     mu.mem_write(sym["bt_pin"], bp0)
@@ -2907,11 +3028,11 @@ if "command" in sym and "accept_upload" in sym:
     tick(rd(G1), 10)
     call("groups_order"); call("prefs_apply"); call("ui_set_menu", 0); call("ui_home_button")   # (v62: the Lite again)
     call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0); kl = ustr(); klh = call("ui_wants_hold")
-    call("ui_sys_button"); klb = [b6gname(g_) for g_ in range(rd(sym["ngroups"]))]; call("ui_input", -1, 0, 0)
+    call("ui_sys_button"); klb = (mu.mem_read(sym["groups"] + 8, 1)[0], gfield(1, 4)); call("ui_input", -1, 0, 0)
     klbk = ustr(); call("ui_sys_button")
     check("app (v62): the Lite: no menu icon (the gear or the scenes after the name), no hold on Home's gear, Settings as before "
-          "(Buttons, no Menu), no Back stop", klbk == "settings:0" and kl in ("home:gear", "home:scenes") and klh == 0 and "Buttons" in klb and "Menu" not in klb,
-          f"{kl} {klh} {klb[:4]} {klbk}")
+          "(Footswitch Lights, the buttons' rows), no Back stop", klbk == "settings:0" and kl in ("home:gear", "home:scenes")
+          and klh == 0 and klb == (17, sym["g_kb"]), f"{kl} {klh} {klb} {klbk}")
 
     # 8z. v73: the Light amp: its data in a NAM slot's last 4 KB (datawrite: tools/oslink.py light), used only with the
     # model it was made for; the Amp's Mode plays it (amp_light_run), Native without it (its label says so); a new

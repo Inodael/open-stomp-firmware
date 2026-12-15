@@ -81,5 +81,5 @@ cents, semitones or a list), as its author made them. Picking an installed effec
 ## Stereo
 
 An effect can be mono or stereo (the Modules page says which). A stereo one plays left and right apart while
-**Settings > Audio > Output** is **Stereo**, and has the block's **Output** row (Stereo or Mono), an OD/FX one too.
+**Settings > Sound > Output** is **Stereo**, and has the block's **Output** row (Stereo or Mono), an OD/FX one too.
 See [Stereo output](blocks.md#stereo-output).

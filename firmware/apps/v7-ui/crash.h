@@ -91,8 +91,11 @@ static void crash_draw(const struct crash_rec *r, const char *l1, const char *l2
     lcd_flush_sync();
 }
 
+static struct crash_rec crash_last;                        /* build 104: the one shown at start (Developer > Crash Log);
+                                                              build 105: or a hang saved since (the pedal went on) */
 static void crash_save(const struct crash_rec *r)
 {
+    crash_last = *r;
     if (!flash_ok || flash_busy || flash_erase_4k(CRASH_OFF)) return;   /* (v69: never in the middle of another flash
                                                                          command: shown, not saved) */
     flash_program(CRASH_OFF, r, sizeof *r);
@@ -142,17 +145,18 @@ static void hang_watch(const uint32_t *frame, uint32_t exc_return)
 /* At start: a saved record is shown until the edit knob is pressed, then erased. (Build 93: the knob's own pin,
  * bt_pin, which tiny_setup sets: build 92 read the Lite's pin, which floats low on the Tiny Stomp, so the screen there
  * never went away, and USB, started after it, never came up. noipa: tests.) */
+
 __attribute__((noipa)) static void crash_show_saved(void)
 {
-    static struct crash_rec r;
-    if (!flash_ok || flash_read(CRASH_OFF, &r, sizeof r) || r.magic != CRASH_MAGIC) return;
-    crash_draw(&r, "(saved from the last run)", "Press the edit knob to continue.");
+    if (!flash_ok || flash_read(CRASH_OFF, &crash_last, sizeof crash_last) || crash_last.magic != CRASH_MAGIC) { crash_last.magic = 0; return; }
+    crash_draw(&crash_last, "(saved from the last run)", "Press the edit knob to continue.");
     uint32_t port = bt_pin[BT_EDIT].port, bit = bt_pin[BT_EDIT].bit;
     while (!pin_low(port, bit)) { }                                     /* (released at start: wait for a press) */
     delay_ms(30);
     while (pin_low(port, bit)) { }
     flash_erase_4k(CRASH_OFF);
 }
+
 
 /* DSP overload (audio.c falls more than AUDIO_OVL_BLOCKS behind, then rests 50 ms): switch off the heaviest block
  * that is on (the NAM amp costs about half the budget; off blocks cost nothing once faded), and say so. One per

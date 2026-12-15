@@ -126,7 +126,8 @@ static volatile float rev_kv[5][4] = {{0.5f, 0.6f, 0.3f}, {0.5f, 20, 0.5f, 0.35f
 #define M_SLOT0  0
 #define M_USB    SLOT_COUNT
 #define M_COUNT  (M_USB + 1)
-#define OCRAM_BUF __attribute__((section(".ocram"), aligned(4)))   /* not hot: keep DTCM for DSP */
+#define OCRAM_BUF __attribute__((section(".ocram"), aligned(4)))   /* not hot: keep DTCM for DSP (zeroed at start since
+                                                                     build 109, like .bss) */
 static uint8_t rx_buf[UPLOAD_MAX] OCRAM_BUF;             /* uploads; also slot loads */
 static uint8_t usb_nam_image[NAM_IMAGE_MAX] OCRAM_BUF;
 static uint8_t usb_ir_image[IR_IMAGE_MAX] OCRAM_BUF;
@@ -521,10 +522,13 @@ static float pk_of(const float *x, int n, float m)
     return m;
 }
 static void mtr_up(int i, float v) { if (v > mtr_pk[i]) mtr_pk[i] = v; }
+#define RES_XIP     0x600C0000u                        /* the resource area in flash, read and run in place (app.ld RES) */
+#define RES_XIP_LEN 0x40000u
 #define SDRAM_CC __attribute__((section(".tuner.cc"), aligned(4)))   /* the CC map's tables: not zeroed (ccmap.h) */
 #define CC_G 32                                             /* entries: the global map, a preset's */
 #define CC_P 8
-struct ccent { uint8_t cc, lo, hi; int16_t t; };            /* t: the target (ccmap.h), -1: none */
+struct ccent { uint8_t cc, lo, hi, ch; int16_t t; };        /* t: the target (ccmap.h), -1: none; ch: 1..16, 0 the
+                                                              receive channel (build 104) */
 #define EXP_CC 128                                          /* v60: the expression pedal's slots A / B as CCs 128 / 129 */
 static int ccg_dirty;                                       /* the global map changed: save the settings */
 /* v54: opening the page by its button pair also starts it (1, as v52 / v53; 0: just the page, the pair again starts it) */
@@ -1062,7 +1066,7 @@ static void x_sync(void);                                  /* v58 (chain.h) */
  * a snapshot taken once the preset's model and IR have been picked (a missing slot moves the pick). */
 static struct preset pbuf OCRAM_BUF;
 static SDRAM_KEYS float key_default[NKEYS];
-static char preset_names[PRESET_COUNT][PRESET_NAME];
+static char preset_names[PRESET_COUNT][PRESET_NAME] OCRAM_BUF;
 static uint8_t preset_used[PRESET_COUNT];
 static int hw_model;                                       /* the unit config's "BOOT JME=n": 1 full Dual Stomp, 2 Lite,
                                                               3 Tiny Stomp */
@@ -1354,8 +1358,9 @@ static int xslot(int kind, const volatile float *v);
 
 /* ---- pedal settings (SYS page): not part of presets; saved by name in their own flash sector -------
  * charge_usb: charge while a computer is connected. Off = stock's rule (a computer pauses charging,
- * probably to stay inside a computer port's current limit). */
-static volatile float set_charge_usb = 0;
+ * probably to stay inside a computer port's current limit). On by default since build 114 (no trouble reported);
+ * a saved Off stays. */
+static volatile float set_charge_usb = 1;
 /* theme: 0..UI_THEMES-1 = ui_themes (all dark), UI_THEMES = Custom: colours tc[] as 0xRRGGBB (set over USB with
  * theme_color; 0 for a block colour = the block's own). Roles in struct ui_theme's order, then the 8 blocks. */
 #define TC_N 16
@@ -1367,7 +1372,7 @@ static const char *theme_label(int i) { return i >= 0 && i < UI_THEMES ? ui_them
 /* v62: Settings > Menu (the Tiny Stomp only: no HOME / SYS / SAVE / G-EQ). Holding the knob is Back there. Open the
  * menu: 0 the icon on Home and a hold on Home, 1 the icon only, 2 a hold only (always one of them: Settings is in it).
  * Footswitches in menus (away from Home): 0 as on Home, 1 left Back / right Home, 2 left Back / right a knob press. */
-static volatile float s_ko_menu = 0, s_ko_fs = 0;
+static volatile float s_ko_menu = 0, s_ko_fs = 0, s_ko_dbl = 1;   /* (build 111: a double press on Home: the menu) */
 /* Display */
 static volatile float s_name_size = 0, s_tiles = 0, s_bar = 1, s_dsp = 1, s_battery = 0, s_msg = 1;
 static volatile float s_edited_word = 0;                   /* v60g: Display > Edited mark */
@@ -1417,7 +1422,7 @@ static volatile float s_midi_ch = 0, s_midi_clock = 0, s_midi_out = 1, s_ble = 1
 static volatile float s_bt_audio = 1;                     /* v48c: Bluetooth audio to the outputs */
 static volatile float s_screen_share = 0;                 /* v64b: 'fbsum' / 'fb' answer (screen mirroring); off by default */
 
-#define LABELS(fn, ...) static const char *fn(int i) { static const char *const t[] = {__VA_ARGS__}; \
+#define LABELS(fn, ...) UI_COLD static const char *fn(int i) { static const char *const t[] = {__VA_ARGS__}; \
     return i >= 0 && i < (int)(sizeof t / sizeof t[0]) ? t[i] : "?"; }
 LABELS(lab_name_size, "Auto", "Large", "Medium")
 LABELS(lab_tiles, "Setting", "On / Off", "Name only")
@@ -1432,13 +1437,13 @@ LABELS(lab_module, "Open the page", "Switch on/off")
 LABELS(lab_boot, "Last used", "First saved", "None")
 LABELS(lab_rec, "Processed", "Dry (DI)", "Both (L/R)")
 LABELS(lab_out, "Mono", "Stereo")                          /* build 77 */
-LABELS(lab_ovl, "Off", "Lighten first", "Switch blocks off")   /* issue #49 (1: "On" before) */
+LABELS(lab_ovl, "Off\tNo action: blocks stay on, sound may drop out.", "Lighten first\tAmp to Fitted Filter, long Cabs shortened, then blocks off if needed.",
+       "Switch blocks off\tThe heaviest block goes off.")   /* issue #49 (1: "On" before) */
 LABELS(lab_ovl_lim, "80 %", "85 %", "88 %", "90 %", "92 %", "95 %")   /* build 101: ovl_lim_tab */
 LABELS(lab_grace_t, "0.5 s", "1 s", "1.5 s", "2 s", "3 s")            /* build 101: grace_tab */
 LABELS(lab_ovl_delay, "At once", "0.5 s", "1 s", "2 s", "3 s")        /* build 101: ovl_delay_tab */
 LABELS(lab_warn_t, "1 s", "2 s", "3 s", "5 s", "10 s")                /* build 101: warn_t_tab */
 LABELS(lab_low_bat, "Off", "5%", "10%", "20%")
-LABELS(lab_tun_out, "Dry signal (DI)", "Mute")
 LABELS(lab_fs_mode, "Presets", "Scenes", "Stomp", "Looper")
 LABELS(lab_loop_pos, "After the effects", "Before the effects")
 LABELS(lab_loop_via, "EQ + Mod buttons", "Footswitch cycle", "Both")
@@ -1451,7 +1456,7 @@ LABELS(lab_ko_fs, "As on Home", "Left: back, right: Home", "Left: back, right: p
 LABELS(lab_show_scn, "Always", "When the preset has them")
 LABELS(lab_lcd_whole, "Faster", "Whole frames")
 LABELS(lab_loop_keep, "On its page only", "Until switched off")   /* v52b */
-LABELS(lab_dr_via, "Start / stop drums", "Their blocks only")
+LABELS(lab_dr_via, "Drums", "Blocks only")
 LABELS(lab_dly_keep, "Take the tempo", "Keep saved time")
 LABELS(lab_tails, "Ring out", "Cut", "As before")          /* build 88 (#1) */  /* build 86 (the other: as before) */   /* v51 (the other: as v50, no wait) */
 static const char *lab_dr_pat(int i) { return drums_name(i); }
@@ -1464,14 +1469,6 @@ static const char *lab_bpm(int i)                          /* "120 BPM" */
     return b;
 }
 static const uint16_t tun_hold_tab[] = {500, 800, 1200};
-static const char *lab_hz(int i)                           /* "440 Hz" */
-{
-    static char t[2][12];
-    static unsigned k;
-    char *b = t[k++ & 1];
-    put(fmt_u(b, (uint32_t)(i < 0 ? 0 : i)), " Hz");
-    return b;
-}
 static const char *lab_midi_ch(int i)                      /* "All channels", "Channel 1".. */
 {
     static char t[2][12];
@@ -1516,7 +1513,6 @@ static const char *lab_fs(int i)                           /* 0 / 1 presets, 2 +
     return t;
 }
 static const char *act_reset(int run);
-static const char *act_drums(int run);
 /* v56: Settings > Buttons: what each button, or buttons pressed together, does (buttons.h). Button bits: HOME 0, SYS 1,
  * SAVE 2, G-EQ 3, the module buttons 4..11 (Gate .. Reverb; = BT_HOME + bit). Each action has one set of buttons (0:
  * none), a setting; the defaults are the stock layout (and v46 / v51's pairs). */
@@ -1531,8 +1527,7 @@ static const char *act_drums(int run);
 enum { BA_BACK, BA_SET, BA_SAVE, BA_GEQ, BA_HOME, BA_LOOPER, BA_DRUMS, BA_TUNER, BA_TAP, BA_PPREV, BA_PNEXT, BA_SPREV,
        BA_SNEXT, BA_FSMODE, BA_MIXER, BA_BLK0, BA_ON0 = BA_BLK0 + 8, BA_N = BA_ON0 + 8 };   /* (build 92: + Mixer) */
 static volatile float bmap[BA_N] SDRAM_BTN;                /* (bind_init: the defaults, before settings_defaults) */
-static volatile float s_set_order = 0;                    /* v56: Settings' groups: 0 most used first, 1 as before v56 */
-LABELS(lab_set_order, "Most used first", "As before")
+static volatile float s_set_order = 0;                    /* Settings' home (build 104): 0 cards, 1 a list (before: the order) */
 LABELS(lab_fs_col, "Yellow", "Blue", "White", "Light blue", "Warm white")   /* v57 (lights.h fs_pal) */
 LABELS(lab_fs_colmode, "By mode", "Yellow (as before)")
 LABELS(lab_fs_bright, "Full", "Half", "Low")
@@ -1550,122 +1545,24 @@ BIND_FN(30)
 _Static_assert(BA_N == 31, "one act_bind function per action");
 static const char *act_bind_reset(int run);
 #define BROW(name, i) {name, 0, 0, 0, 0, UI_ACTION, 0, act_bind##i}
-static const struct ui_param g_display[] = {
-    {"Theme", &set_theme, 0, UI_THEMES, 1, UI_LIST, 0, theme_label},
-    {"Preset name size", &s_name_size, 0, 2, 1, UI_LIST, 0, lab_name_size},
-    {"Chain tiles show", &s_tiles, 0, 2, 1, UI_LIST, 0, lab_tiles},
-    {"Footswitch bar", &s_bar, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"DSP load", &s_dsp, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Battery", &s_battery, 0, 3, 1, UI_LIST, 0, lab_battery},
-    {"Edited mark", &s_edited_word, 0, 1, 1, UI_LIST, 0, lab_edited},
-    {"Message time", &s_msg, 0, 3, 1, UI_LIST, 0, lab_msg},
-    {"Scenes on Home", &s_show_scn, 0, 1, 1, UI_LIST, 0, lab_show_scn},
-    {"Screen updates", &s_lcd_whole, 0, 1, 1, UI_LIST, 0, lab_lcd_whole},   /* v44: Faster = before v44 (lines on fast turns) */
-    {"CPU data cache", &s_dcache, 0, 1, 1, UI_ONOFF, 0, 0},   /* (a way back on the pedal itself, if USB misbehaves) */
-    {"Settings order", &s_set_order, 0, 1, 1, UI_LIST, 0, lab_set_order},   /* v56 (As before: v55's) */
-    {"Level meters", &s_meters, 0, 1, 1, UI_ONOFF, 0, 0},  /* build 92 (#19) */
-};
-static const struct ui_param g_controls[] = {
-    {"Knob direction", &s_knob_rev, 0, 1, 1, UI_LIST, 0, lab_dir},
-    {"Fast turning", &s_accel, 0, 2, 1, UI_LIST, 0, lab_accel},
-    {"Hold to move a block", &s_hold, 0, 4, 1, UI_LIST, 0, lab_hold},
-    {"Preset list loads", &s_list_load, 0, 1, 1, UI_LIST, 0, lab_list_load},
-    {"List settings", &s_list_hold, 0, 1, 1, UI_LIST, 0, lab_list_rows},   /* v43: amp / IR model, types, ... */
-};
-/* v57: Settings > Footswitch lights (lights.h; Lights: from Footswitches) */
-static const struct ui_param g_fslights[] = {
-    {"Lights", &s_fs_lights, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Colours", &s_fs_colmode, 0, 1, 1, UI_LIST, 0, lab_fs_colmode},
-    {"Presets colour", &s_fsc[0], 0, FS_COLOURS - 1, 1, UI_LIST, 0, lab_fs_col},
-    {"Scenes colour", &s_fsc[1], 0, FS_COLOURS - 1, 1, UI_LIST, 0, lab_fs_col},
-    {"Stomp colour", &s_fsc[2], 0, FS_COLOURS - 1, 1, UI_LIST, 0, lab_fs_col},
-    {"Looper colour", &s_fsc[3], 0, FS_COLOURS - 1, 1, UI_LIST, 0, lab_fs_col},
-    {"Looper lights", &s_fs_loopc, 0, 1, 1, UI_LIST, 0, lab_fs_loopc},
-    {"Tuner lights", &s_fs_tunc, 0, 1, 1, UI_LIST, 0, lab_fs_tunc},
-    {"Brightness", &s_fs_bright, 0, 2, 1, UI_LIST, 0, lab_fs_bright},
-    {"Unlit lights", &s_fs_dim, 0, 1, 1, UI_LIST, 0, lab_fs_dim},
-};
-/* v56: Settings > Buttons: press a row, then the button(s) for it (Module buttons: from Controls) */
-static const struct ui_param g_buttons[] = {
-    BROW("Back", 0), BROW("Settings", 1), BROW("Save", 2), BROW("Global EQ", 3), BROW("Home page", 4),
-    BROW("Looper", 5), BROW("Drums", 6), BROW("Tuner", 7), BROW("Tap tempo", 8),
-    BROW("Previous preset", 9), BROW("Next preset", 10), BROW("Previous scene", 11), BROW("Next scene", 12),
-    BROW("Footswitch mode", 13), BROW("Mixer", 14),        /* (build 92: Mixer) */
-    {"Block buttons", &s_module, 0, 1, 1, UI_LIST, 0, lab_module},
-    BROW("Gate page", 15), BROW("OD/FX page", 16), BROW("Amp page", 17), BROW("Cab page", 18),
-    BROW("EQ page", 19), BROW("Mod page", 20), BROW("Delay page", 21), BROW("Reverb page", 22),
-    BROW("Gate on/off", 23), BROW("OD/FX on/off", 24), BROW("Amp on/off", 25), BROW("Cab on/off", 26),
-    BROW("EQ on/off", 27), BROW("Mod on/off", 28), BROW("Delay on/off", 29), BROW("Reverb on/off", 30),
-    {"Reset the buttons", 0, 0, 0, 0, UI_ACTION, 0, act_bind_reset},
-};
-static const struct ui_param g_footswitch[] = {
-    {"Mode", &s_fs_mode, 0, 3, 1, UI_LIST, 0, lab_fs_mode},
-    {"Tap both", &s_both_tap, 0, 2, 1, UI_LIST, 0, lab_both},
-    {"Hold both", &s_both_hold, 0, 2, 1, UI_LIST, 0, lab_both},
-    {"Hold time", &s_tun_hold, 0, 2, 1, UI_LIST, 0, lab_tun_hold},
-    {"Cycle: Presets", &s_cyc_pre, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Cycle: Scenes", &s_cyc_scn, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Cycle: Stomp", &s_cyc_stomp, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Looper", &s_loop_via, 0, 2, 1, UI_LIST, 0, lab_loop_via},   /* v46b */
-    {"After a preset: Scenes", &s_jump_scn, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Stomp: left", &s_fs_l, 0, FS_LAST, 1, UI_LIST, 0, lab_fs},
-    {"Stomp: right", &s_fs_r, 0, FS_LAST, 1, UI_LIST, 0, lab_fs},
-    {"Wrap around", &s_wrap, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"At power-on", &s_boot_preset, 0, 2, 1, UI_LIST, 0, lab_boot},
-};
-static const struct ui_param g_audio[] = {
-    {"Input trim", &s_in_trim, -12, 12, 1, UI_DB, 0, 0},
-    {"Overload protection", &s_ovl, 0, 2, 1, UI_LIST, 0, lab_ovl},   /* issue #49: Off, Lighten first, Switch blocks off */
-    {"Protection: act after", &s_ovl_delay, 0, 4, 1, UI_LIST, 0, lab_ovl_delay},   /* build 101 */
-    {"DSP limit warning", &s_ovl_warn, 0, 1, 1, UI_ONOFF, 0, 0},       /* issue #49 */
-    {"Warning: after", &s_warn_t, 0, 4, 1, UI_LIST, 0, lab_warn_t},  /* build 101 */
-    {"Pedal sound to outputs", &s_monitor, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Output", &s_out_stereo, 0, 1, 1, UI_LIST, 0, lab_out},   /* build 77 */
-};
-static const struct ui_param g_usb[] = {
-    {"Record", &s_rec_src, 0, 2, 1, UI_LIST, 0, lab_rec},
-    {"Record level", &s_rec_db, -12, 12, 1, UI_DB, 0, 0},
-    {"Playback level", &s_play, 0, 1, 0.05f, UI_PCT, 0, 0},
-    {"Playback follows knob", &s_play_knob, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Screen sharing", &s_screen_share, 0, 1, 1, UI_ONOFF, 0, 0},
-};
-static const struct ui_param g_power[] = {
-    {"Charge from computer", &set_charge_usb, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Low battery warning", &s_low_bat, 0, 3, 1, UI_LIST, 0, lab_low_bat},
-};
-static const struct ui_param g_looper[] = {                /* v45 */
-    {"Position", &s_loop_pos, 0, 1, 1, UI_LIST, 0, lab_loop_pos},
-    {"After recording", &s_loop_after, 0, 1, 1, UI_LIST, 0, lab_loop_after},
-    {"Loop level", &s_loop_level, -12, 6, 1, UI_DB, 0, 0},
-    {"Buttons open the page", &s_loop_page, 0, 1, 1, UI_ONOFF, 0, 0},   /* v52 (off: EQ + Mod just switch, v46) */
-    {"Footswitches", &s_loop_keep, 0, 1, 1, UI_LIST, 0, lab_loop_keep},  /* v52b: Looper mode with the page */
-    {"Start on opening", &s_loop_start, 0, 1, 1, UI_ONOFF, 0, 0},       /* v54 (on: as v52 / v53) */
-};
-static const struct ui_param g_drums[] = {                 /* v51 */
-    {"Drums", 0, 0, 0, 0, UI_ACTION, 0, act_drums},
-    {"Pattern", &s_dr_pat, 0, DRUMS_PATTERNS - 1, 1, UI_LIST, 0, lab_dr_pat},
-    {"Tempo", &s_dr_bpm, 40, 240, 1, UI_LIST, 0, lab_bpm},
-    {"Level", &s_dr_level, -24, 6, 1, UI_DB, 0, 0},
-    {"Tempo follows tap", &s_dr_tap, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Delay + Reverb buttons", &s_dr_via, 0, 1, 1, UI_LIST, 0, lab_dr_via},
-    {"Buttons open the page", &s_dr_page, 0, 1, 1, UI_ONOFF, 0, 0},     /* v52 (off: they just start / stop, v51) */
-    {"Start on opening", &s_dr_start, 0, 1, 1, UI_ONOFF, 0, 0},         /* v54 (on: as v52 / v53) */
-};
 /* v52: the Looper and Drums pages (EQ + Mod, Delay + Reverb): On / Off = Looper mode / the drums playing (pages_sync),
  * a status panel, then the settings used while playing */
 static const struct ui_param p_looper[] = {
     {"Loop level", &s_loop_level, -12, 6, 1, UI_DB, 0, 0},
     {"Position", &s_loop_pos, 0, 1, 1, UI_LIST, 0, lab_loop_pos},
     {"After recording", &s_loop_after, 0, 1, 1, UI_LIST, 0, lab_loop_after},
+    {"Footswitches", &s_loop_keep, 0, 1, 1, UI_LIST, 0, lab_loop_keep},   /* (build 104: from Settings > Looper) */
+    {"Start on opening", &s_loop_start, 0, 1, 1, UI_ONOFF, 0, 0},
 };
-static const struct ui_block looper_page = {"Looper", &s_loop_on, p_looper, 3, RGB565(110, 220, 140), 0, 0, 0, UI_PANEL_LOOPER, 0};
+static const struct ui_block looper_page = {"Looper", &s_loop_on, p_looper, 5, RGB565(110, 220, 140), 0, 0, 0, UI_PANEL_LOOPER, 0};
 static const struct ui_param p_drums[] = {
     {"Pattern", &s_dr_pat, 0, DRUMS_PATTERNS - 1, 1, UI_LIST, 0, lab_dr_pat},
     {"Tempo", &s_dr_bpm, 40, 240, 1, UI_LIST, 0, lab_bpm},
     {"Level", &s_dr_level, -24, 6, 1, UI_DB, 0, 0},
     {"Tempo follows tap", &s_dr_tap, 0, 1, 1, UI_ONOFF, 0, 0},
+    {"Start on opening", &s_dr_start, 0, 1, 1, UI_ONOFF, 0, 0},   /* (build 104: from Settings > Drums) */
 };
-static const struct ui_block drums_page = {"Drums", &s_dr_run, p_drums, 4, RGB565(250, 120, 190), 0, 0, 0, UI_PANEL_DRUMS, 0};
+static const struct ui_block drums_page = {"Drums", &s_dr_run, p_drums, 5, RGB565(250, 120, 190), 0, 0, 0, UI_PANEL_DRUMS, 0};
 /* build 92 (#19): the Mixer: a page (Settings > Mixer, a button, the Tiny Stomp's menu) of the levels that are not the
  * master knob's, each with a meter (Level meters on: mixer_mtr). This preset is a preset key, the rest settings; the
  * others stay in their own groups too. */
@@ -1679,42 +1576,12 @@ static const struct ui_param p_mixer[] = {
 };
 static const int8_t mixer_mtr[] = {UI_MTR_OUT, UI_MTR_OUT, UI_MTR_PLAY, UI_MTR_LOOP, UI_MTR_DRUMS, -1};
 static const struct ui_block mixer_page = {"Mixer", 0, p_mixer, 6, 0, 0, 0, 0, 0, 0};
-static const struct ui_param g_tuner[] = {
-    {"Output while tuning", &s_tun_out, 0, 1, 1, UI_LIST, 0, lab_tun_out},
-    {"Reference A4", &s_tun_ref, 430, 450, 1, UI_LIST, 0, lab_hz},
-};
-static const struct ui_param g_midi[] = {
-    {"Receive on", &s_midi_ch, 0, 16, 1, UI_LIST, 0, lab_midi_ch},
-    {"Clock sets the tempo", &s_midi_clock, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Delays at a load", &s_dly_keep, 0, 1, 1, UI_LIST, 0, lab_dly_keep},   /* build 86 */
-    {"Send the pedal's changes", &s_midi_out, 0, 1, 1, UI_ONOFF, 0, 0},
-};
-static const struct ui_param g_bt[] = {                    /* v49: its own group (v47..48: Bluetooth was in MIDI) */
-    {"Bluetooth", &s_ble, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Bluetooth audio", &s_bt_audio, 0, 1, 1, UI_ONOFF, 0, 0},
-};
-static const struct ui_param g_reset[] = {{"Reset all settings", 0, 0, 0, 0, UI_ACTION, 0, act_reset}};
 /* v55: Settings > MIDI CCs: MIDI learn, Learn into, then the assignments (ccmap.h fills them in) */
 static volatile float s_cc_into = 0;
 LABELS(lab_cc_into, "Global", "This preset")
 static const char *act_cc_learn(int run);
-#define CC_ROW0 2
-static struct ui_param cc_rows[CC_ROW0 + CC_G + CC_P] SDRAM_CC;   /* (DTCM and OCRAM are full; filled by cc_rows_build) */
-#define GRP(name, p) {name, p, sizeof p / sizeof p[0], 0}
-/* v58: Settings > Chain (chain.h) */
-static const struct ui_param g_chain[] = {                  /* (v59: the preset's chain: the Preset page) */
-    {"Overload guard", &s_ovl_guard, 0, 1, 1, UI_ONOFF, 0, 0},
-    {"Guard: limit", &s_ovl_lim, 0, 5, 1, UI_LIST, 0, lab_ovl_lim},   /* build 101 */
-    {"Overload: wait after switch", &s_ovl_grace, 0, 1, 1, UI_ONOFF, 0, 0},   /* v59g (off: as before) */
-    {"Wait: length", &s_grace_t, 0, 4, 1, UI_LIST, 0, lab_grace_t},  /* build 101 */
-    {"Wah in fixed chains", &s_wah_fixed, 0, 1, 1, UI_ONOFF, 0, 0},   /* v60e (off: the eight, as before) */
-    {"Tails across presets", &s_tails, 0, 2, 1, UI_LIST, 0, lab_tails},   /* build 88 (#1; As before: v59e..87) */
-};
-/* v73: Settings > Amp and Cab: what a new preset, or an Amp or Cab added to a chain, starts with */
-static const struct ui_param g_ampcab[] = {
-    {"New Amp: Engine", &s_def_amp, 0, 1, 1, UI_LIST, 0, amp_def_label},
-    {"New Cab: Length", &s_def_cab, 0, CAB_LENS - 1, 1, UI_LIST, 0, cab_len_label},
-};
+#define CC_IN_FIXED 11                                     /* build 104: MIDI > Incoming: the fixed jobs' rows, then the map's */
+static struct ui_param cc_rows[CC_IN_FIXED + 1 + CC_G + CC_P] SDRAM_CC;   /* (DTCM and OCRAM are full; cc_rows_build) */
 /* v60: Settings > Expression pedal (expr.h): the full Dual Stomp's pedal and its button. Pedal: Auto = only on that
  * model (the unit's "BOOT JME=1"), Off (ignored, as before v60), On. Slot: A / B (the button switches; unmapped, A is
  * a volume pedal, B the Wah block's position, v60e). Its ends: raw 12-bit ADC readings (the defaults: the unit measured 2026-12-09, a little
@@ -1761,7 +1628,7 @@ static const struct ui_param g_preset[] = {
     {"Save / rename", 0, 0, 0, 0, UI_ACTION, 0, act_pp_save},
     {"Delete preset", 0, 0, 0, 0, UI_ACTION, 0, act_pp_delete},   /* v60e */
 };
-static const struct ui_group preset_page[] = {{"Preset", g_preset, sizeof g_preset / sizeof g_preset[0], 0}};
+static const struct ui_group preset_page[] = {{"Preset", g_preset, sizeof g_preset / sizeof g_preset[0], 0, 0, 0, 0, 0, 0}};
 /* v62: the menu (knob only: the Tiny Stomp): what HOME / SYS / G-EQ and the button pairs reach on the Lite (v62b: the
  * menu icon left of the preset name; SAVE is the gear's Save / rename).
  * A row picked: menu_go = 1 + the row; the main loop closes the menu, then does it (menu_do). */
@@ -1775,27 +1642,378 @@ static const struct ui_param g_menu[] = {
     {"Looper", 0, 0, 0, 0, UI_ACTION, 0, act_menu4}, {"Drums", 0, 0, 0, 0, UI_ACTION, 0, act_menu5},
     {"Mixer", 0, 0, 0, 0, UI_ACTION, 0, act_menu6},
 };
-static const struct ui_group menu_page[] = {{"Menu", g_menu, sizeof g_menu / sizeof g_menu[0], 0}};
-static const struct ui_param g_menuset[] = {                /* Settings > Menu (the Tiny Stomp) */
-    {"Open the menu", &s_ko_menu, 0, 2, 1, UI_LIST, 0, lab_ko_menu},
-    {"Footswitches in menus", &s_ko_fs, 0, 2, 1, UI_LIST, 0, lab_ko_fs},
+static const struct ui_group menu_page[] = {{"Menu", g_menu, sizeof g_menu / sizeof g_menu[0], 0, 0, 0, 0, 0, 0}};
+/* ---- Settings (build 104, the Settings overhaul): a home of cards (the groups with an icon), each a page of sections
+ * (UI_HEAD), rows and a help line per row; rows that open sub-pages (UI_GO). The tables are read-only data (the
+ * resource area); their functions UI_COLD (they run from flash). groups[] is the shown copy: rows that vary (Incoming,
+ * Expression pedal), the model's (the Tiny Stomp has no buttons or lights), the CC editor's title. */
+#include "icons.h"
+enum { GR_FS, GR_KB, GR_SOUND, GR_MIXER, GR_DSP, GR_LOOK, GR_MIDI, GR_USBBT, GR_POWER, GR_EXP, GR_INFO, GR_DEV,   /* cards */
+       GR_FSL, GR_CYCLE, GR_BTN, GR_BTNP, GR_BTNO, GR_GEQ, GR_IN, GR_CCED, GR_OUT, GR_MON, GR_INFOP, GR_PINS, GR_FIND,
+       GR_CTRL, GR_AUDIO, GR_BATT, GR_CRASH, GR_ADV, NGROUPS };
+#define HEAD(t)       {t, 0, 0, 0, 0, UI_HEAD, 0, 0}
+#define GO(t, g, lab) {t, 0, g, 0, 0, UI_GO, 0, lab}
+#define ACT(t, f)     {t, 0, 0, 0, 0, UI_ACTION, 0, f}
+#define SW(t, v)      {t, v, 0, 1, 1, UI_ONOFF, 0, 0}
+#define LST(t, v, hi, lab) {t, v, 0, hi, 1, UI_LIST, 0, lab}
+#define DEP(t, v, hi, lab) {t, v, 0, hi, 1, UI_LIST, UI_DEP, lab}
+UI_COLD static const char *lab_cycle(int k)               /* "Presets, Scenes, Stomp" */
+{
+    static char t[40];
+    char *o = t;
+    static const char *const nm[3] = {"Presets", "Scenes", "Stomp"};
+    volatile float *v[3] = {&s_cyc_pre, &s_cyc_scn, &s_cyc_stomp};
+    (void)k;
+    for (int i = 0; i < 3; i++) if (*v[i] > 0.5f) { if (o != t) o = put(o, ", "); o = put(o, nm[i]); }
+    if (o == t) put(o, "None");
+    if (*v[0] > 0.5f && *v[1] > 0.5f && *v[2] > 0.5f) put(t, "All three");   /* (build 105: fits) */
+    return t;
+}
+UI_COLD static const char *lab_fsl(int k) { (void)k; return s_fs_lights < 0.5f ? "Off" : s_fs_colmode < 0.5f ? "On, by mode" : "On, yellow"; }
+UI_COLD static const char *lab_geq(int k) { (void)k; return geq_on > 0.5f ? "On" : "Off"; }
+static const struct ui_param g_fs[] = {
+    HEAD("Modes"), LST("Mode", &s_fs_mode, 3, lab_fs_mode), GO("Mode Cycle", GR_CYCLE, lab_cycle),
+    LST("Looper Mode", &s_loop_via, 2, lab_loop_via),
+    HEAD("Stomp Mode"), LST("Left Footswitch", &s_fs_l, FS_LAST, lab_fs), LST("Right Footswitch", &s_fs_r, FS_LAST, lab_fs),
+    HEAD("Both Footswitches"), LST("Tap Both", &s_both_tap, 2, lab_both), LST("Hold Both", &s_both_hold, 2, lab_both),
+    LST("Hold Time", &s_tun_hold, 2, lab_tun_hold),
+    HEAD("Presets"), SW("Wrap Around", &s_wrap), SW("After a Preset: Scenes", &s_jump_scn),
+    LST("Preset at Power-On", &s_boot_preset, 2, lab_boot),
+    HEAD("Lights"), GO("Footswitch Lights", GR_FSL, lab_fsl),   /* (the last two: not on the Tiny Stomp) */
 };
-/* v56: the most used first (Settings order: As before = v55's order, groups_old) */
-static const struct ui_group groups_def[] = {
-    GRP("Footswitches", g_footswitch), {"Mixer", 0, 0, &mixer_page},   /* (build 92 (#19): the Mixer, its page) */
-    GRP("Footswitch lights", g_fslights), GRP("Buttons", g_buttons), GRP("Chain", g_chain),
-    GRP("Amp and Cab", g_ampcab), {"Expression pedal", exp_rows, 6, 0}, GRP("Looper", g_looper), GRP("Drums", g_drums),
-    GRP("Tuner", g_tuner), {"Global EQ", 0, 0, &geq_block}, GRP("Display", g_display), GRP("Knob and lists", g_controls),
-    GRP("Audio", g_audio), GRP("MIDI", g_midi), {"MIDI CCs", cc_rows, CC_ROW0, 0}, GRP("Bluetooth", g_bt),
-    GRP("USB", g_usb), GRP("Power", g_power), {"Info", 0, 0, 0}, GRP("Reset all settings", g_reset),
-    GRP("Menu", g_menuset),                                /* v62: the Tiny Stomp only, after Footswitches (groups_order) */
+static const char *const h_fs[] = {
+    0, "What the footswitches do now.", "The modes tapping both goes through.", "How Looper mode is reached.",
+    0, "Its action in Stomp mode.", "Its action in Stomp mode.",
+    0, "Both footswitches tapped together.", "Both footswitches held.", "How long a hold is.",
+    0, "From the last preset to the first.", "Footswitches on Scenes after a preset loads.", "The preset loaded at start.",
+    0, "Colours, brightness, unlit lights.",
 };
-#define NGROUPS (sizeof groups_def / sizeof groups_def[0])
-static const uint8_t groups_old[NGROUPS] = {11, 12, 3, 6, 0, 2, 9, 13, 10, 17, 16, 14, 15, 7, 8, 18, 4, 5, 1, 19, 20, 21};
-                                                           /* (v57: + Footswitch lights; v58: + Chain; v60: + Expression
-                                                              pedal; v73: + Amp and Cab; build 92: + Mixer) */
-static int ngroups;                                        /* as shown (v60: Expression pedal only where there is one) */
-static struct ui_group groups[NGROUPS];                    /* (as shown: v55: the MIDI CCs group's rows vary) */
+static const struct ui_param g_cycle[] = {
+    HEAD("In the Cycle"), SW("Presets", &s_cyc_pre), SW("Scenes", &s_cyc_scn), SW("Stomp", &s_cyc_stomp),
+};
+static const char *const h_cycle[] = {0, "Previous / next preset.", "Previous / next scene.", "The footswitches' own actions."};
+static const struct ui_param g_fsl[] = {
+    HEAD("Lights"), SW("Lights", &s_fs_lights), LST("Brightness", &s_fs_bright, 2, lab_fs_bright),
+    LST("Unlit Lights", &s_fs_dim, 1, lab_fs_dim),
+    HEAD("Colours"), LST("Colours", &s_fs_colmode, 1, lab_fs_colmode),
+    {"Presets", &s_fsc[0], 0, FS_COLOURS - 1, 1, UI_LIST, UI_DEPN, lab_fs_col},
+    {"Scenes", &s_fsc[1], 0, FS_COLOURS - 1, 1, UI_LIST, UI_DEPN, lab_fs_col},
+    {"Stomp", &s_fsc[2], 0, FS_COLOURS - 1, 1, UI_LIST, UI_DEPN, lab_fs_col},
+    {"Looper", &s_fsc[3], 0, FS_COLOURS - 1, 1, UI_LIST, UI_DEPN, lab_fs_col},
+    HEAD("Looper and Tuner"), LST("Looper Lights", &s_fs_loopc, 1, lab_fs_loopc), LST("Tuner Lights", &s_fs_tunc, 1, lab_fs_tunc),
+};
+static const char *const h_fsl[] = {
+    0, "The footswitch lights on or off.", "How bright a lit one is.", "Unlit ones: off, or dimly lit.",
+    0, "By mode: a colour per footswitch mode.", "The colour in Presets mode.", "The colour in Scenes mode.",
+    "The colour in Stomp mode.", "The colour in Looper mode.",
+    0, "The mode's colour, or by the looper's state.", "Yellow, or a colour by the tuning.",
+};
+static const struct ui_param g_kb[] = {
+    HEAD("Knob"), LST("Direction", &s_knob_rev, 1, lab_dir), LST("Fast Turning", &s_accel, 2, lab_accel),
+    LST("Hold to Move a Block", &s_hold, 4, lab_hold),
+    HEAD("Lists"), LST("Preset List Loads", &s_list_load, 1, lab_list_load), LST("List Settings", &s_list_hold, 1, lab_list_rows),
+    HEAD("Buttons"), LST("Block Buttons", &s_module, 1, lab_module), GO("Button Shortcuts", GR_BTN, 0),
+    ACT("Reset the Buttons", act_bind_reset),
+    HEAD("Looper and Drums Buttons"), SW("EQ + Mod: Looper Page", &s_loop_page),
+    LST("Delay + Reverb Buttons", &s_dr_via, 1, lab_dr_via), SW("Delay + Reverb: Drums Page", &s_dr_page),
+};
+static const char *const h_kb[] = {
+    0, "Which way turning goes.", "Fast turns while editing go further.", "Hold the knob on a block to move it.",
+    0, "Turning the preset list loads at once, or not.", "A press opens the list, or edits in place.",
+    0, "A block button opens its page, or switches it.", "Button assignments for pages and actions.",
+    "The buttons as they came.",
+    0, "EQ + Mod open the Looper page, or just switch it.", "Start / stop the drums, or their blocks only.",
+    "Delay + Reverb open the Drums page, or just switch.",
+};
+static const struct ui_param g_kb_tiny[] = {   /* the Tiny Stomp: no buttons; its menu instead */
+    HEAD("Knob"), LST("Direction", &s_knob_rev, 1, lab_dir), LST("Fast Turning", &s_accel, 2, lab_accel),
+    LST("Hold to Move a Block", &s_hold, 4, lab_hold),
+    HEAD("Lists"), LST("Preset List Loads", &s_list_load, 1, lab_list_load), LST("List Settings", &s_list_hold, 1, lab_list_rows),
+    HEAD("Menu"), LST("Open the Menu", &s_ko_menu, 2, lab_ko_menu), SW("Double Press Opens It", &s_ko_dbl),
+    LST("Footswitches in Menus", &s_ko_fs, 2, lab_ko_fs),
+};
+static const char *const h_kb_tiny[] = {
+    0, "Which way turning goes.", "Fast turns while editing go further.", "Hold the knob on a block to move it.",
+    0, "Turning the preset list loads at once, or not.", "A press opens the list, or edits in place.",
+    0, "The menu icon on Home, a hold on Home, or both.", "Press the knob twice fast on Home.",
+    "What the footswitches do in menus.",
+};
+static const char *const h_btn[] = {   /* (one line for every shortcut row: the headings get it too, unseen) */
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
+    "Press, then press the button or pair for it.", "The buttons that open each block's page.",
+    "The buttons that switch each block.",
+};
+static const struct ui_param g_btn[] = {
+    HEAD("Pages"), BROW("Settings", 1), BROW("Global EQ", 3), BROW("Mixer", 14), BROW("Home Page", 4), BROW("Looper", 5),
+    BROW("Drums", 6),
+    HEAD("Tools"), BROW("Tuner", 7), BROW("Tap Tempo", 8), BROW("Back", 0), BROW("Save", 2),
+    HEAD("Presets and Scenes"), BROW("Previous Preset", 9), BROW("Next Preset", 10), BROW("Previous Scene", 11),
+    BROW("Next Scene", 12), BROW("Footswitch Mode", 13),
+    HEAD("Blocks"), GO("Block Pages", GR_BTNP, 0), GO("Block On/Off", GR_BTNO, 0),
+};
+static const struct ui_param g_btnp[] = {
+    HEAD("Open the Page"), BROW("Gate", 15), BROW("OD/FX", 16), BROW("Amp", 17), BROW("Cab", 18), BROW("EQ", 19),
+    BROW("Mod", 20), BROW("Delay", 21), BROW("Reverb", 22),
+};
+static const struct ui_param g_btno[] = {
+    HEAD("Switch On / Off"), BROW("Gate", 23), BROW("OD/FX", 24), BROW("Amp", 25), BROW("Cab", 26), BROW("EQ", 27),
+    BROW("Mod", 28), BROW("Delay", 29), BROW("Reverb", 30),
+};
+static const struct ui_param g_sound[] = {
+    HEAD("Input and Output"), {"Input Trim", &s_in_trim, -12, 12, 1, UI_DB, 0, 0}, LST("Output", &s_out_stereo, 1, lab_out),
+    SW("Pedal Sound to Outputs", &s_monitor),
+    HEAD("Global EQ"), GO("Global EQ", GR_GEQ, lab_geq),
+    HEAD("Defaults"), LST("New Amp Engine", &s_def_amp, 1, amp_def_label), LST("New Cab Length", &s_def_cab, CAB_LENS - 1, cab_len_label),
+    HEAD("Presets and Chains"), LST("Tails Across Presets", &s_tails, 2, lab_tails), SW("Wah in Fixed Chains", &s_wah_fixed),
+    LST("Delays at a Load", &s_dly_keep, 1, lab_dly_keep),
+};
+static const char *const h_sound[] = {
+    0, "The input's level, before everything.", "Mono, or stereo out of both outputs.", "Off: only USB gets the sound.",
+    0, "The output EQ for all presets.",
+    0, "What a new Amp starts with.", "What a new Cab starts with.",
+    0, "Delay and reverb tails on a preset change.", "Fixed chains get a Wah block.",
+    "Delays take the tempo, or keep their saved time.",
+};
+static const struct ui_param g_dsp[] = {
+    HEAD("Protection"), LST("Overload Protection", &s_ovl, 2, lab_ovl), DEP("Act After", &s_ovl_delay, 4, lab_ovl_delay),
+    SW("Wait After Switch", &s_ovl_grace), DEP("Wait Length", &s_grace_t, 4, lab_grace_t),
+    HEAD("Warning"), SW("DSP Limit Warning", &s_ovl_warn), DEP("Warn After", &s_warn_t, 4, lab_warn_t),
+    HEAD("Guard"), SW("Overload Guard", &s_ovl_guard), DEP("Guard Limit", &s_ovl_lim, 5, lab_ovl_lim),
+    HEAD("Display"), SW("DSP Load in Top Bar", &s_dsp),
+};
+static const char *const h_dsp[] = {
+    0, "Action when DSP load is too high.", "How long it waits before acting.", "No action just after a preset change.",
+    "How long that wait is.",
+    0, "A message when the load nears the limit.", "How long it stays near it first.",
+    0, "Keeps blocks off that would go over the limit.", "The load the guard keeps under.",
+    0, "The DSP load at the top of every page.",
+};
+static const struct ui_param g_look[] = {
+    HEAD("Look"), {"Theme", &set_theme, 0, UI_THEMES, 1, UI_LIST, 0, theme_label}, LST("Preset Name Size", &s_name_size, 2, lab_name_size),
+    LST("Edited Mark", &s_edited_word, 1, lab_edited), LST("Chain Tiles Show", &s_tiles, 2, lab_tiles),
+    LST("Scenes on Home", &s_show_scn, 1, lab_show_scn), SW("Level Meters", &s_meters),
+    HEAD("Top Bar"), SW("DSP Load", &s_dsp), LST("Battery", &s_battery, 3, lab_battery), SW("Footswitch Bar", &s_bar),
+    HEAD("Messages"), LST("Message Time", &s_msg, 3, lab_msg),
+};
+static const char *const h_look[] = {
+    0, "Colour theme. Previews as you turn.", "The preset name on Home.", "How an edited preset is marked.",
+    "What the chain tiles show.", "The scene boxes by the preset name.", "Level meters on Home, pages, the Mixer.",
+    0, "The DSP load at the top.", "The battery at the top.", "Home's footswitch bar.",
+    0, "How long messages stay.",
+};
+/* MIDI (build 104): what goes out, and which ports, as switches; stored packed (midi_send, midi_ports: midi_masks) */
+static volatile float s_midi_tx = 0, s_pc_off = 0;
+static volatile float s_mo[7] = {1, 1, 1, 1, 0, 0, 1};    /* preset, scene, block, tuner, tap, clock, mapped */
+static volatile float s_mport[3] = {1, 1, 0};             /* USB MIDI, Bluetooth MIDI, MIDI thru */
+static volatile float s_mo_mask = 79, s_mport_mask = 3;
+enum { MO_PC, MO_SCENE, MO_BLOCK, MO_TUNER, MO_TAP, MO_CLOCK, MO_CC };
+/* MIDI out (v41): what the pedal changed, as a controller would send it (the same numbers MIDI in understands) */
+#define MIDI_CC_LOOP   60                                  /* v45: 60 rec / play / dub, 61 stop / play, 62 undo, 63 clear */
+#define MIDI_CC_TAP    64
+#define MIDI_CC_TUNER  68
+#define MIDI_CC_SCENE  69                                  /* value 0..3: scene 1..4 (as Helix's snapshots) */
+#define MIDI_CC_PREV   71
+#define MIDI_CC_NEXT   72
+#define MIDI_CC_BLOCK  80                                  /* 80..87: the blocks in chain order */
+static void midi_send_ch(int k, int ch, uint8_t st, uint8_t d1, uint8_t d2);   /* (below) */
+#define midi_send(k, st, d1, d2) midi_send_ch(k, 0, st, d1, d2)
+
+UI_COLD static const char *lab_midi_tx(int i) { return i <= 0 ? "Receive channel" : lab_midi_ch(i); }
+LABELS(lab_pc_off, "PC 0 = Preset 1", "PC 1 = Preset 1")
+LABELS(lab_mo_pc, "Off", "Program change")
+LABELS(lab_mo_scene, "Off", "CC 69")
+LABELS(lab_mo_block, "Off", "CC 80-87")
+LABELS(lab_mo_tuner, "Off", "CC 68")
+LABELS(lab_mo_tap, "Off", "CC 64")
+LABELS(lab_mo_clock, "Off", "Clock")
+LABELS(lab_mo_cc, "Off", "Their CC")
+static const char *act_cc_add(int run);
+UI_COLD static const char *lab_num(int i) { static char t[2][8]; static unsigned k; char *b = t[k++ & 1]; fmt_u(b, (uint32_t)(i < 0 ? 0 : i))[0] = 0; return b; }
+static const char *lab_in_n(int k);
+UI_COLD static const char *lab_out_n(int k)               /* "5 of 7 on" */
+{
+    static char t[16];
+    int n = 0;
+    (void)k;
+    for (int i = 0; i < 7; i++) n += s_mo[i] > 0.5f;
+    put(fmt_u(t, (uint32_t)n), " of 7 on");
+    return t;
+}
+static const struct ui_param g_midi[] = {
+    HEAD("Channels"), {"Receive On", &s_midi_ch, 0, 16, 1, UI_LIST, 0, lab_midi_ch}, {"Send On", &s_midi_tx, 0, 16, 1, UI_LIST, 0, lab_midi_tx},
+    HEAD("Messages"), GO("Incoming", GR_IN, lab_in_n), GO("Outgoing", GR_OUT, lab_out_n), GO("MIDI Monitor", GR_MON, 0),
+    HEAD("CC Mapping"), ACT("MIDI Learn", act_cc_learn), LST("Learn Into", &s_cc_into, 1, lab_cc_into), ACT("Add Mapping", act_cc_add),
+    HEAD("Program Change"), LST("PC Offset", &s_pc_off, 1, lab_pc_off),
+    HEAD("Clock"), SW("Clock Sets the Tempo", &s_midi_clock), SW("Send Clock", &s_mo[MO_CLOCK]),
+    LST("Delays at a Load", &s_dly_keep, 1, lab_dly_keep),
+    HEAD("Ports"), SW("USB MIDI", &s_mport[0]), SW("Bluetooth MIDI", &s_mport[1]), SW("MIDI Thru", &s_mport[2]),
+};
+static const char *const h_midi[] = {
+    0, "The channel it listens on.", "The channel it sends on.",
+    0, "All messages the pedal responds to: built-in and mapped.", "What the pedal sends when you change something.",
+    "Messages in and out, as they come.",
+    0, "Select a control, then move a MIDI knob.", "Where a learnt CC goes: global or this preset.",
+    "Map a CC to a parameter without a controller.",
+    0, "Which program change loads preset 1.",
+    0, "MIDI clock in sets the tap tempo.", "Sends MIDI clock at the tap tempo.", "Delays take the tempo, or keep their saved time.",
+    0, "MIDI over USB.", "MIDI over Bluetooth.", "Messages from one port go out of the other.",
+};
+static const struct ui_param g_out[] = {
+    HEAD("Presets and Scenes"), {"Preset Change", &s_mo[MO_PC], 0, 1, 1, UI_ONOFF, 0, lab_mo_pc},
+    {"Scene Change", &s_mo[MO_SCENE], 0, 1, 1, UI_ONOFF, 0, lab_mo_scene},
+    HEAD("Blocks"), {"Block On/Off", &s_mo[MO_BLOCK], 0, 1, 1, UI_ONOFF, 0, lab_mo_block},
+    HEAD("Tools"), {"Tuner On/Off", &s_mo[MO_TUNER], 0, 1, 1, UI_ONOFF, 0, lab_mo_tuner},
+    {"Tap Tempo", &s_mo[MO_TAP], 0, 1, 1, UI_ONOFF, 0, lab_mo_tap}, {"MIDI Clock", &s_mo[MO_CLOCK], 0, 1, 1, UI_ONOFF, 0, lab_mo_clock},
+    HEAD("Mapped"), {"Mapped Parameters", &s_mo[MO_CC], 0, 1, 1, UI_ONOFF, 0, lab_mo_cc},
+};
+static const char *const h_out[] = {
+    0, "A program change when a preset loads.", "CC 69 (0-3) when a scene changes.",
+    0, "CC 80-87 when a block goes on or off.",
+    0, "CC 68 when the tuner opens or closes.", "CC 64 when you tap the tempo.", "MIDI clock at the tap tempo.",
+    0, "Sends the CC when a mapped parameter changes on the pedal.",
+};
+/* the CC editor (ccmap.h): rows bound to the entry's copy (cced_*), applied by cced_poll; its own copy of the rows
+ * (the Parameter list's length is the number of targets: cced_init) */
+static volatile float cced_cc, cced_ch, cced_t, cced_lo, cced_hi, cced_pre;
+static const char *lab_cc_t(int i);
+static const char *act_cc_rm(int run);
+static const struct ui_param g_cced0[] = {
+    HEAD("Message"), LST("CC Number", &cced_cc, 127, lab_num), LST("Channel", &cced_ch, 16, lab_midi_tx),
+    HEAD("Target"), LST("Parameter", &cced_t, 0, lab_cc_t), {"Min", &cced_lo, 0, 1, 0.01f, UI_PCT, 0, 0},
+    {"Max", &cced_hi, 0, 1, 0.01f, UI_PCT, 0, 0},
+    HEAD("Mapping"), LST("Map", &cced_pre, 1, lab_cc_into), ACT("Remove", act_cc_rm),
+};
+#define CCED_N (sizeof g_cced0 / sizeof g_cced0[0])
+static struct ui_param g_cced[CCED_N] SDRAM_CC;
+static const char *const h_cced[] = {
+    0, "The CC number it listens for.", "Receive channel: the one MIDI listens on.",
+    0, "What it moves.", "Value at CC 0. Set Min above Max to reverse.", "Value at CC 127.",
+    0, "Global, or this preset only.", "Takes the mapping away.",
+};
+static const struct ui_param g_usbbt[] = {
+    HEAD("USB Audio"), LST("Record", &s_rec_src, 2, lab_rec), {"Record Level", &s_rec_db, -12, 12, 1, UI_DB, 0, 0},
+    {"Playback Level", &s_play, 0, 1, 0.05f, UI_PCT, 0, 0}, SW("Playback Follows Knob", &s_play_knob),
+    HEAD("USB"), SW("Screen Sharing", &s_screen_share),
+    HEAD("Bluetooth"), SW("Bluetooth", &s_ble), {"Bluetooth Audio", &s_bt_audio, 0, 1, 1, UI_ONOFF, UI_DEP, 0},
+};
+static const char *const h_usbbt[] = {
+    0, "What a computer records.", "The recording's level.", "The computer's sound at the outputs.",
+    "The master knob sets the playback level too.",
+    0, "The Manager can show this screen.",
+    0, "Off: Bluetooth MIDI, audio and Manager connection are off.", "Bluetooth audio to the outputs.",
+};
+static const struct ui_param g_power[] = {
+    HEAD("Charging"), SW("Charge from Computer", &set_charge_usb), LST("Low Battery Warning", &s_low_bat, 3, lab_low_bat),
+    HEAD("Startup"), LST("Preset at Power-On", &s_boot_preset, 2, lab_boot),
+};
+static const char *const h_power[] = {
+    0, "Off: the pedal runs on its battery when on USB.", "A message when the battery gets low.",
+    0, "The preset loaded at start.",
+};
+static const struct ui_param g_info[] = {
+    HEAD("About"), GO("Info", GR_INFOP, 0), HEAD("Reset"), ACT("Reset All Settings", act_reset),
+};
+static const char *const h_info[] = {
+    0, "Firmware, hardware, battery and storage.", 0, "Resets all settings. Presets, IRs and models stay. Press twice.",
+};
+static const char *act_report(int run);
+static const struct ui_param g_dev[] = {
+    HEAD("Tools"), GO("Pin Monitor", GR_PINS, 0), GO("Find a Port", GR_FIND, 0), GO("Controls Test", GR_CTRL, 0),
+    GO("Audio and DSP", GR_AUDIO, 0), GO("MIDI and USB Monitor", GR_MON, 0), GO("Battery and Power", GR_BATT, 0),
+    GO("Crash Log", GR_CRASH, 0),
+    HEAD("Settings"), GO("Advanced Settings", GR_ADV, 0),
+    HEAD("Reports"), ACT("Save a Report", act_report),
+};
+static const char *const h_dev[] = {
+    0, "Every pin's level, live. For unmapped ports.", "Finds the pins a jack uses: e.g. the Tiny Stomp's Exp / Ctrl.",
+    "Every button, footswitch and knob as it is read.", "DSP load, overloads, levels.", "MIDI messages in and out.",
+    "Battery, charging, USB power.", "The last crash or hang, if any.",
+    0, "Settings normal use doesn't need.",
+    0, "Pins, Find a Port, crash and settings, for a bug report.",
+};
+LABELS(lab_set_home, "Cards", "List (as before)")
+static const struct ui_param g_adv[] = {
+    HEAD("Screen"), LST("Screen Updates", &s_lcd_whole, 1, lab_lcd_whole), LST("Settings Home", &s_set_order, 1, lab_set_home),
+    HEAD("Processor"), SW("CPU Data Cache", &s_dcache),
+};
+static const char *const h_adv[] = {
+    0, "Whole frames: slower, no tearing.", "Settings' categories as cards or a list.",
+    0, "Off only if USB misbehaves.",
+};
+/* the Developer pages of lines (settings.h) */
+static int pins_line(int i, char *l, char *v);
+static int find_line(int i, char *l, char *v);
+static int ctrl_line(int i, char *l, char *v);
+static int audio_line(int i, char *l, char *v);
+static int batt_line(int i, char *l, char *v);
+static int crash_line(int i, char *l, char *v);
+static int mon_line(int i, char *l, char *v);
+static const char *const h_pins[] = {"Press: changing pins only. SAVE: report."};
+static const char *const h_find[] = {"Press: next step. SAVE: save a report."};
+static const char *const h_mon[] = {"Press: pause. SAVE: clear."};
+#define GRH(name, p, h) {name, p, sizeof p / sizeof p[0], 0, h, 0, 0, 0, 0}
+#define CARD(name, p, h, ic, col, desc) {name, p, sizeof p / sizeof p[0], 0, h, 0, ic, col, desc}
+#define LINES(name, f, h) {name, 0, 0, 0, h, f, 0, 0, 0}
+_Static_assert(sizeof h_fs / sizeof *h_fs == sizeof g_fs / sizeof *g_fs, "h_fs");
+_Static_assert(sizeof h_cycle / sizeof *h_cycle == sizeof g_cycle / sizeof *g_cycle, "h_cycle");
+_Static_assert(sizeof h_fsl / sizeof *h_fsl == sizeof g_fsl / sizeof *g_fsl, "h_fsl");
+_Static_assert(sizeof h_kb / sizeof *h_kb == sizeof g_kb / sizeof *g_kb, "h_kb");
+_Static_assert(sizeof h_kb_tiny / sizeof *h_kb_tiny == sizeof g_kb_tiny / sizeof *g_kb_tiny, "h_kb_tiny");
+_Static_assert(sizeof h_btn / sizeof *h_btn == sizeof g_btn / sizeof *g_btn, "h_btn");
+_Static_assert(sizeof h_sound / sizeof *h_sound == sizeof g_sound / sizeof *g_sound, "h_sound");
+_Static_assert(sizeof h_dsp / sizeof *h_dsp == sizeof g_dsp / sizeof *g_dsp, "h_dsp");
+_Static_assert(sizeof h_look / sizeof *h_look == sizeof g_look / sizeof *g_look, "h_look");
+_Static_assert(sizeof h_midi / sizeof *h_midi == sizeof g_midi / sizeof *g_midi, "h_midi");
+_Static_assert(sizeof h_out / sizeof *h_out == sizeof g_out / sizeof *g_out, "h_out");
+_Static_assert(sizeof h_cced / sizeof *h_cced == CCED_N, "h_cced");
+_Static_assert(sizeof h_usbbt / sizeof *h_usbbt == sizeof g_usbbt / sizeof *g_usbbt, "h_usbbt");
+_Static_assert(sizeof h_power / sizeof *h_power == sizeof g_power / sizeof *g_power, "h_power");
+_Static_assert(sizeof h_info / sizeof *h_info == sizeof g_info / sizeof *g_info, "h_info");
+_Static_assert(sizeof h_dev / sizeof *h_dev == sizeof g_dev / sizeof *g_dev, "h_dev");
+_Static_assert(sizeof h_adv / sizeof *h_adv == sizeof g_adv / sizeof *g_adv, "h_adv");
+static const struct ui_group groups_def[NGROUPS] = {
+    [GR_FS] = CARD("Footswitches", g_fs, h_fs, ic_footswitches, RGB565(245, 184, 32), "Modes, Stomp mode, lights"),
+    [GR_KB] = CARD("Knob and Buttons", g_kb, h_kb, ic_knob, RGB565(90, 169, 230), "Knob, lists, button shortcuts"),
+    [GR_SOUND] = CARD("Sound", g_sound, h_sound, ic_sound, RGB565(224, 112, 58), "Input, output, global EQ"),
+    [GR_MIXER] = {"Mixer", 0, 0, &mixer_page, 0, 0, ic_mixer, RGB565(160, 123, 232), "Preset, guitar, looper levels"},
+    [GR_DSP] = CARD("DSP and Overloads", g_dsp, h_dsp, ic_dsp, RGB565(226, 85, 85), "Overload protection, guard"),
+    [GR_LOOK] = CARD("Appearance", g_look, h_look, ic_appearance, RGB565(76, 192, 166), "Theme, Home, the top bar"),
+    [GR_MIDI] = CARD("MIDI", g_midi, h_midi, ic_midi, RGB565(217, 138, 208), "Channels, mapping, ports"),
+    [GR_USBBT] = CARD("USB and Bluetooth", g_usbbt, h_usbbt, ic_usb, RGB565(111, 195, 224), "USB audio, Bluetooth"),
+    [GR_POWER] = CARD("Power", g_power, h_power, ic_power, RGB565(201, 165, 59), "Charging, battery, start-up"),
+    [GR_EXP] = {"Expression Pedal", exp_rows, 6, 0, 0, 0, ic_expression, RGB565(127, 179, 106), "The pedal, slots, calibration"},
+    [GR_INFO] = CARD("Info and Reset", g_info, h_info, ic_info, RGB565(154, 160, 171), "Firmware info, reset settings"),
+    [GR_DEV] = CARD("Developer", g_dev, h_dev, ic_developer, RGB565(127, 168, 216), "Pins, monitors, crash log"),
+    [GR_FSL] = GRH("Footswitch Lights", g_fsl, h_fsl),
+    [GR_CYCLE] = GRH("Mode Cycle", g_cycle, h_cycle),
+    [GR_BTN] = GRH("Button Shortcuts", g_btn, h_btn),
+    [GR_BTNP] = GRH("Block Pages", g_btnp, h_btn),
+    [GR_BTNO] = GRH("Block On/Off", g_btno, h_btn),
+    [GR_GEQ] = {"Global EQ", 0, 0, &geq_block, 0, 0, 0, 0, 0},
+    [GR_IN] = {"Incoming", cc_rows, 0, 0, 0, 0, 0, 0, 0},   /* (rows, help: cc_rows_build) */
+    [GR_CCED] = {"CC", g_cced, CCED_N, 0, h_cced, 0, 0, 0, 0},   /* (its title: the CC, cced_open) */
+    [GR_OUT] = GRH("Outgoing", g_out, h_out),
+    [GR_MON] = LINES("MIDI Monitor", mon_line, h_mon),
+    [GR_INFOP] = LINES("Info", 0, 0),
+    [GR_PINS] = LINES("Pin Monitor", pins_line, h_pins),
+    [GR_FIND] = LINES("Find a Port", find_line, h_find),
+    [GR_CTRL] = LINES("Controls Test", ctrl_line, 0),
+    [GR_AUDIO] = LINES("Audio and DSP", audio_line, 0),
+    [GR_BATT] = LINES("Battery and Power", batt_line, 0),
+    [GR_CRASH] = LINES("Crash Log", crash_line, 0),
+    [GR_ADV] = GRH("Advanced Settings", g_adv, h_adv),
+};
+static struct ui_group groups[NGROUPS] OCRAM_BUF;                    /* (as shown: groups_init) */
+/* A new setting goes at the end: the first settings image holds the first ones (settings_save), so a firmware that
+ * reads only that image (build 108 and older) keeps finding the settings it knows. */
 static const struct { const char *key; volatile float *v; float lo, hi; } skeys[] = {
     {"charge_usb", &set_charge_usb, 0, 1}, {"theme", &set_theme, 0, UI_THEMES},
     {"name_size", &s_name_size, 0, 2}, {"tiles", &s_tiles, 0, 2}, {"fs_bar", &s_bar, 0, 1},
@@ -1851,6 +2069,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"play_knob", &s_play_knob, 0, 1}, {"low_bat", &s_low_bat, 0, 3},
     {"tuner_out", &s_tun_out, 0, 1}, {"tuner_ref", &s_tun_ref, 430, 450},
     {"midi_ch", &s_midi_ch, 0, 16}, {"midi_clock", &s_midi_clock, 0, 1}, {"dly_keep", &s_dly_keep, 0, 1}, {"midi_out", &s_midi_out, 0, 1}, {"ble", &s_ble, 0, 1},
+    {"midi_tx", &s_midi_tx, 0, 16}, {"pc_off", &s_pc_off, 0, 1}, {"midi_send", &s_mo_mask, 0, 127}, {"midi_ports", &s_mport_mask, 0, 7},   /* build 104 */
     {"bt_audio", &s_bt_audio, 0, 1}, {"screen_share", &s_screen_share, 0, 1},   /* (v64b) */
     {"geq", &geq_on, 0, 1}, {"geq_lcut", &geq[0], 20, 1000}, {"geq_bass", &geq[1], -15, 15}, {"geq_bass_hz", &geq[2], 40, 500},
     {"geq_lmid", &geq[3], -15, 15}, {"geq_lmid_hz", &geq[4], 50, 1000}, {"geq_lmid_q", &geq[5], 0.3f, 6},
@@ -1866,6 +2085,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"tc_rev", &tc[15], 0, 16777215},
     {"fb_mem", &s_fb_mem, 0, MEM_TYPES - 1}, {"dly_mem", &s_dly_mem, 0, MEM_TYPES - 1},
     {"lcd_dma", &s_lcd_dma, 0, 1}, {"lcd_diff", &s_lcd_diff, 0, 1}, {"lcd_whole", &s_lcd_whole, 0, 1}, {"dcache", &s_dcache, 0, 1},
+    {"knob_dbl", &s_ko_dbl, 0, 1},                         /* (build 111) */
 };
 
 /* theme colours: RGB888 <-> the panel's RGB565 */
@@ -1914,8 +2134,11 @@ static const char *skeys_name(volatile float *v)           /* a setting's key by
     for (unsigned k = 0; k < NSKEYS; k++) if (skeys[k].v == v) return skeys[k].key;
     return "";
 }
-_Static_assert(NSKEYS + CC_G <= PRESET_MAX, "the settings and the global CC map don't fit a settings image");
-static float set_saved[NSKEYS], set_seen[NSKEYS], set_default[NSKEYS];
+/* build 109: two settings images (presets.c): the global CC map and the first settings in the first, the rest in a
+ * second. The CC map and the older settings come first, so a firmware that reads only the first image finds all of
+ * them (until build 108 everything had to fit one: 198 of 200 were taken). */
+_Static_assert(CC_G <= PRESET_MAX && NSKEYS + CC_G <= 2 * PRESET_MAX, "the settings and the global CC map don't fit two settings images");
+static float set_saved[NSKEYS] OCRAM_BUF, set_seen[NSKEYS] OCRAM_BUF, set_default[NSKEYS] OCRAM_BUF;   /* (build 109: cold) */
 static uint32_t tap_last = 0x80000000u, tap_beat, tap_iv[3];   /* tap tempo (tap_tempo) */
 static int tap_n;
 
@@ -1984,7 +2207,7 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
         .name_size = (uint8_t)sidx(&s_name_size), .tiles = (uint8_t)sidx(&s_tiles), .show_bar = s_bar > 0.5f,
         .show_dsp = s_dsp > 0.5f, .battery = (uint8_t)sidx(&s_battery), .msg_ticks = msg_ticks_tab[sidx(&s_msg) & 3],
         .accel = (uint8_t)sidx(&s_accel), .hold_move = sidx(&s_hold) > 0, .list_load = (uint8_t)sidx(&s_list_load),
-        .module_toggle = (uint8_t)sidx(&s_module), .wrap = s_wrap > 0.5f, .fs = {(uint8_t)fs_job(0), (uint8_t)fs_job(1)},
+        .module_toggle = (uint8_t)sidx(&s_module), .wrap = s_wrap > 0.5f, .set_list = sidx(&s_set_order) == 1, .fs = {(uint8_t)fs_job(0), (uint8_t)fs_job(1)},
         .bpm = (uint16_t)(tap_beat ? 60000u / tap_beat : 0u),
         /* Home's scene boxes: always (Settings), or once the preset has scenes, one is in use, or a footswitch picks them */
         .scene = (uint8_t)(s_show_scn < 0.5f || fs_job(0) >= FS_SCENE_PREV || fs_job(1) >= FS_SCENE_PREV
@@ -2032,16 +2255,24 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
 static uint32_t set_change_ms;
 static int set_pending;
 
-__attribute__((noipa)) static void settings_load(void)     /* noipa: tests call it */
+static int set_two;                                         /* build 109: the second settings image holds something */
+static void settings_apply(const struct preset *p)
 {
-    if (flash_ok && !settings_read(&pbuf))
-        for (uint32_t j = 0; j < pbuf.n; j++)
-            if (!cc_load_entry(0, pbuf.e[j].key, pbuf.e[j].v))   /* (v55: "@...": the global CC map) */
+    for (uint32_t j = 0; j < p->n; j++)
+        if (!cc_load_entry(0, p->e[j].key, p->e[j].v))     /* (v55: "@...": the global CC map) */
             for (unsigned k = 0; k < NSKEYS; k++)
-                if (keyeq(pbuf.e[j].key, skeys[k].key)) {
-                    float v = pbuf.e[j].v;
+                if (keyeq(p->e[j].key, skeys[k].key)) {
+                    float v = p->e[j].v;
                     *skeys[k].v = !(v >= skeys[k].lo) ? skeys[k].lo : v > skeys[k].hi ? skeys[k].hi : v;
                 }
+}
+__attribute__((noipa)) static void settings_load(void)     /* noipa: tests call it */
+{
+    if (flash_ok) {                                        /* (the second first: if both have a key, the first wins) */
+        set_two = !settings2_read(&pbuf) && pbuf.n;
+        if (set_two) settings_apply(&pbuf);
+        if (!settings_read(&pbuf)) settings_apply(&pbuf);
+    }
     for (unsigned k = 0; k < NSKEYS; k++) set_saved[k] = set_seen[k] = *skeys[k].v;
 }
 
@@ -2053,16 +2284,23 @@ __attribute__((noipa)) static int settings_save(void)      /* only when somethin
     if (!diff) return 0;
     if (!flash_ok) return -1;
     pbuf.name[0] = 0;
-    pbuf.n = NSKEYS;
-    for (unsigned j = 0; j < NSKEYS; j++) {
-        int c = 0;
-        for (; c < PRESET_KEY - 1 && skeys[j].key[c]; c++) pbuf.e[j].key[c] = skeys[j].key[c];
-        for (; c < PRESET_KEY; c++) pbuf.e[j].key[c] = 0;
-        pbuf.e[j].v = *skeys[j].v;
+    pbuf.n = 0;
+    cc_settings_append(&pbuf, &pbuf.n);                    /* (build 109: the CC map first; room asserted above) */
+    unsigned j = 0;
+    int e = 0;
+    for (int part = 0; part < 2 && !e; part++) {           /* build 109: the first image, then the rest in the second */
+        if (part) pbuf.n = 0;
+        for (; j < NSKEYS && pbuf.n < PRESET_MAX; j++) {
+            struct preset_entry *x = &pbuf.e[pbuf.n++];
+            int c = 0;
+            for (; c < PRESET_KEY - 1 && skeys[j].key[c]; c++) x->key[c] = skeys[j].key[c];
+            for (; c < PRESET_KEY; c++) x->key[c] = 0;
+            x->v = *skeys[j].v;
+        }
+        if (!part) e = settings_write(&pbuf);
+        else if (pbuf.n || set_two) { e = settings2_write(&pbuf); if (!e) set_two = pbuf.n != 0; }   /* (none: erased) */
     }
-    cc_settings_append(&pbuf, &pbuf.n);                    /* (room for all: asserted below) */
-    int e = settings_write(&pbuf);
-    if (!e) { for (unsigned k = 0; k < NSKEYS; k++) set_saved[k] = pbuf.e[k].v; ccg_dirty = 0; }
+    if (!e) { for (unsigned k = 0; k < NSKEYS; k++) set_saved[k] = *skeys[k].v; ccg_dirty = 0; }
     return e;
 }
 
@@ -2199,6 +2437,7 @@ static void ctl_block(int b, int on, int src)              /* block b on (1), of
 static void ctl_tap(uint32_t ms, int src)                  /* a tap (tap tempo: the delay follows) */
 {
     tap_tempo(ms);
+    if (src != SRC_MIDI) midi_send(MO_TAP, 0xB0, MIDI_CC_TAP, 127);   /* (build 104: Outgoing > Tap Tempo) */
     int k = ctl_key_of(&delay_time);
     if (k >= 0) ctl_src_k[k] = (uint8_t)src;
 }
@@ -2233,23 +2472,37 @@ static void ctl_tuner(int on, int src)                     /* 1 / 0, -1 toggles 
     tuner_set(want);
 }
 
-/* MIDI out (v41): what the pedal changed, as a controller would send it (the same numbers MIDI in understands) */
-#define MIDI_CC_LOOP   60                                  /* v45: 60 rec / play / dub, 61 stop / play, 62 undo, 63 clear */
-#define MIDI_CC_TAP    64
-#define MIDI_CC_TUNER  68
-#define MIDI_CC_SCENE  69                                  /* value 0..3: scene 1..4 (as Helix's snapshots) */
-#define MIDI_CC_PREV   71
-#define MIDI_CC_NEXT   72
-#define MIDI_CC_BLOCK  80                                  /* 80..87: the blocks in chain order */
 static uint32_t midi_rx, midi_tx;
-static void midi_send(uint8_t st, uint8_t d1, uint8_t d2)  /* a channel message on the chosen channel (all: 1) */
+/* build 104 (Settings > MIDI): the messages that go out (midi_mo: bit MO_*, Outgoing), the ports (midi_pm: bit 0 USB, 1
+ * Bluetooth, 2 thru), from their switches (midi_masks); the MIDI monitor: the last MON_N messages in and out */
+static int midi_mo = 79, midi_pm = 3, midi_src;            /* (midi_src: the port midi_in's packet came from, 0 / 1) */
+#define MON_N 32
+static struct { uint8_t f, st, d1, d2; } mon[MON_N] SDRAM_CC;   /* f: 1 out, 2 Bluetooth */
+static uint32_t mon_w;
+static int mon_paused;
+static void mon_add(int f, const uint8_t *p)
 {
-    if (s_midi_out < 0.5f) return;
-    int c = sidx(&s_midi_ch);
+    if (mon_paused || p[1] == 0xF8 || p[1] == 0xFE) return;   /* (not clock ticks nor active sensing: they'd fill it) */
+    uint32_t i = mon_w++ % MON_N;
+    mon[i].f = (uint8_t)f; mon[i].st = p[1]; mon[i].d1 = p[2]; mon[i].d2 = p[3];
+}
+static int midi_len(uint8_t st) { return st >= 0xF8 ? 1 : (st & 0xE0) == 0xC0 || st == 0xF1 || st == 0xF3 ? 2 : 3; }
+static void midi_put(const uint8_t p[4], int ports)        /* a USB-MIDI packet out of these ports (bit 0 USB, 1 Bluetooth) */
+{
+    ports &= midi_pm;
+    if ((ports & 1) && usb_midi_write(p)) midi_tx++;
+    if (ports & 2) ble_send(p + 1, midi_len(p[1]));       /* v47: Bluetooth too, while a device is connected */
+    if (ports & 3) mon_add(1, p);
+}
+/* a channel message of kind k (MO_*: off in Outgoing, not sent) on channel ch (0: Send On; its 0, the receive channel;
+ * all: 1) */
+static void midi_send_ch(int k, int ch, uint8_t st, uint8_t d1, uint8_t d2)
+{
+    if (!(midi_mo >> k & 1)) return;
+    int c = ch ? ch : sidx(&s_midi_tx) ? sidx(&s_midi_tx) : sidx(&s_midi_ch);
     st = (uint8_t)(st | (c > 0 ? c - 1 : 0));
     uint8_t p[4] = {(uint8_t)(st >> 4), st, (uint8_t)(d1 & 127), (uint8_t)((st & 0xF0) == 0xC0 ? 0 : d2 & 127)};
-    if (usb_midi_write(p)) midi_tx++;
-    ble_send(p + 1, (st & 0xF0) == 0xC0 ? 2 : 3);       /* v47: Bluetooth too, while a device is connected */
+    midi_put(p, 3);
 }
 /* USB / Bluetooth replies (command): a long one goes out in pieces, one line still (v71b): out_room flushes buf (the
  * reply so far) when o nears its end, and returns where to go on */
@@ -2285,7 +2538,8 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
         if (s_jump_scn > 0.5f && sidx(&s_fs_mode) == 0 && preset_cur >= 0 && fs_mode_ok(1)) {   /* v43 */
             s_fs_mode = 1;
         }
-        if (ctl_src_preset != SRC_MIDI && preset_cur >= 0) midi_send(0xC0, (uint8_t)preset_cur, 0);
+        if (ctl_src_preset != SRC_MIDI && preset_cur >= 0 && preset_cur + sidx(&s_pc_off) < 128)
+            midi_send(MO_PC, 0xC0, (uint8_t)(preset_cur + sidx(&s_pc_off)), 0);
     }
     ctl_src_preset = SRC_PEDAL;
     int scene = scene_cur != ctl_last_scene;               /* a scene too: one event, not one per key */
@@ -2293,7 +2547,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
         ctl_last_scene = scene_cur;
         if (!preset) {
             ctl_event("scene", (float)(scene_cur + 1), ctl_src_scene);
-            if (ctl_src_scene != SRC_MIDI) midi_send(0xB0, MIDI_CC_SCENE, (uint8_t)scene_cur);
+            if (ctl_src_scene != SRC_MIDI) midi_send(MO_SCENE, 0xB0, MIDI_CC_SCENE, (uint8_t)scene_cur);
         }
     }
     ctl_src_scene = SRC_PEDAL;
@@ -2307,7 +2561,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
                 if (ctl_src_k[k] != SRC_MIDI) cc_send_key((int)k, v);   /* v55: its CCs */
                 if (ctl_src_k[k] != SRC_MIDI)
                     for (unsigned b = 0; b < NBLOCKS; b++)
-                        if (keys[k].v == blocks[b].on) midi_send(0xB0, (uint8_t)(MIDI_CC_BLOCK + b), v > 0.5f ? 127 : 0);
+                        if (keys[k].v == blocks[b].on) midi_send(MO_BLOCK, 0xB0, (uint8_t)(MIDI_CC_BLOCK + b), v > 0.5f ? 127 : 0);
             }
         }
         ctl_src_k[k] = SRC_PEDAL;
@@ -2315,7 +2569,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
     if (tun_on != ctl_last_tuner) {
         ctl_last_tuner = tun_on;
         ctl_event("tuner", (float)tun_on, ctl_src_tuner);
-        if (ctl_src_tuner != SRC_MIDI) midi_send(0xB0, MIDI_CC_TUNER, tun_on ? 127 : 0);
+        if (ctl_src_tuner != SRC_MIDI) midi_send(MO_TUNER, 0xB0, MIDI_CC_TUNER, tun_on ? 127 : 0);
     }
     ctl_src_tuner = SRC_PEDAL;
 }
@@ -2348,16 +2602,24 @@ static void midi_clock_tick(uint32_t us)
 }
 __attribute__((noipa)) static void midi_in(const uint8_t *p, uint32_t us)   /* one USB-MIDI packet (noipa: tests) */
 {
-    midi_rx++;
     uint8_t st = p[1], d1 = p[2] & 127, d2 = p[3] & 127;
+    if (!(midi_pm >> midi_src & 1)) return;                /* (build 104: the port is off) */
+    midi_rx++;
+    mon_add(midi_src ? 2 : 0, p);
+    if ((midi_pm & 4) && st >= 0x80 && st != 0xF0 && st != 0xF7) {   /* MIDI Thru: on to the other port */
+        if (midi_src) { if ((midi_pm & 1) && usb_midi_write(p)) midi_tx++; }
+        else if (midi_pm & 2) ble_send(p + 1, midi_len(st));
+    }
     if (st == 0xF8) { if (s_midi_clock > 0.5f) midi_clock_tick(us); return; }
     if (st == 0xFA || st == 0xFC) { mclk_n = 0; return; }
-    int ch = sidx(&s_midi_ch);
-    if (st < 0x80 || st >= 0xF0 || (ch && (st & 15) != ch - 1)) return;
-    if ((st & 0xF0) == 0xC0) { ctl_preset(d1, SRC_MIDI); return; }
+    int ch = sidx(&s_midi_ch), mine = !ch || (st & 15) == ch - 1;
+    if (st < 0x80 || st >= 0xF0) return;
+    if ((st & 0xF0) == 0xB0 && mine && cc_learn_on) { cc_learn(d1); return; }   /* v55: MIDI learn: to the selected control */
+    if ((st & 0xF0) == 0xB0 && cc_applyf(d1, (float)d2 * (1.0f / 127.0f), (st & 15) + 1)) return;   /* v55: an assigned CC
+                                                              (its fixed job skipped); build 104: a map's own channel */
+    if (!mine) return;
+    if ((st & 0xF0) == 0xC0) { if (d1 >= sidx(&s_pc_off)) ctl_preset(d1 - sidx(&s_pc_off), SRC_MIDI); return; }
     if ((st & 0xF0) != 0xB0) return;
-    if (cc_learn_on) { cc_learn(d1); return; }             /* v55: MIDI learn: this CC goes to the selected control */
-    if (cc_apply(d1, d2)) return;                          /* v55: an assigned CC (its fixed job, if any, skipped) */
     if (d1 >= MIDI_CC_BLOCK && d1 < MIDI_CC_BLOCK + NBLOCKS) ctl_block(d1 - MIDI_CC_BLOCK, d2 >= 64, SRC_MIDI);
     else if (d1 == MIDI_CC_TAP) { if (d2 >= 64) ctl_tap(main_ms, SRC_MIDI); }
     else if (d1 >= MIDI_CC_LOOP && d1 < MIDI_CC_LOOP + 4) { if (d2 >= 64) loop_do(LOOP_A + (d1 - MIDI_CC_LOOP)); }
@@ -2453,6 +2715,8 @@ __attribute__((noipa)) static char *meters_status(char *o)
     return o;
 }
 
+static char *report_usb(char *buf, char *o);              /* build 104: settings.h */
+static char *restest_usb(char *o, const char *a);         /* build 105: settings.h */
 #include "commands.h"                                      /* the USB / Bluetooth commands */
 
 
@@ -2629,12 +2893,6 @@ __attribute__((noipa)) static void drums_set(int on, int show)   /* (noipa: test
     o = fmt_u(o, (uint32_t)(DR.bpm + 0.5f)); put(o, " BPM");
     ui_message(msg, "");
 }
-static const char *act_drums(int run)
-{
-    if (!run) return dr_on ? "Playing" : "Stopped";
-    drums_set(!dr_on, 0);
-    return dr_on ? "Drums started" : "Drums stopped";
-}
 /* v52: the pages' On / Off follow Looper mode and the drums (USB, MIDI, Settings may switch them); switched on a page
  * (its card, its button pair), they switch them */
 static float loop_on_seen, dr_run_seen;                    /* (as the floats start: nothing switched yet) */
@@ -2752,6 +3010,7 @@ __attribute__((noipa)) static int fs_lit(int side, int blinking)   /* the footsw
 }
 #include "lights.h"                                        /* v57: the footswitch lights' colours */
 #include "expr.h"                                          /* v60: the full Dual Stomp's expression pedal */
+#include "settings.h"                                      /* build 104: Settings' cards, MIDI's switches, Developer */
 
 /* v61: the Tiny Stomp (model 3; docs/OTHER-PEDALS.md "Pin map, measured"). Two footswitches (left GPIO1_14, right
  * GPIO1_19), the edit knob (press GPIO1_20; turn A = GPIO1_21, B = GPIO1_17, as its stock app samples them), master
@@ -2816,8 +3075,10 @@ static struct {                                             /* the inputs' state
     uint32_t edit_t0;                                       /* the edit knob went down then */
     uint32_t bt_ticks_seen;                                 /* the audio interrupt's button samples, as last seen */
     int edit_pending;                                       /* edit knob down on Home: press or hold? */
+    uint32_t dbl_t0;                                        /* build 111: a press on Home waiting for a second */
+    int dbl_pending;
     int vol_kv;                                             /* the volume knob's reading (0..255; status "knob=") */
-} IN = {-1000u, -1000u, 0, 0, 0, -100};                     /* (lights on from the start) */
+} IN = {-1000u, -1000u, 0, 0, 0, 0, 0, -100};                     /* (lights on from the start) */
 static void fx_fail_note(void)                              /* v75: an effect module failed: say which */
 {
     if (fxmods_fails == fx_fails_seen) return;
@@ -2863,10 +3124,14 @@ static void link_poll(uint32_t ms)                          /* USB / Bluetooth: 
     }
     {
         uint8_t pk[4];                                     /* MIDI in (v41): what has come, 32 packets a pass at most */
+        midi_src = 0;
         for (int n = 0; n < 32 && usb_midi_read(pk); n++) midi_in(pk, clock_us());
         ble_power(s_ble > 0.5f, ms);                       /* v47: Bluetooth MIDI the same way */
         bt_audio = s_bt_audio > 0.5f && ble_state() >= BLE_READY;   /* v48c: not while it starts (its power-on thump) */
+        midi_src = 1;
         for (int n = 0; n < 32 && ble_midi(pk, ms); n++) midi_in(pk, clock_us());
+        midi_src = 0;
+        midi_clock_out(clock_us());                        /* build 104: Send Clock */
     }
 }
 static void volume_poll(void)
@@ -2898,7 +3163,7 @@ static void module_lights(void)                             /* module lights: li
         if (!tiny) led(mod_btn[i].lport, mod_btn[i].lbit, mod_btn[i].lhigh ? lit : !lit);
     }
 }
-static void knob_input(uint32_t ms)                         /* the edit knob (and USB "ui" turns / presses) */
+__attribute__((noipa)) static void knob_input(uint32_t ms)  /* the edit knob (and USB "ui" turns / presses; noipa: tests) */
 {
     irq_off();
     int turn = enc_steps; enc_steps = 0;
@@ -2915,6 +3180,7 @@ static void knob_input(uint32_t ms)                         /* the edit knob (an
         if (!(bt_down >> BT_EDIT & 1u)) { IN.edit_pending = 0; press = 1; }   /* released early: a press */
         else if (ms - IN.edit_t0 >= (hold_ms_tab[sidx(&s_hold) % 5] ? hold_ms_tab[sidx(&s_hold) % 5] : 500u)) {
             IN.edit_pending = 0;                              /* (moving a block, or a list as a list; v62: Back) */
+            IN.dbl_pending = 0;                               /* (build 111: a press, then a hold: the hold) */
             if (!tun_on) ui_hold();
             else if (tiny) tuner_set(0);
         }
@@ -2926,6 +3192,18 @@ static void knob_input(uint32_t ms)                         /* the edit knob (an
                                                        leaves the action without buttons */
         bind_done(press ? 0u : 0xFFFFu);
         turn = press = 0; IN.edit_pending = 0;
+    }
+    /* build 111: a double press on Home opens the menu (Tiny Stomp; Settings > Knob and Buttons). The first press acts
+     * at once (build 111 made it wait, and opening a block felt slow); a second within DBL_MS goes back Home from what
+     * the first opened, and opens the menu. A turn or a hold in between: no double press. */
+    enum { DBL_MS = 400 };
+    if (turn) IN.dbl_pending = 0;
+    if (press && !tun_on && IN.dbl_pending && ms - IN.dbl_t0 < DBL_MS) {
+        IN.dbl_pending = 0; press = 0;
+        ui_home_button(); ui_menu();
+    } else if (press && !tun_on) {
+        IN.dbl_pending = s_ko_dbl > 0.5f && ui_menu_home();
+        IN.dbl_t0 = ms;
     }
     if (tun_on) {                                          /* knob: A4; press: mute (Back: leave, buttons.h) */
         if (!tiny) IN.edit_pending = 0;
@@ -2979,13 +3257,17 @@ static void inputs_poll(uint32_t ms)                        /* 100 times a secon
     knob_input(ms);
     buttons_poll(ms);
     pages_sync();                                          /* v52: a page's On / Off switched (or switched elsewhere) */
-    groups_order();                                        /* v56: Display > Settings order */
-    cc_poll(ms);                                           /* v55: Settings > MIDI CCs rows, learning's time-out */
+    groups_order();                                        /* build 104: the cards this pedal shows */
+    cc_poll(ms);                                           /* v55: MIDI learn's time-out */
+    cced_poll();                                           /* build 104: MIDI > Incoming > a mapping, edited */
+    midi_masks();                                          /* build 104: MIDI's switches */
+    pins_poll(ms);                                         /* build 104: Developer > Pin Monitor, Find a Port */
     power_poll(ms);
 }
 
 int main(void)
 {
+    icache_on();                                            /* build 105: the code run in place from flash (mem.h) */
     model_read();                                           /* v60: which pedal (expr.h; v61: first, for its pins) */
     tiny_setup();
     lcd_init();
@@ -3012,6 +3294,7 @@ int main(void)
     int adc_err = adc_init(!tiny);                          /* (the Tiny Stomp: its pins are set, tiny_setup) */
     dsp_init(48000.0f);
     flash_ok = flash_init() == 0;
+    flash_xip_base = RES_XIP; flash_xip_len = RES_XIP_LEN;   /* build 105: the resource area (flash.c drops its cached lines) */
     fxreg_build();                                          /* v77: the modules the pedal knows (factory, installed) */
     scan_slots(&pk_nam);                                    /* the main loop loads the first saved ones */
     scan_slots(&pk_ir);
@@ -3025,7 +3308,8 @@ int main(void)
     settings_defaults();
     presets_scan();
     settings_load();
-    groups_order();                                         /* v56: Settings' groups, in the order chosen */
+    midi_masks();
+    groups_order();                                         /* build 104: Settings' cards */
     cc_rows_build();                                        /* v55: Settings > MIDI CCs */
     exp_rows_build();                                       /* build 89: Settings > Expression pedal */
     crash_show_saved();
@@ -3039,7 +3323,8 @@ int main(void)
     ui_set_presets(&ui_p);
     ui_set_scene_go(scene_dial);                            /* v43: Home's scene boxes, with the knob */
     ui_set_chain(chain_pos);
-    ui_set_settings(groups, ngroups);
+    ui_set_settings(groups, NGROUPS);
+    ui_set_defaults(set_isdef);                             /* build 104: the dot by a changed setting */
     ui_set_preset_page(preset_page);                        /* v59 */
     if (tiny) ui_set_menu(menu_page);                       /* v62: knob only (prefs_apply: the icon, a hold) */
     ui_set_info(info_line);

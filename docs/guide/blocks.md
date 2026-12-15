@@ -27,7 +27,7 @@ Open **More about ...** under a block for all of its controls, their defaults an
 
 ## Stereo output
 
-The Dual Stomp Lite and the Dual Stomp have two output jacks, left and right. **Settings > Audio > Output** sets what
+The Dual Stomp Lite and the Dual Stomp have two output jacks, left and right. **Settings > Sound > Output** sets what
 they carry:
 
 - **Stereo** (the default): stereo effects send their left side to the left jack and their right side to the right
@@ -185,7 +185,7 @@ The Amp is by far the heaviest block for the processor ([DSP load](dsp-load.md))
 |---|---|---|---|
 | **Model** | your saved models | the first | The amp model. The list shows each model once, in slot order. |
 | **Variant** | the model's variants | the first | Shown only when the model has more than one (packs: [Your own amp models and IRs](amp-models-and-irs.md#packs)). |
-| **Engine** | Native NAM A2 Lite, Fitted Filter | Native NAM A2 Lite (new blocks: Settings > Amp and Cab) | Shown only when the model has a fitted filter; without one the pedal plays Native NAM A2 Lite, whatever the preset stores. |
+| **Engine** | Native NAM A2 Lite, Fitted Filter | Native NAM A2 Lite (new blocks: Settings > Sound > New Amp Engine) | Shown only when the model has a fitted filter; without one the pedal plays Native NAM A2 Lite, whatever the preset stores. |
 | **Input** | -24 to +24 dB | 0 dB | The level going into the model. Higher drives it harder, like turning up the gain on the real amp. |
 | **Output** | -36 to +12 dB | 0 dB | The level after the model. |
 
@@ -244,7 +244,7 @@ one.
 |---|---|---|---|
 | **IR** | your saved IRs | the first | The cab impulse response. |
 | **Variant** | the IR's variants | the first | Shown only when the IR has more than one (for example several mics or positions). |
-| **Length** | Full (NN ms), then 43, 21, 11, 5 ms | Full (new blocks: Settings > Amp and Cab) | How much of the IR plays; the last 0.7 ms fades out. Only lengths shorter than the IR are listed. A preset that stores a length longer than its IR plays all of it and shows Full; it keeps its length for a longer IR. |
+| **Length** | Full (NN ms), then 43, 21, 11, 5 ms | Full (new blocks: Settings > Sound > New Cab Length) | How much of the IR plays; the last 0.7 ms fades out. Only lengths shorter than the IR are listed. A preset that stores a length longer than its IR plays all of it and shows Full; it keeps its length for a longer IR. |
 | **Level** | -24 to +12 dB | 0 dB | The level after the IR. |
 | **Low cut** | Off (20 Hz) to 1 kHz | Off | Removes low end below the frequency, 12 dB per octave. |
 | **High cut** | 1 kHz to 20 kHz (Off) | Off | Removes high end above the frequency, 12 dB per octave. |
@@ -415,7 +415,7 @@ on doesn't cut them.
 - **Changing scene** loads nothing, so the repeats always ring on, even when the new scene switches the delay off.
 - **Changing preset** goes silent for a moment while the new preset loads. After that, the old repeats ring on if
   the new preset's chain has that Delay, whether it is on or off there; they are gone if its chain doesn't have it.
-  **Settings > Chain > Tails across presets** changes this: **Cut** drops them at every preset change.
+  **Settings > Sound > Tails Across Presets** changes this: **Cut** drops them at every preset change.
 
 **Changing the time** (the knob, a tap, a scene) glides to the new time instead of jumping, so there are no
 clicks; on Tape it glides slowly and bends the pitch. Changing the type fades the old repeats out over 10 ms.
@@ -462,7 +462,7 @@ signal stays at full level.
 - **Changing scene** loads nothing, so the tail always rings on, even when the new scene switches the reverb off.
 - **Changing preset** goes silent for a moment while the new preset loads. After that, the tail rings on if the
   new preset's chain has that Reverb, whether it is on or off there; it is gone if its chain doesn't have it.
-  **Settings > Chain > Tails across presets** changes this: **Cut** drops it at every preset change.
+  **Settings > Sound > Tails Across Presets** changes this: **Cut** drops it at every preset change.
 
 **Changing the type** fades the old one out (10 ms) and starts the new one empty.
 
@@ -477,7 +477,7 @@ After it has been off for about a second with nothing left in its tail, it costs
 ## Wah
 
 A wah pedal's sound: a resonant peak that sweeps from low (heel, dark) to high (toe, bright). It is its own block:
-first in a Fixed chain (move it like any block; **Settings > Chain > Wah in fixed chains: Off** leaves it out), and
+first in a Fixed chain (move it like any block; **Settings > Sound > Wah in Fixed Chains: Off** leaves it out), and
 one per Free chain from **+ Add a block**. On a full Dual Stomp the expression pedal's slot B moves it (see
 [Expression pedal](controls.md#expression-pedal-full-dual-stomp)); moving the pedal does not mark the preset as edited.
 
@@ -517,7 +517,7 @@ the same in all four scenes: it's where your foot is, not part of the sound.
 ## Global EQ
 
 A Parametric EQ on the pedal's outputs, after the master volume. It is a setting, not part of presets: use it to fit
-the pedal to a room, an amp or headphones. Open it with the G-EQ button or **Settings > Global EQ**; on its page, press
+the pedal to a room, an amp or headphones. Open it with the G-EQ button or **Settings > Sound > Global EQ**; on its page, press
 G-EQ (or the card) to switch it on or off. It has the same bands as the Parametric EQ, plus a **Preset** row: Flat,
 Rumble cut, Rumble + fizz cut, Boomy room, Bright room, Headphones, Small speaker. It does not affect USB recording.
 
@@ -565,5 +565,5 @@ footswitch bar shows **Tap** and the BPM, and a Tap footswitch's light flashes o
 chain follow too, each by its own Sync and Tap note.
 
 Until you tap (or MIDI clock or the drums set a tempo) after switching on, every Delay plays its saved time. To have
-a preset load with its saved time even then, set **Settings > MIDI > Delays at a load** to **Keep saved time**: the
+a preset load with its saved time even then, set **Settings > MIDI > Delays at a Load** (also on the Sound card) to **Keep saved time**: the
 saved time plays until the next tap or clock change, as before.

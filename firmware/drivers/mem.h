@@ -14,3 +14,8 @@ void dcache_set(int on);                                    /* the D-cache on / 
 int dcache_enabled(void);
 void dcache_clean(const volatile void *p, uint32_t bytes);   /* write dirty lines back (before a DMA reads them) */
 void dcache_clean_inval_all(void);
+/* build 105: drop the lines of p..p+bytes without writing them back: only for memory nothing writes through the cache
+ * (the flash, after an erase or program) */
+void dcache_inval(const volatile void *p, uint32_t bytes);
+void icache_on(void);                                       /* build 105: the instruction cache on (off at boot) */
+void icache_inval(void);                                    /* build 105: drop every cached instruction */

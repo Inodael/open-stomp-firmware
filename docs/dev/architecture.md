@@ -53,13 +53,23 @@ them itself, so any of them may change at any time.
 | Memory | What's there |
 |---|---|
 | ITCM (0x3F000 bytes, the part the boot program fills) | The app's code, then the effect modules' code pool. The link fails if less than 48 KB is left for the pool |
-| DTCM | Data and the stack. The link fails if less than 24 KB is left for the stack |
-| OCRAM | USB buffers (the first 8 KB, uncached) and other buffers |
+| DTCM | Data the audio path uses, and the stack. The link fails if less than 24 KB is left for the stack. Data only the main loop uses (lists, Settings, the EQ graph) goes in OCRAM (`OCRAM_BUF`, `UI_OCRAM`) |
+| OCRAM | USB buffers (the first 8 KB, uncached), then `.ocram`: buffers and main-loop data. Both are zeroed at start, like `.bss` |
 | SDRAM | The framebuffer (the first 1 MB), `.sdram` (1 MB), the tuner, module RAM (4 MB from `0x80300000`), the looper (from `0x80700000`) |
-| Resource area (flash `0x600C0000`) | Fonts, `main.c`'s read-only data and the packed effect modules, read in place |
+| Resource area (flash `0x600C0000`) | Fonts, `main.c`'s and `ui.c`'s read-only data, the packed effect modules, and `UI_COLD` code (Settings, the USB command line), read and run in place |
 
 The resource area can't be read while the flash is being written (saving a preset). Code that an interrupt can reach
-must not read it: put its tables in ITCM with `ITCM_RO`. `tests/res_check.py` checks this.
+must not read it or run from it: put its tables in ITCM with `ITCM_RO`, and don't mark it `UI_COLD`.
+`tests/res_check.py` checks both.
+
+Code runs from the resource area only because the CPU caches it. `main()` turns the instruction cache on
+(`icache_on`, build 105: the boot program turns both caches off), and the data cache is on by default (**CPU Data
+Cache**). Without the instruction cache every instruction there is fetched over the 60 MHz flash bus, and a Settings
+redraw took up to 2 s. While the flash is busy with an erase or program, the CPU may read ahead from it and get
+garbage. So `flash.c` drops the resource area's cached lines (data and instructions) after every erase and program
+(`flash_xip_base` / `flash_xip_len`, set by the app). Build 104 lacked both and crashed on a garbled veneer
+address. The USB command `restest [n] [nofix|read]` checks this on a pedal: it erases a sector n times and compares
+16 KB of the resource area, read in place, with the flash. It also clears the saved crash record.
 
 `mkupdate.py solo` prints how full the app and resource areas are. Code space is the tightest budget: if a change
 doesn't fit, look for data that can move to the resource area, or code that can become a module.
@@ -73,10 +83,13 @@ doesn't fit, look for data that can move to the resource area, or code that can 
 | `0x60180000..0x60190000` | The update loader's staged copy: never written | |
 | `0x60200000..0x60690000` | NAM and IR slots 11 to 100, presets 21 to 100 | `drivers/slots.h`, `drivers/presets.h` |
 | `0x60700000..0x60900000` | Installed effect modules (63 places of 32 KB) | `drivers/fxstore.h` |
-| `0x60EE0000..0x61000000` | NAM and IR slots 1 to 10, the last-used log, settings, the crash record, presets 1 to 20 | `drivers/slots.h`, `drivers/presets.h` |
+| `0x60EE0000..0x61000000` | NAM and IR slots 1 to 10, the last-used log, settings (two images: `0x60F59000`, then `0x60F5B000` for what doesn't fit), the crash record, presets 1 to 20 | `drivers/slots.h`, `drivers/presets.h` |
 
 `drivers/flash.h` lists the only ranges the firmware may erase or program. Presets and settings are stored as
-key / value pairs by name, so presets keep working when the firmware adds or drops a parameter.
+key / value pairs by name, so presets keep working when the firmware adds or drops a parameter. One image holds
+200 pairs. The settings use two: the global CC map and the first settings in the first image, the rest in the
+second, which is erased while everything fits the first. New settings go at the end of `skeys[]`, so a firmware
+that reads only the first image (build 108 and older) still finds the ones it knows.
 
 ## Source map
 
@@ -90,13 +103,15 @@ All paths are under `firmware/` unless they start with `tools/`, `tests/` or `do
 | `blocks.h` | Each block's page: its rows (`struct ui_param`), the OD/FX, EQ, Mod, Delay and Reverb types' names and controls |
 | `chain.h` | The free chain: copies of blocks, the Wah, the Split, adding and removing |
 | `fxtypes.h` | The effect blocks' Type rows, from the registry of factory and installed modules |
-| `buttons.h` | Settings > Buttons: any action on any button or combination |
+| `buttons.h` | Settings > Knob and Buttons > Button Shortcuts: any action on any button or combination |
 | `lights.h` | The footswitch lights' colours and PWM |
 | `ccmap.h` | Assignable MIDI CCs and MIDI learn |
 | `expr.h` | The Dual Stomp's expression pedal |
 | `commands.h` | The USB / Bluetooth command line (`command()`); a feature's own commands are in its header (`cc_usb`, `chain_usb`, `btn_usb`, `fsl_usb`) |
 | `crash.h` | Crash and hang records: saved to flash, drawn on the screen, read back over USB |
-| `info.h` | Settings > Info |
+| `info.h` | Settings > Info and Reset > Info |
+| `settings.h` | The Settings menu as shown (`groups_order`: per model), MIDI's switches and their stored masks, the dot for a changed setting (`set_isdef`), MIDI > Incoming and its CC editor, the MIDI monitor and the Developer pages |
+| `icons.h` | The Settings cards' icons, made by `tools/mkicons.py` (do not edit) |
 | `usb_descriptors.c` | USB descriptors (serial, audio, MIDI) |
 
 `apps/v0-lights` to `apps/v6-usb` are the bring-up steps that first ran code on the pedal (lights, screen, meters,
@@ -183,7 +198,8 @@ compares it with the Python tools.
 1. Add a `static volatile float s_<name>` near the other settings in `main.c`. Its default is the new behaviour.
 2. Add it to `skeys[]` with its key and range. That alone saves it with the settings (by key), sets it over USB
    (`<key> <value>`) and lists it in the `settings` reply.
-3. Add a row to the right `g_*` table (`struct ui_param`). For a list, add its labels with `LABELS(...)` next to the
+3. Add a row to the right `g_*` table (`struct ui_param`) and its help line to the `h_*` table beside it (a
+   `_Static_assert` checks they are the same length). For a list, add its labels with `LABELS(...)` next to the
    others.
 4. Use it.
 5. If it brings back an old behaviour, say so in its comment and add it to the guide's

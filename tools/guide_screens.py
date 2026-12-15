@@ -223,6 +223,7 @@ class Pedal:
         self.call("settings_defaults")
         self.call("presets_scan")
         self.call("settings_load")
+        self.call("midi_masks")
         self.call("groups_order")
         self.call("cc_rows_build")
         self.call("ublk_build")
@@ -230,7 +231,8 @@ class Pedal:
         self.call("ui_set_presets", s["ui_p"])
         self.call("ui_set_scene_go", s["scene_dial"])
         self.call("ui_set_chain", s["chain_pos"])
-        self.call("ui_set_settings", s["groups"], self.rd(s["ngroups"]))
+        self.call("ui_set_settings", s["groups"], self.size["groups"] // 36)   # (build 104: every group; struct ui_group 36 bytes)
+        self.call("ui_set_defaults", s["set_isdef"])
         self.call("ui_set_preset_page", s["preset_page"])
         if tiny:
             self.call("ui_set_menu", s["menu_page"])
@@ -497,6 +499,14 @@ def screens(elf, nam):
     page(DELAY2); p.ui(turn=30); p.ui(turn=-2); shot("split-path-row")
     home()
 
+    # build 104: Settings: the cards, a card's page, MIDI > Incoming with a mapping, Developer > Pin Monitor
+    home(); p.call("ui_sys_button"); shot("settings-home")
+    p.ui(press=1); shot("settings-footswitches"); p.ui(back=1)
+    p.cmd("cc set g 20 delay_mix 20 80"); p.call("cc_rows_build")
+    p.ui(turn=6); p.ui(press=1); p.ui(turn=2); p.ui(press=1); p.ui(turn=30); shot("settings-midi-incoming")
+    p.cmd("cc clear g"); p.ui(back=1); p.ui(back=1)
+    p.ui(turn=30); p.ui(press=1); p.ui(press=1); p.call("pins_poll", 1000); p.call("pins_poll", 2000); shot("settings-pin-monitor")
+    home()
     # the Tiny Stomp: its menu instead of the buttons
     t = Pedal(elf, nam, tiny=True)
     presets(t)

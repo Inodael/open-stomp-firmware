@@ -54,7 +54,14 @@ static int bind_within(uint32_t m, int strict)             /* m is (strictly) in
     }
     return 0;
 }
-static const char *bname(int a) { return g_buttons[a < BA_BLK0 ? a : a + 1].name; }   /* (Block buttons: row 14) */
+UI_COLD static const char *bname(int a)                  /* an action's name (its Button Shortcuts row) */
+{
+    static const uint8_t row[BA_BLK0] = {10, 1, 11, 2, 4, 5, 6, 8, 9, 13, 14, 15, 16, 17, 3};   /* (g_btn's rows) */
+    static char t[24];
+    if (a < BA_BLK0) return g_btn[row[a]].name;
+    put(put(t, g_btnp[1 + (a - BA_BLK0) % 8].name), a < BA_ON0 ? " page" : " on/off");
+    return t;
+}
 static const char *btn_name(int b)
 {
     static const char *const t[4] = {"Home", "Sys", "Save", "G-EQ"};
@@ -210,39 +217,6 @@ __attribute__((noipa)) static void btn_input(uint32_t pressed, uint32_t held, ui
         else bind_flush();
     }
 }
-/* ---- Settings order (Display): the groups as shown ---- */
-__attribute__((noipa)) static void groups_order(void)     /* (every pass: cheap when unchanged; tests call it) */
-{
-    int o = (sidx(&s_set_order) == 1) | (exp_here() || hw_model == 1) << 1 | (tiny != 0) << 2;   /* (v60: and whether
-                                                              Expression pedal shows: v62d: always on the full Dual Stomp,
-                                                              or its Off would hide the switch back on; v62: the Tiny) */
-    if (o == bst.order) return;
-    uint8_t ccn = CC_ROW0, expn = 6;
-    for (unsigned g = 0; g < NGROUPS; g++) {
-        if (groups[g].p == cc_rows && groups[g].n) ccn = groups[g].n;
-        if (groups[g].p == exp_rows && groups[g].n) expn = groups[g].n;   /* (build 89) */
-    }
-    int first = bst.order < 0, cur = first ? -1 : ui_settings_group(-1);
-    const char *nm = cur >= 0 ? groups[cur].name : 0;
-    int n = 0;
-    for (unsigned g = 0; g < NGROUPS; g++) {
-        struct ui_group d = groups_def[o & 1 ? groups_old[g] : g];
-        if (d.p == exp_rows && !(o & 2)) continue;           /* v60: only with an expression pedal */
-        if ((o & 4) && (d.p == g_buttons || d.p == g_fslights)) continue;   /* v62: the Tiny: no such buttons, no lights */
-        if (d.p == g_menuset) continue;                    /* (v62: below, after Footswitches) */
-        if (d.p == cc_rows) d.n = ccn;
-        if (d.p == exp_rows) d.n = expn;
-        groups[n++] = d;
-        if (d.p == g_footswitch && (o & 4)) groups[n++] = (struct ui_group)GRP("Menu", g_menuset);   /* v62: the Tiny */
-    }
-    for (int g = n; g < (int)NGROUPS; g++) groups[g] = (struct ui_group){0, 0, 0, 0};
-    ngroups = n;
-    bst.order = o;
-    if (first) return;                                     /* (main sets them after ui_init) */
-    ui_set_settings(groups, ngroups);
-    for (int g = 0; g < ngroups; g++) if (nm && groups[g].name == nm) ui_settings_group(g);
-}
-
 /* USB: btn | btn learn <name>|off | btn reset (the sets themselves: settings btn_<name>) */
 static char *btn_usb(char *o, const char *a)
 {

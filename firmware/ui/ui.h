@@ -7,27 +7,49 @@
 #pragma once
 #include <stdint.h>
 
+/* build 104: code that only the main loop runs and that needn't be fast (Settings, the USB command line) goes to the
+ * resource area in flash and runs from there (app.ld), to leave ITCM for the code that must be fast. Never on anything
+ * an interrupt can reach (tests/res_check.py), nor anything that runs while the flash is written. */
+#if defined(__arm__) && !defined(OS_SIM)
+#define UI_COLD __attribute__((section(".res.code"), noinline))
+#define UI_OCRAM __attribute__((section(".ocram"), aligned(4)))   /* build 109: main-loop-only data, out of DTCM */
+#else
+#define UI_COLD
+#define UI_OCRAM
+#endif
+
 enum ui_fmt { UI_TENTH, UI_PCT, UI_DB, UI_MS, UI_LIST, UI_HZ, UI_ONOFF, UI_ACTION, UI_Q, UI_LCUT, UI_HCUT, UI_CENT,
               UI_NUM, UI_SEMI, UI_PAN,     /* v77: a number (3 figures), semitones; build 83: -1..1, "L 40" / "C" / "R 40" */
-              UI_DBH, UI_DBOFF };          /* build 92: dB to the half ("-2.5 dB"); whole dB, "Off" at min */
+              UI_DBH, UI_DBOFF,            /* build 92: dB to the half ("-2.5 dB"); whole dB, "Off" at min */
+              UI_HEAD, UI_GO };            /* build 104 (Settings): a section heading (not a stop); a row that opens
+                                              group (int)min (label(0): the value shown, or NULL) */
 /* 0..1 as 0.0-10.0 | % | dB | ms | label(i) | Hz | On/Off | a button | a filter Q | Hz, "Off" at min | Hz, "Off" at max |
  * cents */
 /* UI_ONOFF: a switch (0 / 1): a press flips it, no edit mode */
 /* UI_ACTION: a button (Settings): label(0) = the text at its right; a press calls label(1), which does it and returns
  * a message to show (or NULL). v may be NULL. */
 /* UI_HZ, UI_Q, UI_LCUT, UI_HCUT: step is a ratio per detent (v *= 1 + step), and the bar is logarithmic */
+/* build 104: UI_LIST labels may carry a help line after a tab ("Lighten first\tAmp to Fitted Filter, ..."): lists and
+ * rows show the part before it, a Settings list the part after it in its help bar. UI_ONOFF with a label: label(0) /
+ * label(1) instead of Off / On. */
 
-/* v77: the row whose list label is being asked for (a label function shared by many rows can tell which) */
+/* v77: the row whose list label is being asked for (a label function shared by many rows can tell which; build 104:
+ * also a Settings action's or UI_GO row's) */
 extern const struct ui_param *ui_label_p;
 struct ui_param {
     const char *name;
     volatile float *v;
     float min, max, step;     /* step per knob detent */
     uint8_t fmt;
-    uint8_t readonly;         /* shown, not editable (e.g. level set by the master knob) */
+    uint8_t readonly;         /* UI_RO: shown, not editable (e.g. level set by the master knob); build 104, Settings:
+                                 UI_DEP: belongs to the row above it (indented), dimmed while that one is 0 / Off;
+                                 UI_DEPN: the same, dimmed while that one isn't 0 */
     const char *(*label)(int);  /* UI_LIST: name of entry i (value = index) */
 };
 
+#define UI_RO   1
+#define UI_DEP  2
+#define UI_DEPN 4
 /* A response curve (EQ), drawn on the block's page between the header card and the controls (then 3 rows show), and
  * small on its Home tile. response: the response in dB at n frequencies (20 Hz..20 kHz). band: band i's handle (a
  * dot on the curve) at *hz, edited by the block's parameters p0..p1 (indices in its current list: the selected row's
@@ -124,8 +146,25 @@ void ui_set_theme(const struct ui_theme *t);   /* copied; the screen redraws */
  * from the list). A group with p == NULL is the Info page (ui_set_info), or with page set, that page (a block page
  * outside the chain, e.g. the global EQ; its On / Off shows in the list; HOME comes back here); a group of one
  * UI_ACTION is a button right in the list. Values are changed in place; the app saves them. */
-struct ui_group { const char *name; const struct ui_param *p; uint8_t n; const struct ui_block *page; };
+struct ui_group {
+    const char *name; const struct ui_param *p; uint8_t n; const struct ui_block *page;
+    /* build 104: a help line per row, shown in a bar at the bottom for the selected row (NULL: no bar) */
+    const char *const *help;
+    /* build 104: p and page NULL: a page of lines (live: redrawn as they change), from line (NULL: the Info page's,
+     * ui_set_info). line(-1, msg, 0) on a press, line(-2, msg, 0) on SAVE: msg (40 characters) a message, or "" */
+    int (*line)(int i, char *label, char *value);
+    /* build 104: a card on the Settings home: its icon (18 x 18, 2 bits a pixel; NULL: not a card), colour (its name:
+     * on two lines if it needs them) and what the line under the cards says when it is selected */
+    const uint8_t *icon; uint16_t color; const char *desc;
+};
+/* build 104: Settings starts on its home: the groups with an icon, as cards (3 a row, scrolling; or as a list: prefs.set_list).
+ * A UI_GO row opens another group (HOME back to the row); a group with page opens that page. */
 void ui_set_settings(const struct ui_group *g, int n);
+void ui_settings_go(int g);
+void ui_settings_up(void);       /* build 104: back to the group above (HOME's way) */      /* build 104: open group g (from a row's action: as a UI_GO row would) */
+/* build 104: whether x is v's default (1), not (0) or unknown (-1): a dot by a changed Settings row, "Default" in a
+ * Settings list */
+void ui_set_defaults(int (*isdef)(volatile float *v, float x));
 /* v59: the Preset page: one group (its rows), opened by the gear right of the preset name on Home; its title is the
  * preset's name, HOME goes back to Home. NULL: no gear. */
 void ui_set_preset_page(const struct ui_group *g);
@@ -162,6 +201,7 @@ struct ui_prefs {
     uint16_t fs_tag_bg;       /* v57: the mode tag on a rounded box of the footswitch lights' colour (0: plain, as before) */
     uint8_t edited_word;      /* v60g: 0 an accent "*" after the preset's name, 1 the word "Edited" / "edited" (as before) */
     uint8_t knob_only;        /* v62 (the Tiny Stomp: no HOME / SYS / SAVE): UI_KO_* bits (0: the buttons, as before) */
+    uint8_t set_list;         /* build 104: the Settings home as a list (as before), not cards */
 };
 #define UI_KO_ON    1         /* holding the knob is Back (Name page: Store / Delete letter / Back); hints say so */
 #define UI_KO_ICON  2         /* Home: the menu icon (left of the gear) */
@@ -203,6 +243,8 @@ void ui_set_chain(volatile float *pos);
 /* 1 while a hold of the edit knob means something (Home): the app then sends a short press on release
  * and ui_hold() after ~0.5 s held, instead of the press on the way down. */
 int ui_wants_hold(void);
+int ui_menu_home(void);       /* build 111: Home, where a double press opens the menu (knob only, the menu there) */
+void ui_menu(void);           /* build 111: open the menu (a double press on Home) */
 void ui_hold(void);
 /* Presets: Home shows the current preset's name in big type; turned to (left of the chain) and pressed, it
  * opens the preset list (turn, press to load). SAVE opens the save list; choosing a slot there (press, or SAVE

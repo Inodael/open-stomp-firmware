@@ -2,7 +2,7 @@
  * everything a command reads or sets; a feature's own commands are in its header (cc_usb: ccmap.h, chain_usb:
  * chain.h, btn_usb: buttons.h, fsl_usb: lights.h). */
 
-__attribute__((noinline)) static void command(const char *c)
+UI_COLD static void command(const char *c)
 {
     char buf[CMD_BUF], *o = buf;                          /* (long replies go out in pieces: ROOM) */
     /* v71b: a long line is sent in pieces, one line still: "help" (3074 bytes) ran past buf, and "settings" (2.4 KB,
@@ -317,6 +317,7 @@ __attribute__((noinline)) static void command(const char *c)
         if (e) { *o++ = ' '; o = put(o, e); }
         goto done;
     }
+    if (word(c, "report")) { o = report_usb(buf, o); goto done; }   /* build 104: Developer > Save a Report */
     if (word(c, "prof")) {                                 /* v59e: the dearest DSP block since the last 'prof', by block */
         uint32_t each[DSP_INST + 1], t = dsp_prof(each, 1);
         o = put(o, "prof worst="); o = fmt_fix(o, (int32_t)((uint64_t)t * 1000u / dsp_period), 1); *o++ = '%';
@@ -457,7 +458,7 @@ __attribute__((noinline)) static void command(const char *c)
             o = put(o, fcrc ? "err flashcrc <offset> <length 1-1048576>" : "err flashread <offset> <length 1-65536>");
             goto done;
         }
-        static uint8_t fr[1536];
+        static uint8_t fr[1536] OCRAM_BUF;
         o = put(o, fcrc ? "flashcrc " : "flashread "); o = fmt_u(o, a); *o++ = ' '; o = fmt_u(o, n); *o++ = ' '; *o = 0;
         if (!fcrc) out_write(buf);
         uint32_t crc = 0xFFFFFFFFu;
@@ -479,6 +480,7 @@ __attribute__((noinline)) static void command(const char *c)
         o = put(o, "err crashtest hang|fault");
         goto done;
     }
+    if ((r = word(c, "restest"))) { o = restest_usb(o, *r ? r + 1 : r); goto done; }   /* build 105 (settings.h) */
     if (word(c, "version")) {                             /* v63: ok version <MAJOR.MINOR.PATCH> build <n> model=<n> */
         o = put(o, "ok version " FW_VERSION " build "); o = fmt_u(o, FW_BUILD);
         o = put(o, " model="); o = fmt_u(o, (uint32_t)hw_model);
@@ -488,7 +490,7 @@ __attribute__((noinline)) static void command(const char *c)
         o = put(o, "params:");
         for (unsigned i = 0; i < NKEYS; i++) { ROOM(); *o++ = ' '; o = put(o, keys[i].key); }
         out_write(buf); o = buf;                           /* (the usage text below: the whole of buf) */
-        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | datawrite <offset> <len> <crc32>");
+        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | restest [n] [nofix|read] | datawrite <offset> <len> <crc32>");
         goto done;
     }
     o = put(o, "? "); o = put(o, c);

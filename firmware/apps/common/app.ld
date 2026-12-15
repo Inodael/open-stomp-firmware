@@ -18,8 +18,12 @@ SECTIONS
      * place, to leave ITCM for code. Nothing an interrupt reads may be there: while a flash command runs (saving), the
      * flash can't be read. What interrupt code needs is marked ITCM_RO (.rodata.itcm.*: kept here); tests/res_check.py
      * checks that no code an interrupt can reach reads the resource area. */
-    .text : { *(.text*) *(.rodata.itcm*) *(EXCLUDE_FILE(*v7-ui/main.o) .rodata*) . = ALIGN(4); } > ITCM
-    .res : { KEEP(*(.res.hdr)) *(.res*) *v7-ui/main.o(.rodata*) . = ALIGN(4); } > RES     /* v48: the fonts' pixels
+    .text : { *(.text*) *(.rodata.itcm*) *(EXCLUDE_FILE(*v7-ui/main.o *libdrivers.a:ui.o) .rodata*) . = ALIGN(4); } > ITCM
+    /* build 104: code that only the main loop runs and that needn't be fast (Settings, the USB command line: UI_COLD,
+     * ui.h, section .res.code) runs in place from here too, and ui.c's read-only data is here. The boot program's MPU
+     * region 2 makes the flash executable and cached. Calls to and from it go through linker veneers. The same rule:
+     * nothing an interrupt can reach may run or read here (tests/res_check.py checks both). */
+    .res : { KEEP(*(.res.hdr)) *(.res*) *v7-ui/main.o(.rodata*) *libdrivers.a:ui.o(.rodata*) . = ALIGN(4); } > RES     /* v48: the fonts' pixels
                                                                          (lcd_text.c); v74: the app's read-only data */
     .init_array : {
         __init_array_start = .;
@@ -31,7 +35,7 @@ SECTIONS
     .bss (NOLOAD) : { __bss_start = .; *(.bss*) *(COMMON) . = ALIGN(4); __bss_end = .; } > DTCM
     /* (the controller's queue heads first: they need 2 KB alignment, which after the others left a 1 KB hole) */
     .usbram (NOLOAD) : { __usbram_start = .; *dcd_ci_hs.o(.usbram*) *(.usbram*) . = ALIGN(4); __usbram_end = .; } > OCRAM
-    .ocram (NOLOAD) : { . = ALIGN(8); *(.ocram*) . = ALIGN(4); } > OCRAM
+    .ocram (NOLOAD) : { . = ALIGN(8); __ocram_start = .; *(.ocram*) . = ALIGN(4); __ocram_end = .; } > OCRAM   /* zeroed at start (build 109) */
     .sdram (NOLOAD) : { . = ALIGN(8); *(.sdram*) . = ALIGN(4); } > SDRAM     /* not zeroed: users clear what they use */
     .tuner 0x80200000 (NOLOAD) : { *(.tuner*) . = ALIGN(4); } > SDRAM     /* v39: its own 1 MB (MPU region 11, write-back) */
     /* v75: 0x80300000 .. 0x80700000 is the effect modules' RAM (drivers/fxmods.h; MPU region 15) */

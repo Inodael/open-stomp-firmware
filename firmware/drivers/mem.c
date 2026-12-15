@@ -34,6 +34,35 @@ void dcache_clean_inval_all(void)
     if (dcache_on()) dcache_all(&SCB_DCCISW);
 }
 
+#define SCB_DCIMVAC REG32(0xE000EF5Cu)
+#define SCB_ICIALLU REG32(0xE000EF50u)
+/* build 105: the instruction cache. The boot program turns it off and nothing turned it on: code run in place from the
+ * flash (UI_COLD, app.ld) was fetched over the 60 MHz flash bus for every instruction, a Settings redraw took up to
+ * 2 s (and the hang watch fired). ITCM code is not cached (a TCM), so only that code changes speed. */
+void icache_on(void)
+{
+    dsb(); isb();
+    SCB_ICIALLU = 0;
+    dsb(); isb();
+    SCB_CCR |= 1u << 17;
+    dsb(); isb();
+}
+void icache_inval(void)
+{
+    if (!((SCB_CCR >> 17) & 1u)) return;
+    dsb();
+    SCB_ICIALLU = 0;
+    dsb(); isb();
+}
+void dcache_inval(const volatile void *p, uint32_t bytes)
+{
+    if (!dcache_on() || !bytes) return;
+    uint32_t a = (uint32_t)p & ~31u, e = (uint32_t)p + bytes;
+    dsb();
+    for (; a < e; a += 32) SCB_DCIMVAC = a;
+    dsb(); isb();
+}
+
 void dcache_clean(const volatile void *p, uint32_t bytes)
 {
     if (!dcache_on() || !bytes) return;

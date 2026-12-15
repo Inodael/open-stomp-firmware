@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""v74: no code an interrupt can reach reads the resource area (flash 0x600C0000, app.ld .res).
+"""v74: no code an interrupt can reach reads the resource area (flash 0x600C0000, app.ld .res); build 104: nor runs
+from it (UI_COLD code lives there: a reachable function there, or a veneer's literal pointing there, fails).
 
 The app's read-only data (menu text, labels, tables) lives there since v74, read in place (XIP). While a flash command
 runs (saving a preset or a model), the flash can't be read: an interrupt that read it then would get garbage. So:
@@ -92,7 +93,7 @@ def analyse(elf):
                     todo.append(t)
             if op in ("blx",) or (op == "bx" and "lr" not in rest):
                 indirect.setdefault(f, []).append(addr)
-            lit = re.search(r"\[pc, #-?\d+\]\s*@ \(([0-9a-f]+)", rest)
+            lit = re.search(r"\[pc(?:, #-?\d+)?\]\s*@ \(?(?:0x)?([0-9a-f]+)", rest)   # (a veneer: "[pc] @ addr")
             if op.startswith("ldr") and lit:
                 v = word(int(lit.group(1), 16))
                 if v is not None and RES_LO <= v < RES_HI:
@@ -115,9 +116,13 @@ def main():
     elf = sys.argv[1]
     a = analyse(elf)
     bad = {f: v for f, v in a["reads"].items() if f not in ALLOWED}
+    # build 104: code runs from the resource area too (UI_COLD): none of it may be reachable from an interrupt
+    for f in sorted(a["reachable"]):
+        if f in a["funcs"] and RES_LO <= a["funcs"][f]["addr"] < RES_HI and f not in ALLOWED:
+            bad.setdefault(f, set()).add(a["funcs"][f]["addr"])
     if bad:
         for f, v in sorted(bad.items()):
-            print(f"FAIL  {f} (reachable from an interrupt) reads the resource area: {', '.join(hex(x) for x in sorted(v))}")
+            print(f"FAIL  {f} (reachable from an interrupt) reads or runs from the resource area: {', '.join(hex(x) for x in sorted(v))}")
         sys.exit(1)
     print(f"PASS  {len(a['roots'])} interrupt roots, {len(a['reachable'])} functions reachable, none reads the resource area "
           f"(crash screen allowed: {', '.join(sorted(f for f in a['reads'] if f in ALLOWED)) or 'none'}); "

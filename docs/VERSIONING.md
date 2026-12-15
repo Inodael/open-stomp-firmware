@@ -7,8 +7,8 @@ The firmware has two numbers, both set in one place: [`firmware/version.mk`](../
 | `VERSION` | `MAJOR.MINOR.PATCH` ([semantic versioning](https://semver.org)): what users see and what releases are named after | For every release |
 | `BUILD` | A counter: one number for every update file that is flashed or published | For every such file, release or not. Never reused, never reset. |
 
-On the pedal: the start-up screen shows `Open Stomp 0.9.0, build 63` and Settings > Info > Firmware shows
-`0.9.0 build 63`. A crash record stores the build number. Over USB, the `version` command answers
+On the pedal: the start-up screen shows `Open Stomp 0.9.0, build 63` and Settings > Info and Reset > Info >
+Firmware shows `0.9.0 build 63`. A crash record stores the build number. Over USB, the `version` command answers
 `ok version 0.9.0 build 63 model=2`.
 
 In the update file: the app's vector table carries both numbers in reserved words the CPU never uses: word 10 =
