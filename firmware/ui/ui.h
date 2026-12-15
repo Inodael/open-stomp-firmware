@@ -164,13 +164,18 @@ struct ui_group {
  * A UI_GO row opens another group (HOME back to the row); a group with page opens that page. */
 void ui_set_settings(const struct ui_group *g, int n);
 void ui_settings_go(int g);
+void ui_settings_go_rows(const struct ui_param *p);   /* build 122: open the group with these rows (Settings or the Preset page) */
+const struct ui_param *ui_settings_rows(void);   /* build 122: the open group's rows (0: none, or not in Settings) */
+void ui_settings_at(const struct ui_param *p, int pre, int row);   /* build 123: open those rows (pre: the Preset page) at row */
+void ui_set_press_hook(int (*h)(void));   /* build 123: a press on a page's or Settings' row goes here first (1: taken) */
+int ui_settings_editing(void);   /* build 124: a Settings row is being edited (its value turning) */
 void ui_settings_up(void);       /* build 104: back to the group above (HOME's way) */      /* build 104: open group g (from a row's action: as a UI_GO row would) */
 /* build 104: whether x is v's default (1), not (0) or unknown (-1): a dot by a changed Settings row, "Default" in a
  * Settings list */
 void ui_set_defaults(int (*isdef)(volatile float *v, float x));
 /* v59: the Preset page: one group (its rows), opened by the gear right of the preset name on Home; its title is the
  * preset's name, HOME goes back to Home. NULL: no gear. */
-void ui_set_preset_page(const struct ui_group *g);
+void ui_set_preset_page(const struct ui_group *g, int n);   /* build 122: n groups (0 the page; others: pages its rows open) */
 /* v62: the menu (knob only): one group of rows, opened from Home (UI_KO_ICON / UI_KO_HOLD); titled "Menu", Back
  * goes to Home. NULL: none. */
 void ui_set_menu(const struct ui_group *g);

@@ -487,31 +487,31 @@ int main(int argc, char **argv)
     ui_block_button(6, "Delay");                                           shot(dir, "ha-delay2-page");
     ui_input(30, 0, 0);                                                    shot(dir, "hb-remove-row");
     /* v59: the gear (the Preset page), the order lines, the darker small tiles */
-    free_chain(fl12, 12); ui_set_preset_page(pp_grp); ui_input(1, 0, 0);    shot(dir, "p1-gear-selected");
+    free_chain(fl12, 12); ui_set_preset_page(pp_grp, 1); ui_input(1, 0, 0);    shot(dir, "p1-gear-selected");
     ui_input(0, 1, 0);                                                     shot(dir, "p2-preset-page");
     ui_input(0, 0, 1); ui_input(3, 0, 0);                                  shot(dir, "p3-12-selected-dark");
-    free_chain(fl8, 8); ui_set_preset_page(pp_grp);                        shot(dir, "p4-free-8-links");
-    free_chain(fl5, 6); ui_set_preset_page(pp_grp);                        shot(dir, "p5-free-6-links");
-    free_chain(fl3, 3); ui_set_preset_page(pp_grp);                        shot(dir, "p6-free-3-links");
+    free_chain(fl8, 8); ui_set_preset_page(pp_grp, 1);                        shot(dir, "p4-free-8-links");
+    free_chain(fl5, 6); ui_set_preset_page(pp_grp, 1);                        shot(dir, "p5-free-6-links");
+    free_chain(fl3, 3); ui_set_preset_page(pp_grp, 1);                        shot(dir, "p6-free-3-links");
     ui_input(2, 0, 0);                                                     shot(dir, "p6b-add-start-selected");
     ui_input(4, 0, 0);                                                     shot(dir, "p6c-add-end-selected");
     ui_input(-9, 0, 0);
     static const int8_t fl1[] = {2}, fl2[] = {2, 3};
-    free_chain(fl1, 1); ui_set_preset_page(pp_grp);                        shot(dir, "q1-free-1");
-    free_chain(fl2, 2); ui_set_preset_page(pp_grp);                        shot(dir, "q2-free-2");
+    free_chain(fl1, 1); ui_set_preset_page(pp_grp, 1);                        shot(dir, "q1-free-1");
+    free_chain(fl2, 2); ui_set_preset_page(pp_grp, 1);                        shot(dir, "q2-free-2");
     static const int8_t fl4[] = {0, 2, 3, 6};
-    free_chain(fl4, 4); ui_set_preset_page(pp_grp);                        shot(dir, "q3-free-4");
+    free_chain(fl4, 4); ui_set_preset_page(pp_grp, 1);                        shot(dir, "q3-free-4");
     static const int8_t fl8b[] = {0, 1, 8, 2, 3, 6, 14, 7};
-    free_chain(fl8b, 8); ui_set_preset_page(pp_grp);                       shot(dir, "q4-free-8");
-    free_chain(fl3, 3); ui_set_preset_page(pp_grp);
+    free_chain(fl8b, 8); ui_set_preset_page(pp_grp, 1);                       shot(dir, "q4-free-8");
+    free_chain(fl3, 3); ui_set_preset_page(pp_grp, 1);
     pscene = 2; prefs(); ui_refresh();                                     shot(dir, "p7-gear-and-scenes");
     pscene = 0; prefs();
     { struct ui_chain fx = {0, 8, 0, 0, 0, -1, 0}; ui_set_chain_mode(&fx); }
-    ui_init(blocks, NBLOCKS); ui_set_presets(&ui_p); ui_set_chain(pos); ui_set_preset_page(pp_grp); ui_input(0, 0, 1); shot(dir, "p8-fixed-links");
+    ui_init(blocks, NBLOCKS); ui_set_presets(&ui_p); ui_set_chain(pos); ui_set_preset_page(pp_grp, 1); ui_input(0, 0, 1); shot(dir, "p8-fixed-links");
     /* build 83: the Split: its tile on Home, its view (row A above, B below), its page, Path on a row's block, moving */
     {
         static const int8_t sl[] = {0, 1, 2, 3, 18, 5, 14, 6, 7}, sr[] = {0, 0, 0, 0, 0, 1, 2, 2, 0};
-        split_chain(sl, sr, 9); ui_set_preset_page(pp_grp);
+        split_chain(sl, sr, 9); ui_set_preset_page(pp_grp, 1);
         ui_select(18);                                                     shot(dir, "s1-split-tile");
         ui_input(0, 1, 0);                                                 shot(dir, "s2-split-view");
         ui_input(-2, 0, 0);                                                shot(dir, "s3-split-title");
@@ -521,7 +521,7 @@ int main(int argc, char **argv)
         ui_input(0, 0, 1); ui_hold();                                      shot(dir, "s7-moving-in-row");
         ui_input(0, 0, 1);
         static const int8_t sl4[] = {2, 3, 18, 1, 8, 4, 5, 6, 14, 15, 7}, sr4[] = {0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 0};
-        split_chain(sl4, sr4, 11); ui_set_preset_page(pp_grp);
+        split_chain(sl4, sr4, 11); ui_set_preset_page(pp_grp, 1);
         ui_select(1);                                                      shot(dir, "s8-split-view-full");
         ui_input(0, 0, 1);                                                 shot(dir, "s9-home-11");
         ui_input(0, 0, 1);
@@ -532,7 +532,7 @@ int main(int argc, char **argv)
     ui_input(0, 0, 1); ui_input(-20, 0, 0); ui_input(0, 1, 0);             shot(dir, "y3-edited-list");
     ui_input(0, 0, 1);
     /* v62: knob only (the Tiny Stomp): the menu icon, the menu, hold = Back, the Name page's options */
-    pko = UI_KO_ON | UI_KO_ICON | UI_KO_HOLD; prefs(); ui_set_menu(kmenu); ui_set_preset_page(pp_grp);
+    pko = UI_KO_ON | UI_KO_ICON | UI_KO_HOLD; prefs(); ui_set_menu(kmenu); ui_set_preset_page(pp_grp, 1);
     ui_home_button(); ui_input(-30, 0, 0); for (int i = 0; i < 40; i++) ui_refresh(); shot(dir, "k1-menu-icon-selected");
     ui_input(2, 0, 0);                                                     shot(dir, "k1b-gear-selected");
     ui_input(-2, 0, 0); ui_input(0, 1, 0);                                 shot(dir, "k2-menu");

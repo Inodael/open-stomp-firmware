@@ -131,14 +131,15 @@ static void loop_hold(int a)                               /* a looper footswitc
     int r = loop_do(LOOP_UNDO);
     ui_message(r == 1 ? "Looper: undone" : r == 2 ? "Looper: redone" : r == 3 ? "Looper: dropped" : "Looper: nothing to undo", "");
 }
-__attribute__((noipa)) static void fs_action(int side)     /* noipa: tests call it */
+/* job a (lab_fs's numbers) for footswitch side (-1: a MIDI button, build 123: no hold after it, no Per Preset) */
+static void fs_do(int a, int side)
 {
-    int a = fs_job(side);
     if (a < 2) { ctl_preset_step(a ? 1 : -1, SRC_PEDAL); return; }
     if (a == 2 + (int)NBLOCKS) { ctl_tap(fs_at ? fs_at : main_ms, SRC_PEDAL); return; }
     if (a == FS_SCENE_PREV || a == FS_SCENE_NEXT) { ctl_scene_go(0, a == FS_SCENE_NEXT ? 1 : -1, SRC_PEDAL); return; }
     if (a >= FS_SCENE_1 && a < FS_SCENE_1 + SCENES) { ctl_scene(a - FS_SCENE_1, SRC_PEDAL); return; }
     if (a == FS_PP) {                                      /* build 117 (#57): a hold then maps it (fs_input) */
+        if (side < 0) return;
         fsm_press(side);
         fs_lhold = side; fs_lhold_at = fs_at ? fs_at : main_ms;
         return;
@@ -146,6 +147,7 @@ __attribute__((noipa)) static void fs_action(int side)     /* noipa: tests call 
     if (a == FS_LOOP_A || a == FS_LOOP_B) {                /* v45: a hold then: undo / redo, clear (fs_input) */
         loop_prev = LP.state;
         loop_do(a == FS_LOOP_A ? LOOP_A : LOOP_B);
+        if (side < 0) return;
         fs_lhold = side; fs_lhold_at = fs_at ? fs_at : main_ms;
         return;
     }
@@ -154,3 +156,4 @@ __attribute__((noipa)) static void fs_action(int side)     /* noipa: tests call 
                                                               to switch: no "on", no edited preset) */
     ctl_inst(t, -1, SRC_PEDAL);
 }
+__attribute__((noipa)) static void fs_action(int side) { fs_do(fs_job(side), side); }   /* noipa: tests call it */

@@ -42,6 +42,7 @@ def main():
     import subprocess
     nam = subprocess.run([str(gs.ROOT / "tests" / "test_nam.sh")], capture_output=True, text=True, check=True).stdout.strip()
     p = gs.Pedal(elf, nam, tiny=a.tiny)
+    p.is_tiny = a.tiny
     gs.presets(p)
 
     master, slave = os.openpty()
@@ -84,6 +85,7 @@ def main():
                 fcntl.ioctl(slave, termios.TIOCNXCL)           # (the Manager opens it exclusive; the flag outlives
                                                                # it while this end is open: the next open would fail)
                 p.tick()
+                p.call("pd_poll")                              # (build 124: the pedals: learning, their pages)
                 out.extend(status(p, now - start).encode())
             if out:
                 try:
@@ -106,7 +108,12 @@ def status(p, t):
          "midi_rx=0", "midi_tx=0", "ble=off", "bpm=0", f"scene={i32('scene_cur') + 1}", "loop=empty",
          "loop_len_ms=0", "loop_pos_ms=0", "loop_undo=0", "drums=0", "cc=0/0", "cc_learn=0", "btn_learn=-",
          f"fs_mode={round(p.getf('s_fs_mode'))}", "scene_vals=0", f"preset={i32('preset_cur') + 1}",
-         f"edited={p.call('p_edited')}", "model=2", "exp=-"]
+         f"edited={p.call('p_edited')}", f"model={3 if p.is_tiny else 2}", f"exp=0,0,0,A,0,0,0,0,0,0,0,{i32('pl_mode')}"]
+    pd = []                                                # (build 124: each pedal's state, position, reading: pdr[])
+    for d in range(8):
+        pos, _, st, raw = struct.unpack("<ffii", p.mu.mem_read(s["pdr"] + 24 * d, 16))
+        pd.append(f"{st}:{'-' if pos < 0 else round(pos * 100)}:{'-' if raw < 0 else raw}")
+    f.append("pd=" + ",".join(pd))
     for k in range(p.size["keys"] // 20):
         e = s["keys"] + 20 * k
         name = bytes(p.mu.mem_read(rd(e), 32)).split(b"\0")[0].decode()

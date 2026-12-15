@@ -78,6 +78,7 @@ static char *bind_text(char *o, uint32_t m)                /* "EQ + Mod", "Gate+
 }
 
 /* ---- doing it ---- */
+static int xk_cancel(void);                                /* (pedals.h: Add Control waiting: HOME on Home cancels it) */
 static void bind_fire(int a)
 {
     if (a < 0) return;
@@ -90,7 +91,7 @@ static void bind_fire(int a)
     case BA_SET: ui_sys_button(); break;
     case BA_SAVE: ui_save_button(); break;
     case BA_GEQ: ui_page_button(&geq_block); break;
-    case BA_HOME: ui_home_button(); break;
+    case BA_HOME: if (!(ui_at_home() && xk_cancel())) ui_home_button(); break;
     case BA_LOOPER: chord_fire(1); break;
     case BA_DRUMS: chord_fire(0); break;
     case BA_TUNER: tuner_set(1); break;

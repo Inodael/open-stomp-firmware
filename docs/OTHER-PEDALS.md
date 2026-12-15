@@ -5,6 +5,26 @@ Status: **full Dual Stomp done; Tiny Stomp in progress** (2026-12-09). The full 
 session findings" below). The Dual Stomp Lite also runs v60g (model 2). No flash or port code on the Tiny Stomp until
 its backup is in hand and the maintainer agrees.
 
+## Tiny Stomp Exp / Ctrl jack (measured 2026-12-15, build 122)
+
+Read live over USB (`peek` of ADC1 and the GPIO pads) with nothing plugged in, a passive bass on a TS cable, and a
+Yamaha TRS expression pedal:
+
+- **Tip**: AD_B0_13, ADC1 IN2, with a weak pull-up (about 100k): 4079 with nothing plugged in.
+- **Ring**: AD_B0_12, ADC1 IN1, with a strong pull-up (about 1k): it acts as the pedal's supply (about 3767 under a
+  10k pedal).
+- **Plug switch**: AD_B0_09 (GPIO1_09). The firmware reads it but doesn't rely on it yet (polarity not checked on
+  hardware); the pins tell what is plugged in.
+- A Roland / Boss pedal (wiper on the tip) reads tip 0 to about 3700, ring steady. A Yamaha / Korg pedal (wiper on the
+  ring) reads heel: ring 17, tip 294; toe: both about 3767. The ring's reading is curved by the 1k pull-up: `r / (4096 -
+  r)` is linear in the travel, and the firmware straightens it that way.
+- A TS footswitch shorts the tip (and the ring, through the sleeve) to ground: ring below 100, tip above 3900 when
+  open.
+
+`firmware/apps/v7-ui/expr.h` (`jack_poll`) tells these apart, as torvalds/GuitarPedal's `exp.h` does (the approach,
+not its code): what's plugged in after half a second of the same readings, the wiring from which pin moves, and each
+end learnt as the pedal reaches it.
+
 ## Tiny Stomp session findings (2026-12-09)
 
 The Tiny Stomp is on its stock firmware and connected over USB. What we learned:

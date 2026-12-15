@@ -226,6 +226,7 @@ class Pedal:
         self.call("midi_masks")
         self.call("groups_order")
         self.call("cc_rows_build")
+        self.call("pd_rebuild")                               # (build 124: Settings > Expression Pedal)
         self.call("ublk_build")
         self.call("ui_init", s["ublk"], self.size["ublk"] // (self.size["blocks"] // 8))
         self.call("ui_set_presets", s["ui_p"])
@@ -233,7 +234,9 @@ class Pedal:
         self.call("ui_set_chain", s["chain_pos"])
         self.call("ui_set_settings", s["groups"], self.size["groups"] // 36)   # (build 104: every group; struct ui_group 36 bytes)
         self.call("ui_set_defaults", s["set_isdef"])
-        self.call("ui_set_preset_page", s["preset_page"])
+        self.call("pp_init")                                  # (build 122: the Preset page's groups)
+        self.call("ui_set_preset_page", s["preset_page"], 5)   # (build 125: the page, the CC editor, Add a Pedal, Calibrate, Footswitch)
+        self.call("ui_set_press_hook", s["xk_press"])         # (build 123: Add Control's press)
         if tiny:
             self.call("ui_set_menu", s["menu_page"])
         self.call("ui_set_info", s["info_line"])
@@ -416,6 +419,27 @@ def screens(elf, nam):
     home(); p.call("ui_save_button"); p.tick(); p.ui(turn=1); shot("save-list")
     p.call("ui_save_button"); p.tick(); shot("name-page"); p.ui(back=1); p.ui(back=1)
     home(); p.ui(turn=-30); p.ui(turn=1); p.ui(press=1); shot("preset-page"); home()
+
+    # build 124 (#66): Settings > Expression Pedal: a MIDI pedal (CC 11, two states, a button on CC 64 stepping
+    # through them) and a MIDI footswitch (a note); the pedal's page
+    def setfa(name, i, v):
+        p.mu.mem_write(p.sym[name] + 4 * i, struct.pack("<f", v))
+    setfa("s_pd", 0, 3 + 128 + 11); setfa("s_pn", 0, 2); setfa("s_pb", 0, 3 + 128 + 64); setfa("s_pa", 0, 0)
+    setfa("s_pd", 1, 2); setfa("s_pb", 2, 3 + 4096 + 128 + 60); setfa("s_pa", 2, 1)
+    for c in ("cc set g 128 delay_mix", "cc set g 128 rev_mix 20 60", "cc set g 129 volume_pedal", "cc set g 162 mod"):
+        p.cmd(c)
+    p.call("pd_rebuild")
+    p.mu.mem_write(p.sym["pdr"], struct.pack("<f", 0.57))   # (pdr[0].pos: the pedal moved)
+    p.call("ui_sys_button"); p.call("ui_settings_at", p.sym["exp_rows"], 0, 1); shot("settings-expression")
+    p.ui(press=1); shot("pedal-page"); p.ui(turn=6); shot("pedal-page-2")
+    # build 125: its Calibrate, rocked from CC 4 to CC 121 (pdr[0].raw: 72, now)
+    p.call("ui_settings_at", p.sym["pd_rows"], 0, 3); p.ui(press=1)
+    p.mu.mem_write(p.sym["pdr"] + 12, struct.pack("<i", 72))
+    p.mu.mem_write(p.sym["pc_lo"], struct.pack("<i", 4)); p.mu.mem_write(p.sym["pc_hi"], struct.pack("<i", 121))
+    shot("pedal-calibrate"); p.ui(back=1)
+    for i in range(2):
+        setfa("s_pd", i, 0); setfa("s_pn", i, 1); setfa("s_pb", 2 * i, 0); setfa("s_pa", 2 * i, 1)
+    p.cmd("cc clear g"); p.call("pd_rebuild"); home()
     p.cmd("scene 3"); p.cmd("delay2 1"); p.cmd("mod 0")
     home(); shot("home-scene-3")
     p.cmd("scene 1")

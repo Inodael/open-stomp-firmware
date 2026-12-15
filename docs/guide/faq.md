@@ -14,8 +14,8 @@ Check, in this order:
 - The tuner isn't open. In the tuner the outputs play your dry signal, or nothing when the top right says
   **MUTED**: press the knob to unmute, or leave the tuner with a footswitch.
 - On a full Dual Stomp, **VOL** in the status bar means the expression pedal is a volume pedal: silent at the heel.
-  Rock it forward. If it never gets loud, calibrate it (**Settings > Expression Pedal > Calibrate**, see
-  [Expression pedal](controls.md#expression-pedal-full-dual-stomp)).
+  Rock it forward. If it never gets loud, calibrate it (**Settings > Expression Pedal > Built-in Pedal > Calibrate**,
+  see [The full Dual Stomp's pedal](controls.md#the-full-dual-stomp-s-pedal)).
 - A block that turns the sound down: a Gate with a high **Threshold**, or a low **Output** or **Level** on the Amp,
   Cab, EQ, Wah or an OD/FX.
 - A MIDI CC mapped to **volume** that was sent a low value: it turns the sound down on top of the master knob, until
@@ -155,19 +155,19 @@ are in the menu (the three bars at the top left of Home). See [Tiny Stomp: knob 
 
 ### The expression pedal doesn't work
 
-- Only the full Dual Stomp has one. On the Dual Stomp Lite, use a MIDI expression pedal mapped with MIDI learn. Open
-  Stomp doesn't use the Tiny Stomp's exp / ctrl jack.
-- **Settings > Expression Pedal > Expression Pedal** should be **Auto** or **On**.
-- Calibrate it once: **Settings > Expression Pedal > Calibrate**. **Position** shows what it reads.
-- Slot B moves the Wah block's Position: with no Wah in the chain it does nothing until you map it
-  ([Expression pedal](controls.md#expression-pedal-full-dual-stomp)).
+- A pedal does something only once it's on the list in **Settings > Expression Pedal** (the full Dual Stomp's
+  built-in pedal always is). On the Tiny Stomp, plug it into the exp / ctrl jack, press **Add a Pedal** and move it;
+  a MIDI pedal the same way. See [Expression pedals](controls.md#expression-pedals).
+- Its page's **Position** shows what it reads. Calibrate the built-in pedal once (**Calibrate** on its page); the Tiny
+  Stomp's jack learns its ends as you rock it.
+- **Built-in Pedal** (or **Exp / Ctrl Jack**) on its page should be **Auto** or **On**.
+- A pedal moves only the controls of the state it's in: **Position** shows the state.
 
 ### How do I make the expression pedal control something other than volume or wah?
 
-**Settings > Expression Pedal**: press **Slot A** (or **Slot B**), select the control on its page, then rock the pedal
-through about a quarter of its travel. **A at Heel** and **A at Toe** then set its range, and **Clear Slot A** undoes
-it ([Expression pedal](controls.md#expression-pedal-full-dual-stomp)). In Open Stomp Manager: **Pedal Settings >
-Expression pedal**.
+**Settings > Expression Pedal**, press the pedal, then **Add Control** under the state, go to the control (its block's
+page, its row) and press the knob. Press the control's row to set its range or remove it ([Expression
+pedals](controls.md#expression-pedals)). In Open Stomp Manager: **Pedal Settings > Expression pedal**.
 
 ### The footswitch lights are only yellow, or dark
 

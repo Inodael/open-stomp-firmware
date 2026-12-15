@@ -37,6 +37,27 @@ holds another preset replaces it.
 preset**): use it to even out presets. It is saved with the preset, the same in every scene; Home shows it after the
 name when it is not 0 dB.
 
+### A preset's own mappings
+
+The MIDI CC and expression pedal mappings in Settings are global: every preset uses them. Under **Mappings** on the
+Preset page, **Follow Global** [On] keeps it that way. Each pedal is listed under it either way, with its
+**Position** (and state) and **Calibrate** (as on its page: a pedal's calibration is global, the same in every
+preset), then **Add a Pedal**. Turn Follow Global off to give the preset mappings of its own, laid out as in
+Settings > Expression Pedal:
+
+- Each pedal, under its name: its **Position**, **Calibrate**, this preset's controls per state (**State 1: Delay
+  mix**; press it to change it) and **Add Control** (**State 2: Add Control** with states): go to a control and press
+  it, as in Settings; it's added to the preset. A footswitch set to Toggle Controls has its own (**Footswitch 1:
+  Add Control**).
+- **Pedals**: **Add a Pedal** (**No pedals configured** when there are none): the same as in Settings; the new pedal
+  is added for every preset, and you're back here on it.
+- **MIDI CCs**: the preset's MIDI CC mappings (**CC 20: Gain**) and **Add MIDI Mapping** (as on Settings > MIDI).
+
+While the preset is loaded, its mappings take over from the global ones for the same pedal state or CC; the others still
+follow the global ones. They are saved with the preset (SAVE). Turning Follow Global back on keeps them, unused.
+Learning into **This preset** (Settings > MIDI > **Learn Into**) turns Follow Global off for you.
+Presets that already had mappings of their own keep using them.
+
 **Deleting.** On the Preset page (the gear on Home), press **Delete preset** (**Press again to delete it**), then
 press it again within 3 seconds.
 The preset in use is deleted and its slot becomes **Empty**; the sound stays as it is, with no preset loaded, until

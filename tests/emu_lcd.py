@@ -53,17 +53,18 @@ if AUDIO:
                {b + o for b in (0x40384000, 0x4038C000) for o in SAI_OFFS}   # last line before: ADC pins as stock
 
 # v61: the Tiny Stomp (EMU_MODEL=3): its pins' mux / pad exactly as tiny_setup writes them (its stock app's values),
-# none of the Lite's ADC pads (AD_B0_14 is its left footswitch), its outputs GPIO1_10 / 15 / 16 and GPIO2_25 the only
+# its Exp / Ctrl jack (build 122: AD_B0_09 / 12 / 13) but none of the Lite's other ADC pads (AD_B0_14 is its left footswitch), its outputs GPIO1_10 / 15 / 16 and GPIO2_25 the only
 # GPIO it drives besides the panel's reset and the charger (no lights, no GPIO2_5/6, no GPIO2_10).
 TINY = os.environ.get("EMU_MODEL") == "3"
 TINY_PADS = {0x401F80E4: 5, 0x401F82D4: 0x90B1, 0x401F80F4: 5, 0x401F82E4: 0x18B0, 0x401F80F8: 5, 0x401F82E8: 0x10B0,
              0x401F80FC: 5, 0x401F82EC: 0x10B0, 0x401F8100: 5, 0x401F82F0: 0xF0B0, 0x401F8108: 5, 0x401F82F8: 0x18B0,
              0x401F8104: 5, 0x401F82F4: 0xB0, 0x401F810C: 5, 0x401F82FC: 0x10B0, 0x401F8110: 5, 0x401F8300: 0xF0B0, 0x401F8118: 5, 0x401F8308: 0xB0,
-             0x401F81A0: 5, 0x401F8390: 0x10B0}
+             0x401F81A0: 5, 0x401F8390: 0x10B0,
+             0x401F80E0: 5, 0x401F82D0: 0x50A0, 0x401F80EC: 5, 0x401F82DC: 0xB0, 0x401F80F0: 5, 0x401F82E0: 0xB0}   # build 122: the Exp / Ctrl jack
 TINY_GPIO1 = (1 << 10) | (1 << 15) | (1 << 16)
-TINY_GDIR1 = TINY_GPIO1 | (1 << 14) | (1 << 17) | (1 << 19) | (1 << 20) | (1 << 21) | (1 << 23)
+TINY_GDIR1 = TINY_GPIO1 | (1 << 9) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 17) | (1 << 19) | (1 << 20) | (1 << 21) | (1 << 23)
 if TINY:
-    ALLOWED -= {0x401F80EC, 0x401F80F0, 0x401F82DC, 0x401F82E0}    # (the Lite's IN1 / IN2 pads: never on the Tiny)
+    pass                                                             # (build 122: IN1 / IN2 are its jack's ring / tip: TINY_PADS)
     ALLOWED |= set(TINY_PADS) | {0x401B8004}
     GPIO2_OK_BITS = (1 << 12) | (1 << 15) | (1 << 25)
     LIGHT_OK[0x401B8000] = TINY_GPIO1
@@ -224,8 +225,9 @@ if os.path.exists(app[:-4] + ".elf") and app.endswith(".bin"):
 reset = struct.unpack("<I", img[4:8])[0]
 from unicorn import UcError
 try:
-    mu.emu_start(reset, 0xFFFFFFFF, count=48_000_000)   # (build 104: 40 M; the boot copy checks the CRC of a larger
-                                                        # resource area, then must still reach the first battery reading)
+    mu.emu_start(reset, 0xFFFFFFFF, count=56_000_000)   # (build 104: 40 M; the boot copy checks the CRC of a larger
+                                                        # resource area, then must still reach the first battery reading;
+                                                        # build 123: 48 M -> 56 M, more settings and rows at start)
 except UcError as e:
     pc = mu.reg_read(15)
     st["bad"].append((f"emulation stopped: {e} at pc {pc:#x}", "cpu"))

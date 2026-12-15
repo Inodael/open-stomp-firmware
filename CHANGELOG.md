@@ -12,6 +12,38 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Added
 
+- **Expression pedals, several at once.** **Settings > Expression Pedal** lists your pedals (up to 8, all playing at
+  once): the full Dual Stomp's built-in one, the Tiny Stomp's Exp / Ctrl jack, and any pedal or footswitch that sends
+  MIDI over Bluetooth, USB or a MIDI interface. **Add a Pedal**, then move the pedal or press the footswitch: it
+  listens to everything (MIDI and the jack) and adds what came. A pedal is then calibrated (**Calibrate**: rock it
+  fully back and forward, **Done**) and asked for its footswitch (**Add Its Footswitch**: a toe switch, or one on its
+  own cable; or **No Footswitch**). Each pedal has its own page: its position, **Calibrate**, its **States** (up to
+  4, each moving its own controls), its controls with **Add Control** (go to the control, a block's row, its On / Off
+  or a Settings row, and press it: you're taken back to its new row; each control has its own range, e.g. the delay
+  mix up while the gain goes down), and up to two footswitches (**Add a Footswitch**, then press it: the pedal's toe
+  switch, a MIDI one, the jack's): **Next State**, **Toggle Controls** (their own controls, each with an Off and an On
+  value), or a footswitch's job, the Tuner, the footswitch mode. After **Add Control** the pedal goes to Home, its bar saying **Select a control and press it** until you do (HOME there cancels). The Preset page lists each pedal too, with its
+  position and **Calibrate** (also while it follows the global mappings: the calibration is global), and this
+  preset's controls. A state that moves the Wah's position switches
+  the Wah on, the others off. The card now shows on every pedal (the Lite: **No pedals configured** until you add one).
+  ([#64](https://github.com/JackMechem/open-stomp-firmware/issues/64),
+  [#66](https://github.com/JackMechem/open-stomp-firmware/issues/66))
+- **The full Dual Stomp's pedal** is **Built-in Pedal** on that list, always, set up as before: state 1 the volume,
+  state 2 the Wah, its button stepping between them. Your slot A and B mappings are its states 1 and 2, and the old
+  **Pedal Button** setting is its footswitch's Action. **Calibrate** is now: rock it fully back and forward, then
+  **Done** (instead of a press at each end). ([#66](https://github.com/JackMechem/open-stomp-firmware/issues/66))
+- **The Tiny Stomp's Exp / Ctrl jack works.** Plug in an expression pedal or a footswitch and **Add a Pedal**; the pedal
+  tells which is plugged in (**Exp / Ctrl Jack**: Auto, Off, Expression, Footswitch), and notices at once when you
+  unplug it. Both wirings work (Roland / Boss / M-Audio, and Yamaha / Korg with tip and ring swapped: **Wiring** Auto,
+  Tip, Ring), and it calibrates itself: rock it once from heel to toe. A dual footswitch has two buttons.
+  ([#63](https://github.com/JackMechem/open-stomp-firmware/issues/63))
+- **A preset's own mappings, on the Preset page** (the gear): **Mappings > Follow Global** is on for every preset, so
+  it uses the global MIDI CC and expression pedal mappings from Settings. Turn it off and add the preset's own: each
+  pedal is listed with its position and this preset's controls per state (**Add Control**), then **Add a Pedal** and
+  the MIDI CCs (**Add MIDI Mapping**). They take over from the global ones for the same pedal state or CC while the
+  preset is loaded, and are saved with it. Presets that already had mappings of their own keep
+  using them. ([#64](https://github.com/JackMechem/open-stomp-firmware/issues/64))
+
 - **A footswitch that each preset sets for itself.** The new Stomp job **Per Preset** (the right footswitch's new
   default; saved settings keep theirs) flips one setting of the preset between two values: hold the footswitch,
   then switch a block on or off to map that block, or select a block's row and tap, then set the 1st and the 2nd
@@ -24,7 +56,7 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
   doesn't have that block, the footswitch says so and changes nothing.
   ([#48](https://github.com/JackMechem/open-stomp-firmware/issues/48))
 - **A new Settings menu.** Settings opens on cards: Footswitches, Knob and Buttons, Sound, Mixer, DSP and
-  Overloads, Appearance, MIDI, USB and Bluetooth, Power, Expression Pedal (full Dual Stomp only), Info and Reset, and
+  Overloads, Appearance, MIDI, USB and Bluetooth, Power, Expression Pedal, Info and Reset, and
   Developer. Each card's page has sections, and a help line at the bottom says what the selected row (or a list's
   option) does. A dot marks a setting that isn't at its default, and lists mark the default option. Rows that only
   matter when the row above is on are indented, and dimmed while it is off. The top bar shows where you are. The
@@ -72,6 +104,10 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Fixed
 
+- A MIDI CC or expression pedal mapped to an effect module's knob (Talker's Attack, say) now moves it across that
+  knob's own range and taper. It went far past the knob's ends (up to 1,000,000 ms).
+- The Tiny Stomp's Exp / Ctrl jack no longer learns a too-high toe from the plug going in (the tip read above the
+  ring for a moment), which kept the pedal short of 100 %. A pedal that learnt one: **Calibrate** it once.
 - Home: the preset's output meter (the thin bar under the preset name) no longer sits on top of the blocks; it has
   room of its own between the name and the chain. The Tiny Stomp's menu icon lines up with the preset number.
 - A wall charger plugged in while the pedal is on no longer counts as a computer. The pedal took the USB port's

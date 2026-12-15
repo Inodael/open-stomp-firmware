@@ -18,6 +18,7 @@ static int nccg, nccp, nccp_saved;
 /* targets: t < NKEYS: keys[t]; then skeys (a few: the global EQ, the drums, the loop level); then cc_xt */
 static const struct { const char *key; volatile float *v; } cc_xt[] = {
     {"volume", &cc_vol}, {"drums", &s_dr_run}, {"looper", &s_loop_on},
+    {"volume_pedal", &exp_vpos},                           /* build 124: a volume pedal (the master volume's curve) */
 };
 #define CC_NT ((int)(NKEYS + NSKEYS + sizeof cc_xt / sizeof cc_xt[0]))
 static const char *cc_tname(int t)
@@ -56,6 +57,21 @@ static int cc_target_named(const char *name)
     return -1;
 }
 enum { CK_LIN, CK_LOG, CK_INT, CK_SW };
+/* build 127: a module's knob (od_m0.., a copy's drive2_k0..; their keys say -1e6..1e6, any module's): the range and
+ * taper of the knob the module its block plays now has (a pedal at the toe wrote 1e6 ms into Talker's Attack,
+ * 2026-12-15). 0: not one; else its kind, lo / hi set (0..1 while no module with that knob plays) */
+static int cc_mknob(volatile float *v, float *lo, float *hi)
+{
+    int i = -1, j = 0;
+    if (v >= &mk[0][0] && v < &mk[0][0] + 4 * OSFX_MAX_KNOBS) { i = (int)(v - &mk[0][0]) / OSFX_MAX_KNOBS; j = (int)(v - &mk[0][0]) % OSFX_MAX_KNOBS; }
+    else if (v >= &xk[0][0] && v < &xk[0][0] + DSP_NX * DSP_XK) { i = tv_of_x((int)(v - &xk[0][0]) / DSP_XK); j = (int)(v - &xk[0][0]) % DSP_XK; }
+    else return 0;
+    const struct fxreg *g = i < 0 ? 0 : fxreg_find(tv_kind[i], tv_val(i));
+    if (!g || j >= g->nknobs) { *lo = 0.0f; *hi = 1.0f; return 1 + CK_LIN; }
+    const struct osfx_knob *kn = &g->knob[j];
+    *lo = kn->lo; *hi = kn->hi;
+    return 1 + (kn->unit == 8 ? CK_INT : kn->taper == 1 && kn->lo > 0.0f && kn->hi > kn->lo ? CK_LOG : CK_LIN);
+}
 static int cc_kind(int t)
 {
     volatile float *v = cc_tptr(t);
@@ -67,10 +83,16 @@ static int cc_kind(int t)
     float lo = cc_tlo(t), hi = cc_thi(t);
     return lo > 0.0f && hi >= 10.0f * lo ? CK_LOG : CK_LIN;
 }
+static int cc_range(int t, float *lo, float *hi)            /* the target's kind and range */
+{
+    *lo = cc_tlo(t); *hi = cc_thi(t);
+    int m = cc_mknob(cc_tptr(t), lo, hi);
+    return m ? m - 1 : cc_kind(t);
+}
 static float cc_valuef(const struct ccent *e, float r)     /* r 0..1 (a CC / 127, the expression pedal) -> the target's */
 {
-    int t = e->t, k = cc_kind(t);
-    float lo = cc_tlo(t), hi = cc_thi(t);
+    float lo, hi;
+    int t = e->t, k = cc_range(t, &lo, &hi);
     if (k == CK_SW) return r >= 0.5f ? hi : lo;            /* (CC >= 64) */
     float f = ((float)e->lo + (float)(e->hi - e->lo) * r) * 0.01f;
     if (k == CK_LOG) return lo * osm_exp2(f * osm_log2(hi / lo));
@@ -84,8 +106,8 @@ __attribute__((noipa, used)) static float cc_value(const struct ccent *e, int v)
 }
 static int cc_out_value(const struct ccent *e, float x)    /* the target's value -> CC value (MIDI out) */
 {
-    int t = e->t, k = cc_kind(t);
-    float lo = cc_tlo(t), hi = cc_thi(t);
+    float lo, hi;
+    int t = e->t, k = cc_range(t, &lo, &hi);
     if (k == CK_SW) return x > 0.5f * (lo + hi) ? 127 : 0;
     if (e->hi == e->lo || hi == lo) return 0;
     float f = k == CK_LOG ? (x > 0.0f ? osm_log2(x / lo) / osm_log2(hi / lo) : 0.0f) : (x - lo) / (hi - lo);
@@ -93,11 +115,14 @@ static int cc_out_value(const struct ccent *e, float x)    /* the target's value
     r = r < 0.0f ? 0.0f : r > 1.0f ? 1.0f : r;
     return (int)(r * 127.0f + 0.5f);
 }
-static int cc_in_preset(int cc) { for (int i = 0; i < nccp; i++) if (ccp[i].cc == cc) return 1; return 0; }
+/* build 122 (#64): the preset's entries count only while it doesn't follow the global mappings (Follow Global off) */
+static int ccp_n(void) { return p_map_own > 0.5f ? nccp : 0; }
+static int cc_in_preset(int cc) { for (int i = 0, n = ccp_n(); i < n; i++) if (ccp[i].cc == cc) return 1; return 0; }
 static void cc_set_target(int t, float x)
 {
     if (t < (int)NKEYS) { ctl_set(t, x, SRC_MIDI); return; }
-    float lo = cc_tlo(t), hi = cc_thi(t);
+    float lo, hi;
+    cc_range(t, &lo, &hi);
     *cc_tptr(t) = x < lo ? lo : x > hi ? hi : x;
 }
 /* a CC received: the map's entries for it (the preset's if it has any); 1: it is mapped (the fixed jobs skipped).
@@ -105,7 +130,7 @@ static void cc_set_target(int t, float x)
  * channel), 0 any (the expression pedal) */
 static int cc_applyf(int cc, float r, int ch)              /* (r 0..1; cc: also the expression pedal's EXP_CC + slot) */
 {
-    int pre = cc_in_preset(cc), hit = 0, n = pre ? nccp : nccg, rx = sidx(&s_midi_ch);
+    int pre = cc_in_preset(cc), hit = 0, n = pre ? ccp_n() : nccg, rx = sidx(&s_midi_ch);
     const struct ccent *m = pre ? ccp : ccg;
     for (int i = 0; i < n; i++) {
         if (m[i].cc != cc || (ch && (m[i].ch ? m[i].ch != ch : rx && rx != ch))) continue;
@@ -126,7 +151,7 @@ static int cc_mapped(int cc)                               /* any entry for cc (
 }
 static void cc_send_key(int k, float x)                    /* MIDI out: preset key k changed (not from MIDI) */
 {
-    for (int i = 0; i < nccp; i++)
+    for (int i = 0, n = ccp_n(); i < n; i++)
         if (ccp[i].t == k && ccp[i].cc < EXP_CC) midi_send_ch(MO_CC, ccp[i].ch, 0xB0, ccp[i].cc, (uint8_t)cc_out_value(&ccp[i], x));
     for (int i = 0; i < nccg; i++)
         if (ccg[i].t == k && ccg[i].cc < EXP_CC && !cc_in_preset(ccg[i].cc))
@@ -145,6 +170,7 @@ static int cc_put(int pre, int cc, int t, int lo, int hi)
     uint8_t ch = i < *n ? m[i].ch : 0;                     /* (a replaced one keeps its channel) */
     if (i == *n) { if (*n >= (pre ? CC_P : CC_G)) return -1; (*n)++; }
     m[i] = (struct ccent){(uint8_t)cc, (uint8_t)lo, (uint8_t)hi, ch, (int16_t)t};
+    if (pre) p_map_own = 1.0f;                             /* (build 122: a mapping made for the preset is used) */
     cc_changed(pre);
     return 0;
 }
@@ -162,7 +188,8 @@ static int cc_del(int pre, int cc, int t)                  /* t -2: every entry 
 }
 
 /* ---- storage ---- */
-/* (v60: the expression pedal's slots, cc EXP_CC + 0 / 1: bit 21 set, the slot in bits 0..6; v55..v59 drop them) */
+/* (v60: the expression pedal's slots, cc EXP_CC + 0 / 1: bit 21 set, the slot in bits 0..6; v55..v59 drop them;
+ * build 124: the pedals' ids, EXP_CC + 0..47: older firmware drops all but 0 / 1) */
 static uint32_t cc_code(const struct ccent *e)
 {
     return (e->cc & 127u) | (uint32_t)e->lo << 7 | (uint32_t)e->hi << 14 | (e->cc >= EXP_CC ? 1u << 21 : 0u);
@@ -178,7 +205,7 @@ static int cc_load_entry(int pre, const char *key, float v)   /* a stored "@..."
     if (t == -1 && !none) return 1;                        /* (a target this firmware doesn't know: dropped) */
     if (!(v >= 0.0f) || v >= 4194304.0f) return 1;
     uint32_t c = (uint32_t)v;
-    if (c >> 21 && (c & 127u) > 1u) return 1;
+    if (c >> 21 && (c & 127u) >= (uint32_t)PD_IDS) return 1;
     struct ccent *m = pre ? ccp : ccg;
     int *n = pre ? &nccp : &nccg;
     if (*n >= (pre ? CC_P : CC_G)) return 1;
@@ -225,15 +252,16 @@ static const char *act_cc_learn(int run)
     cc_learn_ms = main_ms;
     return cc_learn_on ? "Select a control, move a knob" : "MIDI learn off";
 }
+static char *pd_idname(char *o, int id);                   /* build 124 (pedals.h): "Built-in Pedal, State 2" */
 __attribute__((noipa)) static int cc_learn(int cc)         /* the CC that came while learning (tests call it); 1: learnt */
 {
     volatile float *v;
-    char lab[48], m[56], *o;
+    char lab[48], m[64], *o;
     if (!ui_selected(&v, lab)) { ui_message(cc >= EXP_CC ? "Select a control first" : "MIDI learn: select a control first", ""); return 0; }
     int t = cc_target_of(v);
     if (t < 0) { ui_message(lab, cc >= EXP_CC ? ": not for the pedal" : ": not for MIDI"); return 0; }
     int pre = s_cc_into > 0.5f && preset_cur >= 0;
-    if (cc >= EXP_CC) { o = put(m, "Expression "); *o++ = (char)('A' + cc - EXP_CC); *o = 0; }
+    if (cc >= EXP_CC) o = pd_idname(m, cc);
     else { o = put(m, "CC "); o = fmt_u(o, (uint32_t)cc); }
     o = put(o, pre ? " (preset) > " : " > ");
     if (cc_put(pre, cc, t, 0, 100)) { ui_message(pre ? "The preset's CC map is full" : "The CC map is full", ""); return 0; }
@@ -242,6 +270,8 @@ __attribute__((noipa)) static int cc_learn(int cc)         /* the CC that came w
     return 1;
 }
 static void cc_poll(uint32_t ms);
+static void pl_arm(int mode, int dev, int pre, int ui);    /* build 124 (pedals.h): Add a Pedal, Set Up a Button */
+static int pl_arm_button(int d);                          /* (build 125: USB cc learn button n; pedals.h) */
 
 /* ---- MIDI > Incoming's rows (settings.h: cc_rows_build): a row per entry ---- */
 static char cc_names[CC_G + CC_P][16] SDRAM_CC;
@@ -270,10 +300,16 @@ static char *cc_usb(char *buf, char *o, const char *a)
     if (!nt || keyeq(tk[0], "list")) {                 /* cc n=<g>/<p> g,<cc>,<target>,<lo>,<hi> ... p,... */
         int wch = nt > 1 && keyeq(tk[1], "ch");        /* (build 120: "cc list ch": also ,<ch>, 0 the receive channel;
                                                           plain "cc list" as before, for older Managers) */
-        o = put(o, "cc n="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);
+        int wpd = nt > 2 && keyeq(tk[2], "pd");        /* (build 124: "cc list ch pd": also the pedals' ids above 129,
+                                                          which older Managers can't read: without it, left out) */
+        int ng = 0, np = 0;
+        for (int i = 0; i < nccg; i++) ng += wpd || ccg[i].cc < EXP_CC + 2;
+        for (int i = 0; i < nccp; i++) np += wpd || ccp[i].cc < EXP_CC + 2;
+        o = put(o, "cc n="); o = fmt_u(o, (uint32_t)ng); *o++ = '/'; o = fmt_u(o, (uint32_t)np);
         for (int m = 0; m < 2; m++)
             for (int i = 0, n = m ? nccp : nccg; i < n; i++) {
                 const struct ccent *e = m ? &ccp[i] : &ccg[i];
+                if (!wpd && e->cc >= EXP_CC + 2) continue;
                 o = out_room(buf, o);
                 o = put(o, m ? " p," : " g,"); o = fmt_u(o, e->cc); *o++ = ',';
                 o = put(o, e->t < 0 ? "none" : cc_tname(e->t)); *o++ = ',';
@@ -283,7 +319,7 @@ static char *cc_usb(char *buf, char *o, const char *a)
     } else if (keyeq(tk[0], "targets")) {              /* every name a CC may drive */
         o = put(o, "cc targets");
         for (int t = 0; t < CC_NT; t++) if (cc_tok(t)) { o = out_room(buf, o); *o++ = ' '; o = put(o, cc_tname(t)); }
-    } else if (keyeq(tk[0], "set") && map_ok && nt >= 4 && parse_float(tk[2], &f1) && f1 >= 0 && f1 <= EXP_CC + 1
+    } else if (keyeq(tk[0], "set") && map_ok && nt >= 4 && parse_float(tk[2], &f1) && f1 >= 0 && f1 < EXP_CC + PD_IDS
                && (nt < 6 || (parse_float(tk[4], &f2) && parse_float(tk[5], &f3)))
                && (nt < 7 || (parse_float(tk[6], &f4) && f4 >= 0 && f4 <= 16))) {   /* (build 120: [ch]) */
         int t = keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3]);
@@ -309,11 +345,18 @@ static char *cc_usb(char *buf, char *o, const char *a)
     } else if (keyeq(tk[0], "learn") && nt > 1 && (keyeq(tk[1], "a") || keyeq(tk[1], "b") || keyeq(tk[1], "exp_off"))) {
         exp_learn_arm(keyeq(tk[1], "a") ? 1 : keyeq(tk[1], "b") ? 2 : 0);   /* build 89: cc learn a|b|exp_off */
         o = put(o, "ok cc learn "); o = put(o, tk[1]);
+    } else if (keyeq(tk[0], "learn") && nt > 1 && (keyeq(tk[1], "pedal") || keyeq(tk[1], "pedal_off"))) {
+        pl_arm(keyeq(tk[1], "pedal"), -1, 0, 0);      /* build 123 (#66): Add a Pedal, listening (pedals.h) */
+        o = put(o, "ok cc learn "); o = put(o, tk[1]);
+    } else if (keyeq(tk[0], "learn") && nt > 2 && keyeq(tk[1], "button")) {   /* build 125: Add a Footswitch, pedal n */
+        float fd;
+        if (!parse_float(tk[2], &fd) || !pl_arm_button((int)fd - 1)) o = put(o, "? cc learn button: no such pedal, or 2 footswitches already");
+        else o = put(o, "ok cc learn button");
     } else if (keyeq(tk[0], "learn")) {                /* cc learn [on|off] */
         cc_learn_on = nt > 1 ? keyeq(tk[1], "on") : !cc_learn_on;
         cc_learn_ms = main_ms;
         o = put(o, cc_learn_on ? "ok cc learn on" : "ok cc learn off");
-    } else o = put(o, "? cc [list [ch]] | cc targets | cc set g|p <cc (128 / 129: expression A / B)> <target|none> [lo% hi% [ch 0-16]] | cc del g|p <cc> [target] | "
-                      "cc clear g|p | cc learn [on|off|a|b|exp_off]");
+    } else o = put(o, "? cc [list [ch [pd]]] | cc targets | cc set g|p <cc (128 + 4 pedal + state; 160 + 2 pedal + button: its toggle)> <target|none> [lo% hi% [ch 0-16]] | cc del g|p <cc> [target] | "
+                      "cc clear g|p | cc learn [on|off|a|b|exp_off|pedal|pedal_off|button <pedal 1-8>]");
     return o;
 }
