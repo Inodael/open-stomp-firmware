@@ -7,7 +7,7 @@ The footswitches have four modes:
 |---|---|---|
 | **Presets** | Previous saved preset | Next saved preset |
 | **Scenes** | Previous scene | Next scene |
-| **Stomp** | **Left Footswitch** job (default **Tap tempo**) | **Right Footswitch** job (default **Delay on/off**) |
+| **Stomp** | **Left Footswitch** job (default **Tap tempo**) | **Right Footswitch** job (default **Per Preset**) |
 | **Looper** | Record / play / overdub | Stop / play |
 
 Presets mode skips empty slots and wraps from the last preset to the first. With **Wrap Around** off it stops there:
@@ -15,7 +15,7 @@ the bar shows nothing on that side and a press says **Last preset** (or **First 
 footswitch bar shows the mode and where each switch goes; with no saved presets it says **No presets saved yet: SAVE
 stores one**.
 
-![Presets mode: the previous and next presets](images/mode-presets.png) ![Stomp mode: Tap tempo and Delay on/off](images/mode-stomp.png)
+![Presets mode: the previous and next presets](images/mode-presets.png) ![Stomp mode: Tap tempo and Per Preset](images/mode-stomp.png)
 
 **Both footswitches:**
 
@@ -33,11 +33,30 @@ and the Stomp jobs ([Settings > Footswitches](settings.md#footswitches)). Looper
 **Stomp jobs** (each side can be any one of): **Previous preset**, **Next preset**, **Gate on/off** ... **Reverb
 on/off**, **Tap tempo**, **Previous scene**, **Next scene**, **Scene 1** ... **Scene 4**, **Looper: rec / play / dub**,
 **Looper: stop / play**, then the second and third blocks of a kind: **OD/FX 2 on/off**, **OD/FX 3 on/off**, **EQ 2**
-and **3**, **Mod 2** and **3**, **Delay 2** and **3**, **Reverb 2**, and **Wah on/off**.
+and **3**, **Mod 2** and **3**, **Delay 2** and **3**, **Reverb 2**, **Wah on/off**, and **Per Preset**.
 
 With more than one block of a kind in a Free chain, Home names them **OD/FX 1**, **OD/FX 2** and so on, and a job
 switches the block with that name: **OD/FX 2 on/off** is the one Home calls OD/FX 2. **OD/FX on/off** switches the
 first.
+
+### Per Preset
+
+A **Per Preset** footswitch does what the loaded preset says: it switches one setting between two values. It is the
+right footswitch's default (settings saved before it came keep their job).
+
+1. Hold the footswitch. The bar says **Select option, then FS**.
+2. To switch a block on and off: just switch it (on Home, with its button, the other footswitch or MIDI). It is
+   mapped at once. For any other setting: open a block's page, select a row and tap the footswitch, then go on.
+3. **Select 1st**: set the first value with the knob and tap. **Select 2nd**: set the second value and tap.
+
+Any row works, including a block's **Type**, the Amp's **Model** / **Variant** and the Cab's **IR** (a new model or IR
+takes a moment to load, as when you pick it on the page). A copy's Type (OD/FX 2, Delay 2, ...) starts from that
+type's default knobs each time it switches, as it does when you turn the row.
+
+A press now flips the setting between the two values; the footswitch bar shows the setting and its value, and the
+light is lit on the 2nd value. Hold the footswitch while mapping to cancel, or after to map something else. A preset
+that has no mapping says **Hold to map**. The mapping is part of the preset: mapping marks the preset edited, and you
+save it as usual. Each footswitch has its own.
 
 **After a Preset: Scenes** (off by default): when on, loading a preset while the footswitches are in Presets mode
 (with them, from the list or by MIDI) switches them to Scenes mode, so you can go straight to the scenes of the preset you picked. (Scenes must be in the cycle.)

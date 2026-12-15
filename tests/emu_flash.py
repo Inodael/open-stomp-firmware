@@ -621,7 +621,7 @@ if "command" in sym and "accept_upload" in sym:
     for k_, v_ in (("s_fs_mode", 2.0), ("s_both_tap", 1.0), ("s_both_hold", 2.0), ("s_fs_l", 0.0), ("s_fs_r", 1.0)):
         mu.mem_write(sym[k_], struct.pack("<f", v_))
     PF_LIST_HOLD = 18
-    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 28                # (v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
+    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 44                # (build 117: fs_txt, fs_st; v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
     mu.mem_write(sym["PF"] + PF_LIST_HOLD, b"\x01")
     call("bind_init"); call("settings_defaults")          # (v56: as main: the buttons first)
     call("scenes_reset")                                  # (as main does: four copies of the defaults)
@@ -1559,6 +1559,13 @@ if "command" in sym and "accept_upload" in sym:
           rs == ["ok cc set"] * 5 and bad.startswith("err cc: no such target")
           and lst == "cc n=5/0 g,20,delay_mix,0,100 g,21,drive,20,60 g,22,eq_bass_hz,0,100 g,23,delay_type,0,100 "
                      "g,80,delay_mix,0,100", f"{rs} {bad!r} {lst!r}")
+    # build 120: "cc list ch" adds each entry's channel (0: the receive channel); "cc set ... lo hi ch" sets it; a set
+    # without one keeps it; plain "cc list" stays as it was (older Managers read five fields)
+    r1 = ccl("cc set g 21 drive 20 60 5"); l1 = ccl("cc list ch"); r2 = ccl("cc set g 21 drive 10 70"); l2 = ccl("cc list ch")
+    l3 = ccl("cc list"); r3 = ccl("cc set g 21 drive 20 60 17"); ccl("cc set g 21 drive 20 60 0")
+    check("app (build 120): USB 'cc list ch' lists channels, 'cc set ... <ch>' sets one, a set without keeps it, 17 refused",
+          r1 == "ok cc set" and " g,21,drive,20,60,5 " in l1 + " " and r2 == "ok cc set" and " g,21,drive,10,70,5" in l2
+          and " g,21,drive,10,70 " in l3 + " " and ",5" not in l3 and r3.startswith("?"), f"{r1!r} {l1!r} {r2!r} {l2!r} {l3!r} {r3!r}")
     vals = []
     for cc_, v_, k_ in ((20, 127, "delay_mix"), (20, 0, "delay_mix"), (20, 64, "delay_mix"), (21, 127, "drive"),
                         (21, 0, "drive"), (22, 0, "eq_bass_hz"), (22, 127, "eq_bass_hz"), (22, 64, "eq_bass_hz"),
@@ -2508,6 +2515,85 @@ if "command" in sym and "accept_upload" in sym:
           t1 == (1, 8, 9, 17, 16) and t2 == (8, 9, -1) and on1 == 1 and lit1 == 1 and "OD/FX 2 on" in m1
           and on2 == 0 and lit2 == 0 and m3 == m0 and "not in this chain" in mm,
           f"{t1} {t2} {on1} {lit1} {m1!r} {on2} {lit2} {m0} {m3} {mm!r}")
+    # build 117 (#57): Per Preset (FS_PP = 29), the right footswitch's default: hold it to map, Select option (a block
+    # page's row or On / Off card), Select 1st, Select 2nd (each a tap); a press then flips; stored in the preset
+    FPP = FX0 + 10
+    ms_ = lambda: rd(sym["main_ms"])
+    sy_ = next(x for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "s_fs_r")
+    sc_ = elf.get_section(sy_["st_shndx"]); o_ = sy_["st_value"] - sc_["sh_addr"]
+    fdef = struct.unpack("<f", sc_.data()[o_:o_ + 4])[0]                  # (its power-on value: the default)
+    sv_ = {k_: rf(sym[k_]) for k_ in ("s_fs_mode", "s_fs_r", "s_fs_lights")}
+    wf(sym["s_fs_mode"], 2.0); wf(sym["s_fs_r"], float(FPP)); wf(sym["s_fs_lights"], 1.0)
+    reply("chain gate,amp,delay"); setf("delay", 0)
+    reply("preset_save 12 Plain"); reply("preset_save 13 Map"); call("preset_settled")
+    hold = lambda sd_: call("fs_input", 0, 0, 0, 0, 1 << sd_, ms_() + 5000)
+    bar = lambda: (call("prefs_apply"), [bytes(mu.mem_read(rd(sym["PF"] + 28 + 4 * s_), 40)).split(b"\0")[0].decode()
+                   if rd(sym["PF"] + 28 + 4 * s_) else "" for s_ in (0, 1)])[1]
+    b0 = bar(); call("fs_action", 1); u0, d0 = um(), getf("delay")       # never mapped: "Hold to map", a press: nothing
+    hold(1); u1, b1 = um(), bar()
+    pf9 = bytes(mu.mem_read(sym["PF"] + 9, 1)); mu.mem_write(sym["PF"] + 9, b"\0")
+    call("ui_block_button", 6, 0); pg = ustr()                            # (Delay's page, its On / Off card)
+    call("fs_action", 1); u2, b2 = um(), bar()
+    setf("delay", 0); call("fs_action", 1); u3 = um()
+    call("fs_action", 1); u4 = um()                                        # (the same value: not a 2nd)
+    setf("delay", 1); call("fs_action", 1); u5, b5 = um(), bar()
+    ed1 = call("p_edited")
+    call("fs_action", 1); f1, l1 = getf("delay"), call("fs_lit", 1, 0)    # flips: 1 -> 0 (the 1st), unlit
+    call("fs_action", 1); f2, l2 = getf("delay"), call("fs_lit", 1, 0)    # 0 -> 1 (the 2nd), lit
+    call("fs_action", 1); hold(1); f3, u6 = getf("delay"), um()            # a hold: its press's flip undone, then mapping
+    call("fs_action", 1); hold(1); u7 = um(); call("fs_action", 1); f4 = getf("delay")   # held while mapping: cancelled
+    call("ui_input", 0, 0, 1); mu.mem_write(sym["PF"] + 9, pf9)
+    reply("preset_save 13 Map"); ed2 = call("p_edited")
+    reply("preset 12"); call("preset_settled"); b6 = bar(); call("fs_action", 1); u8 = um()
+    reply("preset 13"); call("preset_settled"); setf("delay", 0); call("fs_action", 1); f5, b7 = getf("delay"), bar()
+    keys13 = bytes(flash[PBASE + 12 * 0x1000:PBASE + 13 * 0x1000])
+    # build 118: while it says Select option, a block switched on / off is mapped at once (Off 1st, On 2nd); a hold
+    # undoing its press's flip of a mapped block is not that
+    call("ctl_feed"); call("fs_action", 1); call("ctl_feed"); hold(1); call("ctl_feed"); u9, st9 = um(), rd(sym["fsm_step"])
+    a0 = getf("amp"); setf("amp", 1 - a0); call("ctl_feed"); u10, st10 = um(), rd(sym["fsm_step"])
+    setf("amp", 1); call("fs_action", 1); a1 = getf("amp"); call("fs_action", 1); a2 = getf("amp")
+    # build 119: a view row maps the setting it shows: Delay's Type row -> delay_type; the Amp's Model row -> amp_model
+    pf9b = bytes(mu.mem_read(sym["PF"] + 9, 1)); mu.mem_write(sym["PF"] + 9, b"\0")
+    call("ui_block_button", 6, 0); call("ui_input", 1, 0, 0); sl = ustr()
+    call("fs_action", 1); hold(1); call("ctl_feed")
+    call("fs_action", 1); u11 = um()
+    setf("delay_type", 0); call("tv_poll"); call("fs_action", 1)
+    setf("delay_type", 2); call("tv_poll"); call("fs_action", 1); u12 = um()
+    call("fs_action", 1); dt1 = getf("delay_type"); call("tv_poll"); b12 = bar()
+    call("fs_action", 1); dt2 = getf("delay_type"); call("tv_poll"); b13 = bar()
+    call("ui_input", 0, 0, 1); call("ui_block_button", 2, 0); call("ui_input", 1, 0, 0); sl2 = ustr()
+    call("fs_action", 1); hold(1); call("ctl_feed"); call("fs_action", 1); u13 = um()
+    call("fs_action", 1); hold(1); call("ui_input", 0, 0, 1); mu.mem_write(sym["PF"] + 9, pf9b)
+    for k_, v_ in sv_.items(): wf(sym[k_], v_)
+    check("app (build 117, #57): Per Preset is the right footswitch's default; never mapped: 'Hold to map', a press does "
+          "nothing; hold: Select option, 1st, 2nd (a 2nd the same as the 1st: refused); mapped: the preset edited; a press "
+          "flips, lit on the 2nd; a hold undoes its press's flip and maps again, held again: cancelled; saved with the "
+          "preset (the right footswitch's '{' / '}' keys), not in another preset; build 118: a block switched while it "
+          "says Select option is mapped at once (not by a hold's undo); build 119: a Type row maps the type, the Amp's "
+          "Model row the model",
+          fdef == FPP and b0[1] == "Hold to map" and "Hold to map" in u0 and d0 == 0 and "Select option" in u1
+          and b1[1] == "Select option" and pg.startswith("Delay") and "Select 1st" in u2 and b2[1] == "Select 1st"
+          and "Select 2nd" in u3 and "2nd value" in u4 and "Mapped" in u5 and b5[1].startswith("Delay") and ed1 == 1
+          and (f1, l1, f2, l2) == (0, 0, 1, 1) and f3 == 1 and "Select option" in u6 and "cancelled" in u7 and f4 == 0
+          and ed2 == 0 and b6[1] == "Hold to map" and "Hold to map" in u8 and f5 == 1 and b7[1].startswith("Delay")
+          and b"{delay\0" in keys13 and b"}delay\0" in keys13
+          and "Select option" in u9 and st9 == 1 and u10 == "Mapped: Amp" and st10 == 0 and (a1, a2) == (0, 1)
+          and sl.endswith(":1") and "Select 1st" in u11 and u12 == "Mapped: Delay Type" and (dt1, dt2) == (0, 2)
+          and b12[1] == "Delay Type" and b13[1] == "Delay Type" and sl2.endswith(":1") and "Select 1st" in u13,
+          f"{fdef} {b0} {u0!r} {d0} {u1!r} {b1} {pg} {u2!r} {b2} {u3!r} {u4!r} {u5!r} {b5} {ed1} {(f1, l1, f2, l2)} {f3} "
+          f"{u6!r} {u7!r} {f4} {ed2} {b6} {u8!r} {f5} {b7} {u9!r} {st9} {u10!r} {st10} {(a1, a2)} {sl} {u11!r} {u12!r} {(dt1, dt2)} {b12} {b13} {sl2} {u13!r}")
+    # build 120: USB fsmap: list, set, clear (the loaded preset's; an edit of it)
+    reply("preset 13"); call("preset_settled")
+    q0 = reply("fsmap"); q1 = reply("fsmap set l delay_mix 0.2 0.6"); q2 = reply("fsmap"); ed3 = call("p_edited")
+    q3 = reply("fsmap set l nonsense 0 1"); fs1 = call("fsm_sum")
+    q4 = reply("fsmap clear l"); q5 = reply("fsmap"); q6 = reply("fsmap set x delay_mix 0 1")
+    fs2 = call("fsm_sum")
+    check("app (build 120): USB 'fsmap' lists the preset's Per Preset footswitches; 'fsmap set' maps one (the preset "
+          "edited), an unknown key refused; 'fsmap clear' clears it",
+          q0 == "fsmap l=- r=delay,0.000,1.000" and q1 == "ok fsmap set" and q2 == "fsmap l=delay_mix,0.200,0.600 r=delay,0.000,1.000"
+          and ed3 == 1 and q3.startswith("err fsmap") and q4 == "ok fsmap clear" and q5 == q0 and q6.startswith("?")
+          and fs1 != fs2,
+          f"{q0!r} {q1!r} {q2!r} {ed3} {q3!r} {q4!r} {q5!r} {q6!r}")
     reply("chain gate,amp,rev2")
     # a copy's type: its knobs go to that type's defaults; presets keep the copies, their types and knobs
     call("chain_add", 6, 0); call("chain_add", 6, 0)                              # Delay, Delay 2

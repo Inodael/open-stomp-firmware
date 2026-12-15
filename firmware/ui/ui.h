@@ -112,6 +112,9 @@ int ui_on_page(const struct ui_block *b);
  * row, or the setting a list was opened for. Returns 1 and its value and a label ("Delay: Mix", <= 40 characters);
  * 0 when nothing is (Home, lists of presets, the Info page, a button). */
 int ui_selected(volatile float **v, char *label);
+/* build 117: a block's row (or its On / Off) found by its value: name "<block> <row>" (< 40), value as the page shows
+ * it (< 24); 0: no block has it */
+int ui_param_text(volatile float *v, char *name, char *value);
 /* v55: a Settings group's rows changed (count, names): redraw, the selection kept in range */
 void ui_settings_changed(void);
 /* The start-up screen: the Open Stomp logo, "Open Stomp", and a line under it (e.g. the build). Drawn at once. */
@@ -203,6 +206,9 @@ struct ui_prefs {
     uint8_t knob_only;        /* v62 (the Tiny Stomp: no HOME / SYS / SAVE): UI_KO_* bits (0: the buttons, as before) */
     uint8_t set_list;         /* build 104: the Settings home as a list (as before), not cards */
     uint8_t fs_blk[2];        /* build 115: a block job's block (instance + 1; 0: not a block job): its name, on / off */
+    const char *fs_txt[2];    /* build 117 (#57): a Per Preset footswitch's text ("Hold to map", a step, the setting); 0:
+                                 not one */
+    const char *fs_st[2];     /* its state: the setting's value */
 };
 #define UI_KO_ON    1         /* holding the knob is Back (Name page: Store / Delete letter / Back); hints say so */
 #define UI_KO_ICON  2         /* Home: the menu icon (left of the gear) */

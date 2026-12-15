@@ -256,18 +256,20 @@ __attribute__((noipa)) static void cc_poll(uint32_t ms)   /* main loop (tests ca
 static char *cc_usb(char *buf, char *o, const char *a)
 {
     const char *q;
-    char tk[6][20];                                    /* the words after "cc" */
+    char tk[7][20];                                    /* the words after "cc" */
     int nt = 0;
-    for (q = a; *q && nt < 6;) {
+    for (q = a; *q && nt < 7;) {
         while (*q == ' ') q++;
         if (!*q) break;
         int l = 0;
         while (*q && *q != ' ') { if (l < 19) tk[nt][l++] = *q; q++; }
         tk[nt++][l] = 0;
     }
-    float f1 = -1, f2 = 0, f3 = 100;
+    float f1 = -1, f2 = 0, f3 = 100, f4 = 0;
     int pre = nt > 1 && keyeq(tk[1], "p"), map_ok = nt > 1 && (pre || keyeq(tk[1], "g"));
     if (!nt || keyeq(tk[0], "list")) {                 /* cc n=<g>/<p> g,<cc>,<target>,<lo>,<hi> ... p,... */
+        int wch = nt > 1 && keyeq(tk[1], "ch");        /* (build 120: "cc list ch": also ,<ch>, 0 the receive channel;
+                                                          plain "cc list" as before, for older Managers) */
         o = put(o, "cc n="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);
         for (int m = 0; m < 2; m++)
             for (int i = 0, n = m ? nccp : nccg; i < n; i++) {
@@ -276,18 +278,28 @@ static char *cc_usb(char *buf, char *o, const char *a)
                 o = put(o, m ? " p," : " g,"); o = fmt_u(o, e->cc); *o++ = ',';
                 o = put(o, e->t < 0 ? "none" : cc_tname(e->t)); *o++ = ',';
                 o = fmt_u(o, e->lo); *o++ = ','; o = fmt_u(o, e->hi);
+                if (wch) { *o++ = ','; o = fmt_u(o, e->ch); }
             }
     } else if (keyeq(tk[0], "targets")) {              /* every name a CC may drive */
         o = put(o, "cc targets");
         for (int t = 0; t < CC_NT; t++) if (cc_tok(t)) { o = out_room(buf, o); *o++ = ' '; o = put(o, cc_tname(t)); }
     } else if (keyeq(tk[0], "set") && map_ok && nt >= 4 && parse_float(tk[2], &f1) && f1 >= 0 && f1 <= EXP_CC + 1
-               && (nt < 6 || (parse_float(tk[4], &f2) && parse_float(tk[5], &f3)))) {
+               && (nt < 6 || (parse_float(tk[4], &f2) && parse_float(tk[5], &f3)))
+               && (nt < 7 || (parse_float(tk[6], &f4) && f4 >= 0 && f4 <= 16))) {   /* (build 120: [ch]) */
         int t = keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3]);
         int lo = f2 < 0 ? 0 : f2 > 100 ? 100 : (int)(f2 + 0.5f), hi = f3 < 0 ? 0 : f3 > 100 ? 100 : (int)(f3 + 0.5f);
         if (t == -1 && !keyeq(tk[3], "none")) o = put(o, "err cc: no such target (cc targets)");
         else if (pre && preset_cur < 0) o = put(o, "err cc: no preset loaded");
         else if (cc_put(pre, (int)f1, t, lo, hi)) o = put(o, "err cc: the map is full");
-        else o = put(o, "ok cc set");
+        else {
+            if (nt >= 7) {                             /* the entry's own channel (0: the receive channel) */
+                struct ccent *m = pre ? ccp : ccg;
+                for (int i = 0, n = pre ? nccp : nccg; i < n; i++)
+                    if (m[i].cc == (int)f1 && m[i].t == t) m[i].ch = (uint8_t)(int)(f4 + 0.5f);
+                cc_changed(pre);
+            }
+            o = put(o, "ok cc set");
+        }
     } else if (keyeq(tk[0], "del") && map_ok && nt >= 3 && parse_float(tk[2], &f1)) {
         int t = nt >= 4 ? (keyeq(tk[3], "none") ? -1 : cc_target_named(tk[3])) : -2;
         o = put(o, "ok cc del "); o = fmt_u(o, (uint32_t)cc_del(pre, (int)f1, t));
@@ -301,7 +313,7 @@ static char *cc_usb(char *buf, char *o, const char *a)
         cc_learn_on = nt > 1 ? keyeq(tk[1], "on") : !cc_learn_on;
         cc_learn_ms = main_ms;
         o = put(o, cc_learn_on ? "ok cc learn on" : "ok cc learn off");
-    } else o = put(o, "? cc [list] | cc targets | cc set g|p <cc (128 / 129: expression A / B)> <target|none> [lo% hi%] | cc del g|p <cc> [target] | "
+    } else o = put(o, "? cc [list [ch]] | cc targets | cc set g|p <cc (128 / 129: expression A / B)> <target|none> [lo% hi% [ch 0-16]] | cc del g|p <cc> [target] | "
                       "cc clear g|p | cc learn [on|off|a|b|exp_off]");
     return o;
 }

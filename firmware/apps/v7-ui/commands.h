@@ -170,6 +170,7 @@ UI_COLD static void command(const char *c)
         goto done;
     }
     if ((r = word(c, "cc"))) { o = cc_usb(buf, o, *r ? r + 1 : r); goto done; }   /* v55: the CC maps (ccmap.h) */
+    if ((r = word(c, "fsmap"))) { o = fsm_usb(o, *r ? r + 1 : r); goto done; }   /* build 120: Per Preset (fsmap.h) */
     if ((r = word(c, "scene"))) {                        /* scene 1..4 | scene next|prev (v42) */
         const char *a = *r ? r + 1 : r;
         int sc = word(a, "next") ? ctl_scene_go(0, 1, SRC_USB) : word(a, "prev") ? ctl_scene_go(0, -1, SRC_USB)
@@ -490,7 +491,7 @@ UI_COLD static void command(const char *c)
         o = put(o, "params:");
         for (unsigned i = 0; i < NKEYS; i++) { ROOM(); *o++ = ' '; o = put(o, keys[i].key); }
         out_write(buf); o = buf;                           /* (the usage text below: the whole of buf) */
-        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | restest [n] [nofix|read] | datawrite <offset> <len> <crc32>");
+        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | fsmap [set l|r <key> <1st> <2nd> | clear l|r] | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | restest [n] [nofix|read] | datawrite <offset> <len> <crc32>");
         goto done;
     }
     o = put(o, "? "); o = put(o, c);

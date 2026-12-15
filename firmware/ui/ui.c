@@ -119,7 +119,7 @@ static int8_t sstk_g[6], sstk_s[6], sstk_t[6];  /* build 104: the groups above t
 static int sdep;
 static int pick_ret;                     /* (the picker's: below) */
 static int (*INFO)(int i, char *label, char *value);
-static struct ui_prefs PF = {0, 0, 1, 1, 0, 30, 1, 1, 0, 0, 1, {0, 1}, 0, 0, 0, 0, 0, 0, 0, 0, {0, 0}};
+static struct ui_prefs PF = {0, 0, 1, 1, 0, 30, 1, 1, 0, 0, 1, {0, 1}, 0, 0, 0, 0, 0, 0, 0, 0, {0, 0}, {0, 0}, {0, 0}};
 static void (*scene_go)(int c);
 static struct ui_looper LPU;                               /* v45 */
 static struct ui_drums DRU;                                /* v51 */
@@ -676,6 +676,11 @@ static int fs_text(int s, char *num, char *name, int *on)
 {
     int a = PF.fs[s];
     *num = *name = 0; *on = 0;
+    if (PF.fs_txt[s]) {                                    /* build 117 (#57): Per Preset: its text, the value in num */
+        fit(name, PF.fs_txt[s], F_BODY, 110);
+        fit(num, PF.fs_st[s] ? PF.fs_st[s] : "", F_SMALL, 60);
+        return 3;
+    }
     if (PF.fs_blk[s] && PF.fs_blk[s] <= NI) {             /* build 115: a block job (a copy's too): as Home names it */
         put(name, B[PF.fs_blk[s] - 1].name);
         *on = is_on(PF.fs_blk[s] - 1);
@@ -757,10 +762,11 @@ static void draw_bar(void)
         lcd_fill(14, BAR_Y + BAR_H + 1, w * (LPU.pos + 1) / 256, 2, ACCENT);
     }
     for (int side = 0; side < 2; side++) {
-        char n[4], t[36];
+        char n[16], t[36];
         int on, k = fs_text(side, n, t, &on);
-        const char *st = on ? "On" : "Off";
+        const char *st = k == 3 ? n : on ? "On" : "Off";
         uint16_t nc = DIM;
+        if (k == 3) { k = 1; on = 0; }                    /* (build 117: Per Preset: a value, as a block's On / Off) */
         if (k == 2) { k = 0; if (on) nc = GREEN; }        /* a scene pick: as a preset, its number green when in it */
         if (side == 0) {
             chev(14, BAR_Y + 8, -1, DIM);
@@ -785,7 +791,7 @@ static uint32_t bar_hash(void)
     if (loop_job(PF.fs[0]) || loop_job(PF.fs[1]))          /* v45 */
         h = hu(hu(h, (uint32_t)LPU.state | (uint32_t)LPU.after_dub << 4 | (uint32_t)LPU.pos << 8), LPU.secs);
     for (int side = 0; side < 2; side++) {
-        char n[4], t[36];
+        char n[16], t[36];
         int on, k = fs_text(side, n, t, &on);
         h = hs(hs(hu(h, (uint32_t)k | (uint32_t)on << 4), n), t);
     }
@@ -2556,6 +2562,25 @@ void ui_page_button(const struct ui_block *b)
     draw_all();
 }
 
+UI_COLD int ui_param_text(volatile float *v, char *name, char *value)   /* build 117 (ui.h) */
+{
+    name[0] = value[0] = 0;
+    for (int b = 0; b < NI; b++) {
+        char t[64], *o = put(t, B[b].name);
+        if (B[b].on == v) { fit(name, t, F_BODY, 200); put(value, *v > 0.5f ? "On" : "Off"); return 1; }
+        const struct ui_param *p = PRM0(b);
+        for (int i = 0, n = NP0(b); i < n; i++)
+            if (p[i].v == v && p[i].fmt != UI_HEAD) {
+                *o++ = ' '; put(o, p[i].name);
+                fit(name, t, F_BODY, 200);
+                char w[64];
+                fmt_value(w, &p[i], *v);
+                fit(value, w, F_SMALL, 120);
+                return 1;
+            }
+    }
+    return 0;
+}
 int ui_selected(volatile float **v, char *label)
 {
     const struct ui_param *p = 0;

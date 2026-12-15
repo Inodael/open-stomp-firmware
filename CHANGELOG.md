@@ -12,6 +12,12 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Added
 
+- **A footswitch that each preset sets for itself.** The new Stomp job **Per Preset** (the right footswitch's new
+  default; saved settings keep theirs) flips one setting of the preset between two values: hold the footswitch,
+  then switch a block on or off to map that block, or select a block's row and tap, then set the 1st and the 2nd
+  value, tapping after each. A preset
+  without one says **Hold to map**. The mapping is saved with the preset.
+  ([#57](https://github.com/JackMechem/open-stomp-firmware/issues/57))
 - **Stomp mode can switch any block**, not just the first of its kind: the footswitch jobs now include **OD/FX 2**
   and **3**, **EQ 2** and **3**, **Mod 2** and **3**, **Delay 2** and **3**, **Reverb 2** and the **Wah**. A job
   switches the block Home shows by that name, and the footswitch bar and light follow it. If the preset's chain

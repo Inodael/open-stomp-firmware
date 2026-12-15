@@ -1058,6 +1058,12 @@ static int cc_preset_edited(void);
 static int cc_preset_append(struct preset *p, uint32_t *k);
 static int cc_settings_append(struct preset *p, uint32_t *k);
 static void cc_settings_reset(void);
+static int fsm_load_entry(const char *key, float v);        /* build 117 (#57): fsmap.h, below */
+static void fsm_clear(void);
+static void fsm_saved(void);
+static int fsm_edited(void);
+static int fsm_append(struct preset *p, uint32_t *n);
+static const char *fsm_bar(int side, int pp, const char **st);
 static void x_sync(void);                                  /* v58 (chain.h) */
 
 /* ---- presets: every parameter in keys[] by name (not the master level) -------------------------
@@ -1142,7 +1148,7 @@ static int dly_tempo_key(const volatile float *v)
 static int p_edited(void)
 {
     if (preset_cur < 0 || preset_settle) return 0;
-    if (cc_preset_edited()) return 1;                      /* v55: its CC map */
+    if (cc_preset_edited() || fsm_edited()) return 1;      /* v55: its CC map; build 117: its Per Preset footswitches */
     for (unsigned k = 0; k < NKEYS; k++)                   /* (v60e: moving the pedal is not an edit) */
         if (*keys[k].v != sc_saved[scene_cur][k] && keys[k].v != &xk[DSP_WAH][0] && !dly_tempo_key(keys[k].v)) return 1;
     for (int c = 0; c < SCENES; c++)
@@ -1223,7 +1229,9 @@ static int p_load_(int i, int record)                     /* record: remember it
     audio_dsp_pause(1);
     for (unsigned k = 0; k < NKEYS; k++) *keys[k].v = key_default[k];
     cc_preset_clear();
-    for (uint32_t j = 0; j < pbuf.n; j++) cc_load_entry(1, pbuf.e[j].key, pbuf.e[j].v);   /* v55: its CC map */
+    fsm_clear();
+    for (uint32_t j = 0; j < pbuf.n; j++)                  /* v55: its CC map; build 117: its Per Preset footswitches */
+        if (!cc_load_entry(1, pbuf.e[j].key, pbuf.e[j].v)) fsm_load_entry(pbuf.e[j].key, pbuf.e[j].v);
     for (uint32_t j = 0; j < pbuf.n; j++)
         for (unsigned k = 0; k < NKEYS; k++)
             if (keyeq(pbuf.e[j].key, keys[k].key)) {
@@ -1243,6 +1251,7 @@ static int p_load_(int i, int record)                     /* record: remember it
     scene_pend = -1;
     preset_cur = i;
     cc_preset_saved();
+    fsm_saved();
     x_sync();                                              /* v58: the copies' types as loaded (no reset to defaults) */
     dly_hold = s_dly_keep > 0.5f;                          /* build 86: (the old way: the saved delay times) */
     chain_normalize();                                     /* v59e: the new chain before the DSP runs again */
@@ -1285,7 +1294,7 @@ static int p_save_named(int i, const char *name)
             pbuf.e[n++].v = sc_live[c][j];
         }
     uint32_t nv = n;
-    if (cc_preset_append(&pbuf, &n)) return SCENE_FULL;   /* v55: its CC map */
+    if (cc_preset_append(&pbuf, &n) || fsm_append(&pbuf, &n)) return SCENE_FULL;   /* v55: its CC map; build 117 */
     pbuf.n = n;
     int e = preset_write(i, &pbuf);
     presets_scan();
@@ -1294,6 +1303,7 @@ static int p_save_named(int i, const char *name)
     preset_settle = 0;
     for (int c = 0; c < SCENES; c++) for (unsigned j = 0; j < NKEYS; j++) sc_saved[c][j] = sc_live[c][j];
     cc_preset_saved();
+    fsm_saved();
     scene_vals = (int)(nv - n1);
     preset_set_last(i);
     return 0;
@@ -1335,6 +1345,7 @@ __attribute__((noipa)) static int p_create(int i, int fr)   /* noipa: tests call
     for (unsigned k = 0; k < NKEYS; k++) *keys[k].v = key_default[k];
     amp_mode = s_def_amp; cab_len = s_def_cab;              /* v73: Settings > Amp and Cab */
     cc_preset_clear();
+    fsm_clear();                                           /* build 117 */
     if (fr) { chain_free = 1.0f; for (int b = 0; b < NINST; b++) chain_pos[b] = -1.0f; }
     chain_normalize();
     names_update();
@@ -1381,7 +1392,8 @@ static volatile float s_mix_gtr = 0;                       /* build 92: the Mixe
 /* Controls */
 static volatile float s_knob_rev = 0, s_accel = 1, s_hold = 2, s_list_load = 0, s_module = 0;
 /* Footswitches */
-static volatile float s_fs_l = 2 + NBLOCKS, s_fs_r = 2 + 6, s_wrap = 1, s_fs_lights = 1, s_boot_preset = 0;   /* Stomp: Tap, Delay */
+static volatile float s_fs_l = 2 + NBLOCKS, s_fs_r = 29, s_wrap = 1, s_fs_lights = 1, s_boot_preset = 0;   /* Stomp: Tap,
+                                                              Per Preset (FS_PP; build 117: was 2 + 6, Delay) */
 /* v57: Settings > Footswitch lights (lights.h): the colour per mode (Presets, Scenes, Stomp, Looper: lab_fs_col), or
  * always yellow (as before); brightness; unlit: off or dim; the looper's by its state; the tuner's in colour */
 #define FS_COLOURS 5
@@ -1490,7 +1502,9 @@ static const uint8_t low_bat_tab[] = {0, 5, 10, 20};
  * then the Wah. Kinds as kind_name's (chain.h); after the older jobs, so saved settings keep theirs. */
 static const uint8_t fsx_kind[] = {1, 1, 4, 4, 5, 5, 6, 6, 7, 8}, fsx_n[] = {2, 3, 2, 3, 2, 3, 2, 3, 2, 0};
 #define FS_X0         (FS_LOOP_B + 1)
-#define FS_LAST       (FS_X0 + (int)sizeof fsx_n - 1)
+#define FS_PP         (FS_X0 + (int)sizeof fsx_n)          /* build 117 (#57): Per Preset (fsmap.h) */
+#define FS_LAST       FS_PP
+_Static_assert(FS_PP == 29, "s_fs_r's default is Per Preset");
 static int sidx(volatile float *v);
 /* what footswitch side does now, by the mode (a job number as lab_fs's) */
 __attribute__((noipa)) static int fs_job(int side)          /* noipa: tests call it */
@@ -1509,7 +1523,7 @@ __attribute__((noipa)) static int fs_target(int a)          /* noipa: tests call
 {
     int kind, n;
     if (a >= 2 && a < 2 + (int)NBLOCKS) kind = a - 2, n = -1;
-    else if (a >= FS_X0 && a <= FS_LAST) kind = fsx_kind[a - FS_X0], n = fsx_n[a - FS_X0];
+    else if (a >= FS_X0 && a < FS_PP) kind = fsx_kind[a - FS_X0], n = fsx_n[a - FS_X0];
     else return -1;
     if (kind == 8) return WAH_I;
     for (int b = 0; b < NINST; b++)
@@ -1529,7 +1543,8 @@ static const char *lab_fs(int i)                           /* 0 / 1 presets, 2 +
     if (i >= FS_SCENE_1 && i < FS_SCENE_1 + SCENES) { fmt_u(put(t, "Scene "), (uint32_t)(i - FS_SCENE_1 + 1))[0] = 0; return t; }
     if (i == FS_LOOP_A) return "Looper: rec / play / dub";
     if (i == FS_LOOP_B) return "Looper: stop / play";
-    if (i >= FS_X0 && i <= FS_LAST) {                      /* build 115: "OD/FX 2 on/off", "Wah on/off" */
+    if (i == FS_PP) return "Per Preset";                   /* build 117 (#57) */
+    if (i >= FS_X0 && i < FS_PP) {                         /* build 115: "OD/FX 2 on/off", "Wah on/off" */
         char *o = put(t, kind_name[fsx_kind[i - FS_X0]]);
         if (fsx_n[i - FS_X0]) { *o++ = ' '; o = fmt_u(o, fsx_n[i - FS_X0]); }
         put(o, " on/off");
@@ -2245,6 +2260,7 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
         .knob_only = (uint8_t)(tiny ? UI_KO_ON | (sidx(&s_ko_menu) != 2 ? UI_KO_ICON : 0) | (sidx(&s_ko_menu) != 1 ? UI_KO_HOLD : 0)
                                     : 0),          /* v62: the Tiny Stomp */
     };
+    for (int s = 0; s < 2; s++) p.fs_txt[s] = fsm_bar(s, fs_job(s) == FS_PP, &p.fs_st[s]);   /* build 117 (#57) */
     ui_set_prefs(&p);
     static float t_in = 0, t_rec = 0, t_loop = 0, t_dr = 1e9f;   /* (the dB settings as their gains last were) */
     db_follow(&s_in_trim, &t_in, &in_gain);
@@ -2544,6 +2560,7 @@ static void midi_send_ch(int k, int ch, uint8_t st, uint8_t d1, uint8_t d2)
 #define CMD_BUF 3072
 static char *out_room(char *buf, char *o) { if (o > buf + CMD_BUF - 160) { out_write(buf); return buf; } return o; }
 #include "ccmap.h"                                         /* v55: assignable MIDI CCs */
+#include "fsmap.h"                                         /* build 117 (#57): Stomp mode's Per Preset footswitch */
 
 static SDRAM_KEYS float ctl_last[NKEYS];
 static int ctl_last_preset = -2, ctl_last_tuner = -1, ctl_last_scene, ctl_started;
@@ -2592,6 +2609,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
         if (v != ctl_last[k]) {
             ctl_last[k] = v;
             if (!preset) {
+                if (fsm_step == 1 && !fsm_skip) fsm_changed(k);   /* build 118: a block switched while mapping */
                 ctl_event(keys[k].key, v, ctl_src_k[k]);
                 if (ctl_src_k[k] != SRC_MIDI) cc_send_key((int)k, v);   /* v55: its CCs */
                 if (ctl_src_k[k] != SRC_MIDI)
@@ -2601,6 +2619,7 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
         }
         ctl_src_k[k] = SRC_PEDAL;
     }
+    fsm_skip = 0;
     if (tun_on != ctl_last_tuner) {
         ctl_last_tuner = tun_on;
         ctl_event("tuner", (float)tun_on, ctl_src_tuner);
@@ -2966,6 +2985,7 @@ __attribute__((noipa)) static int fs_menus(int side)       /* v62: Settings > Me
 {
     int m = sidx(&s_ko_fs);
     if (!tiny || !m || ui_at_home()) return 0;
+    if (fsm_step && side == fsm_side) return 0;            /* (build 117: mapping a Per Preset footswitch: its taps) */
     if (!side) ui_input(0, 0, 1);
     else if (m == 1) ui_home_button();
     else ui_input(0, 1, 0);
@@ -2993,9 +3013,10 @@ __attribute__((noipa)) static void fs_input(int fl, int fr, uint32_t at_l, uint3
     if (fs_lhold >= 0) {                                   /* v45: a looper footswitch held: undo / redo, clear */
         if (!(held >> fs_lhold & 1u)) fs_lhold = -1;
         else if (ms - fs_lhold_at >= tun_hold_tab[sidx(&s_tun_hold) % 3]) {
-            int a = fs_job(fs_lhold);
+            int a = fs_job(fs_lhold), sd = fs_lhold;
             fs_lhold = -1;
-            loop_hold(a);
+            if (a == FS_PP) fsm_hold(sd);                  /* build 117: map it (or cancel mapping) */
+            else loop_hold(a);
         }
     }
     if (fs_swallow) {                                      /* (the chord's presses, until both are up) */
@@ -3037,6 +3058,7 @@ __attribute__((noipa)) static int fs_lit(int side, int blinking)   /* the footsw
     int a = fs_job(side);
     int t = fs_target(a);                                  /* the block's state (v59: unlit out of a free chain; */
     if (t >= 0) return inst_in(t) && *inst_on(t) > 0.5f;   /* build 115: a copy's too) */
+    if (a == FS_PP) return fsm_lit(side);                  /* build 117: lit on the 2nd value */
     if (a == 2 + (int)NBLOCKS && tap_beat) return (main_ms - tap_last) % tap_beat < 90u;   /* tap: flashes the beat */
     if (a >= FS_SCENE_1 && a < FS_SCENE_1 + SCENES) return a - FS_SCENE_1 == scene_cur;    /* a scene: lit when in it */
     if (a == FS_LOOP_A) return LP.state == LOOP_REC ? (int)(main_ms / 125u & 1u) : LP.state == LOOP_DUB;   /* rec: flashing */
@@ -3097,6 +3119,7 @@ __attribute__((noipa)) static void pp_delete(void)       /* v60e: the preset in 
     preset_cur = -1;
     cc_preset_clear();                                     /* (its CC map went with it) */
     cc_preset_saved();
+    fsm_clear(); fsm_saved();                              /* (build 117: its footswitch mappings) */
     const char *st = ui_state();
     if (st[0] == 'p' && st[1] == 'r' && st[2] == 'e' && st[3] == 's' && st[4] == 'e' && st[5] == 't' && st[6] == ':')
         ui_input(0, 0, 1);                                 /* (the Preset page: back to Home) */
@@ -3294,6 +3317,7 @@ static void inputs_poll(uint32_t ms)                        /* 100 times a secon
     pages_sync();                                          /* v52: a page's On / Off switched (or switched elsewhere) */
     groups_order();                                        /* build 104: the cards this pedal shows */
     cc_poll(ms);                                           /* v55: MIDI learn's time-out */
+    fsm_poll(ms);                                          /* build 117: a mapping's prompt, kept up */
     cced_poll();                                           /* build 104: MIDI > Incoming > a mapping, edited */
     midi_masks();                                          /* build 104: MIDI's switches */
     pins_poll(ms);                                         /* build 104: Developer > Pin Monitor, Find a Port */
@@ -3569,6 +3593,7 @@ int main(void)
             }
             o = put(o, " drums="); o = fmt_u(o, (uint32_t)dr_on);   /* v51 */
             o = put(o, " cc="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);   /* v55 */
+            o = put(o, " fsm="); o = fmt_u(o, fsm_sum());          /* build 120: the Per Preset footswitches (fsmap.h) */
             o = put(o, " cc_learn="); o = fmt_u(o, (uint32_t)cc_learn_on);
             o = put(o, " exp_learn="); o = fmt_u(o, (uint32_t)exp_learn_slot());   /* build 89: 0, 1 A, 2 B */
             o = exp_status(o);                             /* v60: model=, exp= (expr.h) */

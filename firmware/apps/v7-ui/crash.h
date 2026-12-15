@@ -197,6 +197,7 @@ __attribute__((noipa)) static void overload_relief(void)     /* noipa: tests cal
         for (int b = NINST - 1; b >= 0; b--) {             /* v58: a kind's copies first (the last one first) */
             if (DSP_KIND(b) != heaviest[i] || !inst_in(b) || *inst_on(b) < 0.5f) continue;
             *inst_on(b) = 0.0f;
+            fsm_skip = 1;                                   /* (build 118: not a block to map, fsmap.h) */
             ui_message("DSP overload: switched off ", ublk[b].name);
             return;
         }

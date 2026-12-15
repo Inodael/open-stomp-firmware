@@ -138,6 +138,11 @@ __attribute__((noipa)) static void fs_action(int side)     /* noipa: tests call 
     if (a == 2 + (int)NBLOCKS) { ctl_tap(fs_at ? fs_at : main_ms, SRC_PEDAL); return; }
     if (a == FS_SCENE_PREV || a == FS_SCENE_NEXT) { ctl_scene_go(0, a == FS_SCENE_NEXT ? 1 : -1, SRC_PEDAL); return; }
     if (a >= FS_SCENE_1 && a < FS_SCENE_1 + SCENES) { ctl_scene(a - FS_SCENE_1, SRC_PEDAL); return; }
+    if (a == FS_PP) {                                      /* build 117 (#57): a hold then maps it (fs_input) */
+        fsm_press(side);
+        fs_lhold = side; fs_lhold_at = fs_at ? fs_at : main_ms;
+        return;
+    }
     if (a == FS_LOOP_A || a == FS_LOOP_B) {                /* v45: a hold then: undo / redo, clear (fs_input) */
         loop_prev = LP.state;
         loop_do(a == FS_LOOP_A ? LOOP_A : LOOP_B);
