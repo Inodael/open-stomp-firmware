@@ -144,5 +144,8 @@ __attribute__((noipa)) static void fs_action(int side)     /* noipa: tests call 
         fs_lhold = side; fs_lhold_at = fs_at ? fs_at : main_ms;
         return;
     }
-    ctl_block(a - 2, -1, SRC_PEDAL);
+    int t = fs_target(a);                                  /* (build 115: a block job: its block, a copy's too) */
+    if (t >= 0 && !inst_in(t)) { ui_message(ublk[t].name, ": not in this chain"); return; }   /* (build 116: nothing
+                                                              to switch: no "on", no edited preset) */
+    ctl_inst(t, -1, SRC_PEDAL);
 }

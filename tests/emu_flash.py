@@ -621,7 +621,7 @@ if "command" in sym and "accept_upload" in sym:
     for k_, v_ in (("s_fs_mode", 2.0), ("s_both_tap", 1.0), ("s_both_hold", 2.0), ("s_fs_l", 0.0), ("s_fs_r", 1.0)):
         mu.mem_write(sym[k_], struct.pack("<f", v_))
     PF_LIST_HOLD = 18
-    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 26                # (v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list)
+    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 28                # (v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
     mu.mem_write(sym["PF"] + PF_LIST_HOLD, b"\x01")
     call("bind_init"); call("settings_defaults")          # (v56: as main: the buttons first)
     call("scenes_reset")                                  # (as main does: four copies of the defaults)
@@ -2487,6 +2487,28 @@ if "command" in sym and "accept_upload" in sym:
           and getf("pos_rev2") == 3 and rd(sym["chain_len"]) & 0xFF == 4, r1)
     call("chain_remove", 15); rm = um()
     check("app (v58): remove Delay 3", reply("chain") == "chain free gate,amp,rev2" and "removed" in rm, rm)
+    # build 115 (#48): Stomp jobs for the copies, after the Looper's (FS_X0 = 19): OD/FX 2, OD/FX 3, EQ 2, 3, Mod 2, 3,
+    # Delay 2, 3, Reverb 2, Wah. A job means the block Home names so: "OD/FX 2" is the chain's second OD/FX
+    FX0 = 5 + 8 + 4 + 2
+    tg = lambda j_: s32(call("fs_target", j_))
+    reply("chain gate,drive,drive2,drive3,amp,cab")
+    t1 = (tg(3), tg(FX0), tg(FX0 + 1), tg(FX0 + 9), tg(FX0 + 8))
+    reply("chain gate,drive2,drive3,amp")                  # (no OD/FX 1 in it: drive2 is "OD/FX 1", drive3 "OD/FX 2")
+    t2 = (tg(3), tg(FX0), tg(FX0 + 1))
+    sv_ = {k_: rf(sym[k_]) for k_ in ("s_fs_mode", "s_fs_l", "s_fs_lights")}
+    wf(sym["s_fs_mode"], 2.0); wf(sym["s_fs_l"], float(FX0)); wf(sym["s_fs_lights"], 1.0); setf("drive3", 0)
+    call("fs_action", 0); on1, lit1, m1 = getf("drive3"), call("fs_lit", 0, 0), um()
+    call("fs_action", 0); on2, lit2 = getf("drive3"), call("fs_lit", 0, 0)
+    wf(sym["s_fs_l"], float(FX0 + 4)); m0 = getf("mod2")    # (build 116: Mod 2 isn't in the chain: said, not switched)
+    call("fs_action", 0); m3, mm = getf("mod2"), um()
+    for k_, v_ in sv_.items(): wf(sym[k_], v_)
+    check("app (build 115, #48): Stomp jobs for the copies by Home's names: OD/FX 2 / 3 the chain's second / third; "
+          "with OD/FX 1 out, OD/FX is the first in the chain; a footswitch switches the copy, its light follows; Wah; "
+          "a block not in the chain: said, nothing switched (build 116)",
+          t1 == (1, 8, 9, 17, 16) and t2 == (8, 9, -1) and on1 == 1 and lit1 == 1 and "OD/FX 2 on" in m1
+          and on2 == 0 and lit2 == 0 and m3 == m0 and "not in this chain" in mm,
+          f"{t1} {t2} {on1} {lit1} {m1!r} {on2} {lit2} {m0} {m3} {mm!r}")
+    reply("chain gate,amp,rev2")
     # a copy's type: its knobs go to that type's defaults; presets keep the copies, their types and knobs
     call("chain_add", 6, 0); call("chain_add", 6, 0)                              # Delay, Delay 2
     call("chain_poll")

@@ -186,20 +186,25 @@ __attribute__((noipa)) static void x_poll(void)            /* a copy's type chan
 /* names: "Delay", or "Delay 1", "Delay 2" while there are more than one in the chain (by instance order) */
 static SDRAM_KEYS char inst_nm[NINST][12], inst_ab[NINST][8];
 static SDRAM_KEYS struct ui_block ublk[NINST];
+static int inst_num(int b)                                  /* the number in b's name (0: none); build 115: also
+                                                              the Stomp jobs' (fs_target) */
+{
+    int kind = DSP_KIND(b), cnt = 0, rank = 1;
+    if (kind >= DSP_BLOCKS) return 0;
+    for (int i = 0; i < NINST; i++)
+        if (DSP_KIND(i) == kind && inst_in(i)) { cnt++; if (i < b) rank++; }
+    if (!(cnt > 1 || b >= DSP_BLOCKS)) return 0;
+    if (!(cnt > 1 && inst_in(b))) rank = b < DSP_BLOCKS ? 1 : 2 + (b - DSP_BLOCKS) % 2;
+    return rank;
+}
 static void names_update(void)
 {
     for (int b = 0; b < NINST; b++) {
-        int kind = DSP_KIND(b), cnt = 0, rank = 1;
-        for (int i = 0; i < NINST; i++)
-            if (DSP_KIND(i) == kind && inst_in(i)) { cnt++; if (i < b) rank++; }
+        int kind = DSP_KIND(b), n = inst_num(b);
         const char *nm = kind < DSP_BLOCKS ? blocks[kind].name : kind == 9 ? "Split" : "Wah";
         const char *ab = kind < DSP_BLOCKS && blocks[kind].abbr ? blocks[kind].abbr : nm;
         char *o = put(inst_nm[b], nm), *q = put(inst_ab[b], ab);
-        if (kind < DSP_BLOCKS && (cnt > 1 || b >= DSP_BLOCKS)) {
-            if (!(cnt > 1 && inst_in(b))) rank = b < DSP_BLOCKS ? 1 : 2 + (b - DSP_BLOCKS) % 2;
-            *o++ = ' '; fmt_u(o, (uint32_t)rank);
-            *q++ = ' '; fmt_u(q, (uint32_t)rank);
-        }
+        if (n) { *o++ = ' '; fmt_u(o, (uint32_t)n); *q++ = ' '; fmt_u(q, (uint32_t)n); }
     }
 }
 __attribute__((noipa)) static void ublk_build(void)

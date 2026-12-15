@@ -1486,7 +1486,11 @@ static const uint8_t low_bat_tab[] = {0, 5, 10, 20};
 #define FS_SCENE_1    (5 + (int)NBLOCKS)                   /* .. FS_SCENE_1 + 3: scene 1..4 */
 #define FS_LOOP_A     (FS_SCENE_1 + SCENES)                 /* v45: looper record / play / overdub (hold: undo / redo) */
 #define FS_LOOP_B     (FS_LOOP_A + 1)                      /* looper stop / play (hold: clear) */
-#define FS_LAST       FS_LOOP_B
+/* build 115 (#48): the copies, by the name Home shows them by (inst_num: "OD/FX 2" is the second OD/FX in the chain),
+ * then the Wah. Kinds as kind_name's (chain.h); after the older jobs, so saved settings keep theirs. */
+static const uint8_t fsx_kind[] = {1, 1, 4, 4, 5, 5, 6, 6, 7, 8}, fsx_n[] = {2, 3, 2, 3, 2, 3, 2, 3, 2, 0};
+#define FS_X0         (FS_LOOP_B + 1)
+#define FS_LAST       (FS_X0 + (int)sizeof fsx_n - 1)
 static int sidx(volatile float *v);
 /* what footswitch side does now, by the mode (a job number as lab_fs's) */
 __attribute__((noipa)) static int fs_job(int side)          /* noipa: tests call it */
@@ -1496,6 +1500,23 @@ __attribute__((noipa)) static int fs_job(int side)          /* noipa: tests call
     if (m == 1) return side ? FS_SCENE_NEXT : FS_SCENE_PREV;
     if (m == 3) return side ? FS_LOOP_B : FS_LOOP_A;
     return sidx(side ? &s_fs_r : &s_fs_l);
+}
+static int scene_job(int a) { return a >= FS_SCENE_PREV && a < FS_SCENE_1 + SCENES; }
+/* build 115 (#48): the block (instance) a job switches, -1 for other jobs. A block's job (OD/FX on/off): the first of
+ * its kind in the chain (the base block if none is). A copy's job: the one in the chain with that number; if none is,
+ * the copy that has it when alone. The Wah: its block. */
+__attribute__((noipa)) static int fs_target(int a)          /* noipa: tests call it */
+{
+    int kind, n;
+    if (a >= 2 && a < 2 + (int)NBLOCKS) kind = a - 2, n = -1;
+    else if (a >= FS_X0 && a <= FS_LAST) kind = fsx_kind[a - FS_X0], n = fsx_n[a - FS_X0];
+    else return -1;
+    if (kind == 8) return WAH_I;
+    for (int b = 0; b < NINST; b++)
+        if (DSP_KIND(b) == kind && inst_in(b) && (n < 0 || inst_num(b) == n)) return b;
+    if (n < 0) return kind;
+    for (int b = DSP_BLOCKS; b < NINST; b++) if (DSP_KIND(b) == kind && inst_num(b) == n) return b;
+    return -1;
 }
 static const char *lab_fs(int i)                           /* 0 / 1 presets, 2 + b: block b on / off */
 {
@@ -1508,6 +1529,12 @@ static const char *lab_fs(int i)                           /* 0 / 1 presets, 2 +
     if (i >= FS_SCENE_1 && i < FS_SCENE_1 + SCENES) { fmt_u(put(t, "Scene "), (uint32_t)(i - FS_SCENE_1 + 1))[0] = 0; return t; }
     if (i == FS_LOOP_A) return "Looper: rec / play / dub";
     if (i == FS_LOOP_B) return "Looper: stop / play";
+    if (i >= FS_X0 && i <= FS_LAST) {                      /* build 115: "OD/FX 2 on/off", "Wah on/off" */
+        char *o = put(t, kind_name[fsx_kind[i - FS_X0]]);
+        if (fsx_n[i - FS_X0]) { *o++ = ' '; o = fmt_u(o, fsx_n[i - FS_X0]); }
+        put(o, " on/off");
+        return t;
+    }
     if (i < 2 || i > 2 + (int)NBLOCKS) return "?";
     put(put(t, blocks[i - 2].name), " on/off");
     return t;
@@ -2210,7 +2237,8 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
         .module_toggle = (uint8_t)sidx(&s_module), .wrap = s_wrap > 0.5f, .set_list = sidx(&s_set_order) == 1, .fs = {(uint8_t)fs_job(0), (uint8_t)fs_job(1)},
         .bpm = (uint16_t)(tap_beat ? 60000u / tap_beat : 0u),
         /* Home's scene boxes: always (Settings), or once the preset has scenes, one is in use, or a footswitch picks them */
-        .scene = (uint8_t)(s_show_scn < 0.5f || fs_job(0) >= FS_SCENE_PREV || fs_job(1) >= FS_SCENE_PREV
+        .fs_blk = {(uint8_t)(fs_target(fs_job(0)) + 1), (uint8_t)(fs_target(fs_job(1)) + 1)},   /* build 115 */
+        .scene = (uint8_t)(s_show_scn < 0.5f || scene_job(fs_job(0)) || scene_job(fs_job(1))
                            || scenes_in_preset() ? scene_cur + 1 : 0),
         .fs_mode = (uint8_t)(sidx(&s_fs_mode) + 1), .list_hold = s_list_hold > 0.5f, .fs_tag_bg = fs_tag_rgb(),
         .edited_word = s_edited_word > 0.5f,
@@ -2424,15 +2452,22 @@ static int ctl_preset_step(int dir, int src)               /* the next saved pre
     if (i >= 0) ctl_src_preset = src;
     return i;
 }
+static void ctl_inst(int b, int on, int src)               /* block instance b (a copy too: build 115) on (1), off
+                                                              (0) or toggled (-1); the message names it as Home does */
+{
+    if (b < 0 || b >= NINST) return;
+    volatile float *p = inst_on(b);
+    float v = on < 0 ? (*p > 0.5f ? 0.0f : 1.0f) : on ? 1.0f : 0.0f;
+    if (*p == v) return;
+    *p = v;
+    int k = ctl_key_of(p);
+    if (k >= 0) ctl_src_k[k] = (uint8_t)src;
+    ui_message(ublk[b].name, v > 0.5f ? " on" : " off");
+}
 static void ctl_block(int b, int on, int src)              /* block b on (1), off (0) or toggled (-1) */
 {
     if (b < 0 || b >= (int)NBLOCKS || !blocks[b].on) return;
-    float v = on < 0 ? (*blocks[b].on > 0.5f ? 0.0f : 1.0f) : on ? 1.0f : 0.0f;
-    if (*blocks[b].on == v) return;
-    *blocks[b].on = v;
-    int k = ctl_key_of(blocks[b].on);
-    if (k >= 0) ctl_src_k[k] = (uint8_t)src;
-    ui_message(blocks[b].name, v > 0.5f ? " on" : " off");
+    ctl_inst(b, on, src);
 }
 static void ctl_tap(uint32_t ms, int src)                  /* a tap (tap tempo: the delay follows) */
 {
@@ -3000,8 +3035,8 @@ __attribute__((noipa)) static int fs_lit(int side, int blinking)   /* the footsw
 {
     if (s_fs_lights < 0.5f) return 0;
     int a = fs_job(side);
-    if (a >= 2 && a - 2 < (int)NBLOCKS && blocks[a - 2].on)                       /* the block's state (v59: unlit */
-        return inst_in(a - 2) && *blocks[a - 2].on > 0.5f;                       /* out of a free chain) */
+    int t = fs_target(a);                                  /* the block's state (v59: unlit out of a free chain; */
+    if (t >= 0) return inst_in(t) && *inst_on(t) > 0.5f;   /* build 115: a copy's too) */
     if (a == 2 + (int)NBLOCKS && tap_beat) return (main_ms - tap_last) % tap_beat < 90u;   /* tap: flashes the beat */
     if (a >= FS_SCENE_1 && a < FS_SCENE_1 + SCENES) return a - FS_SCENE_1 == scene_cur;    /* a scene: lit when in it */
     if (a == FS_LOOP_A) return LP.state == LOOP_REC ? (int)(main_ms / 125u & 1u) : LP.state == LOOP_DUB;   /* rec: flashing */

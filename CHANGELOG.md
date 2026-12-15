@@ -12,6 +12,11 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Added
 
+- **Stomp mode can switch any block**, not just the first of its kind: the footswitch jobs now include **OD/FX 2**
+  and **3**, **EQ 2** and **3**, **Mod 2** and **3**, **Delay 2** and **3**, **Reverb 2** and the **Wah**. A job
+  switches the block Home shows by that name, and the footswitch bar and light follow it. If the preset's chain
+  doesn't have that block, the footswitch says so and changes nothing.
+  ([#48](https://github.com/JackMechem/open-stomp-firmware/issues/48))
 - **A new Settings menu.** Settings opens on cards: Footswitches, Knob and Buttons, Sound, Mixer, DSP and
   Overloads, Appearance, MIDI, USB and Bluetooth, Power, Expression Pedal (full Dual Stomp only), Info and Reset, and
   Developer. Each card's page has sections, and a help line at the bottom says what the selected row (or a list's

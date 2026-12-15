@@ -119,7 +119,7 @@ static int8_t sstk_g[6], sstk_s[6], sstk_t[6];  /* build 104: the groups above t
 static int sdep;
 static int pick_ret;                     /* (the picker's: below) */
 static int (*INFO)(int i, char *label, char *value);
-static struct ui_prefs PF = {0, 0, 1, 1, 0, 30, 1, 1, 0, 0, 1, {0, 1}, 0, 0, 0, 0, 0, 0, 0, 0};
+static struct ui_prefs PF = {0, 0, 1, 1, 0, 30, 1, 1, 0, 0, 1, {0, 1}, 0, 0, 0, 0, 0, 0, 0, 0, {0, 0}};
 static void (*scene_go)(int c);
 static struct ui_looper LPU;                               /* v45 */
 static struct ui_drums DRU;                                /* v51 */
@@ -676,6 +676,11 @@ static int fs_text(int s, char *num, char *name, int *on)
 {
     int a = PF.fs[s];
     *num = *name = 0; *on = 0;
+    if (PF.fs_blk[s] && PF.fs_blk[s] <= NI) {             /* build 115: a block job (a copy's too): as Home names it */
+        put(name, B[PF.fs_blk[s] - 1].name);
+        *on = is_on(PF.fs_blk[s] - 1);
+        return 1;
+    }
     if (a == 2 + NB) {                                     /* tap tempo: "Tap" and the tempo */
         put(name, "Tap");
         if (PF.bpm) put_u(num, PF.bpm < 999 ? PF.bpm : 999);

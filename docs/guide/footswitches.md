@@ -32,7 +32,12 @@ and the Stomp jobs ([Settings > Footswitches](settings.md#footswitches)). Looper
 
 **Stomp jobs** (each side can be any one of): **Previous preset**, **Next preset**, **Gate on/off** ... **Reverb
 on/off**, **Tap tempo**, **Previous scene**, **Next scene**, **Scene 1** ... **Scene 4**, **Looper: rec / play / dub**,
-**Looper: stop / play**.
+**Looper: stop / play**, then the second and third blocks of a kind: **OD/FX 2 on/off**, **OD/FX 3 on/off**, **EQ 2**
+and **3**, **Mod 2** and **3**, **Delay 2** and **3**, **Reverb 2**, and **Wah on/off**.
+
+With more than one block of a kind in a Free chain, Home names them **OD/FX 1**, **OD/FX 2** and so on, and a job
+switches the block with that name: **OD/FX 2 on/off** is the one Home calls OD/FX 2. **OD/FX on/off** switches the
+first.
 
 **After a Preset: Scenes** (off by default): when on, loading a preset while the footswitches are in Presets mode
 (with them, from the list or by MIDI) switches them to Scenes mode, so you can go straight to the scenes of the preset you picked. (Scenes must be in the cycle.)
