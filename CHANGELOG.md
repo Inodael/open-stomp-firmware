@@ -66,6 +66,12 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 - USB command `ui cw` / `ui ccw` without a count turns the knob one step again. It turned it by none, so the turn
   buttons on the Manager's Screen page did nothing ([Manager #56](https://github.com/JackMechem/open-stomp-manager/issues/56)).
 
+### Betas
+
+- **1.1.2-beta.1** (build 103): no hang at 98-100 % DSP, Overload protection choices (Lighten first), the DSP limit
+  warning, the overload timing settings, no stutter after a heavy preset, the wall charger fix. Use it with Open
+  Stomp Manager 0.13.0-beta.1.
+
 ## [1.1.1] - 2026-12-12
 
 Build 95. A fix for the Tiny Stomp.
