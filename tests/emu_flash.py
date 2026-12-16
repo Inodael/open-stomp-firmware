@@ -520,11 +520,11 @@ if "command" in sym and "accept_upload" in sym:
     # v38: the firmware drops an IR's leading silence at load (2 samples kept before the first within 40 dB of the peak)
     pad = b"OSIR" + _st.pack("<IIf", 1, n_ir + 120, 48000.0) + bytes(4 * 120) + ir_blob[16:]
     mu.mem_write(BUF, pad)
-    e = call("ir_load", BUF, len(pad)); sk = call("ir_skipped")
-    mu.mem_write(BUF, ir_blob); call("ir_load", BUF, len(ir_blob)); sk0 = call("ir_skipped")
+    e = call("ir_load_at", 0, BUF, len(pad)); sk = call("ir_skipped")
+    mu.mem_write(BUF, ir_blob); call("ir_load_at", 0, BUF, len(ir_blob)); sk0 = call("ir_skipped")
     check("IR load drops leading silence (120 zeros: 118 dropped), a clean IR loses nothing",
           e == 0 and sk == 118 and sk0 == 0, f"{e} {sk} {sk0}")
-    call("ir_unload")
+    call("ir_unload_at", 0)
     bad = b"OSIR" + _st.pack("<IIf", 1, n_ir, 44100.0) + ir_blob[16:]
     m = upload(nam2os.slot_image(nam2os.SLOT_KIND_IR, bad, "Bad", 0.0))
     check("app: refuses an IR at the wrong sample rate", "IR not loadable" in m, repr(m))
@@ -605,8 +605,10 @@ if "command" in sym and "accept_upload" in sym:
     setf = lambda k, v: mu.mem_write(keyaddr[k], struct.pack("<f", v))
     check("app: keys[] found (v33's 96 + Mod type and 29 knobs, Delay type, note and 13, Reverb type and 15; v39 cab cuts; "
           "v58: the free chain and the copies' 84; v60e: the Wah's 6; v73: amp_mode, cab_len; build 83: the Split's 6, rows 15, "
-          "Stereo / Mono 11; build 86: delay_sync; build 92: p_vol; build 122: map_own)",
-          len(keyaddr) == 258 + 54 + 35 and "p_vol" in keyaddr and "map_own" in keyaddr and "delay_sync" in keyaddr and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
+          "Stereo / Mono 11; build 86: delay_sync; build 92: p_vol; build 122: map_own; build 139: the second Amp and Cab's "
+          "13, the Amps' and Cabs' rows 4)",
+          len(keyaddr) == 258 + 54 + 35 + 17 and "amp2_model" in keyaddr and "cab2_len" in keyaddr and "row_cab2" in keyaddr
+          and "pos_amp2" in keyaddr and "p_vol" in keyaddr and "map_own" in keyaddr and "delay_sync" in keyaddr and "split_pan_b" in keyaddr and "row_wah" in keyaddr and "mono_rev2" in keyaddr and "od_m7" in keyaddr and "rev2_k7" in keyaddr and "amp_mode" in keyaddr and "cab_len" in keyaddr and "pos_wah" in keyaddr and "wah_level" in keyaddr and "chain_free" in keyaddr and "rev2_k3" in keyaddr and "eq3_k15" in keyaddr and "pos_delay3" in keyaddr
           and "cab_lcut" in keyaddr and "cab_hcut" in keyaddr and "shim_mix" in keyaddr and "env_mode" in keyaddr and "tape_age" in keyaddr and "rev_mix" in keyaddr and "stdrive_filter" in keyaddr and "eq10_level" in keyaddr
           and "eq_bass" in keyaddr and "eq_mid_hz" in keyaddr, f"({len(keyaddr)})")
     # power-on defaults, as main() records them (v58: after the copies get their types' defaults; then their UI table)
@@ -1151,7 +1153,7 @@ if "command" in sym and "accept_upload" in sym:
         mu.ctl_remove_cache(a0, a0 + 4)        # (code translated before the hook was added wouldn't see it)
         return hd
     def grab_dsp(uc):                                  # the input's first sample, and the dsp_params it got
-        seen["params"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R3), 1360))   # (sizeof (struct dsp_params), build 92)
+        seen["params"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R3), 1508))   # (sizeof (struct dsp_params), build 139)
         return rf(uc.reg_read(UC_ARM_REG_R0))
     hk = [stub("dsp_process", grab_dsp), stub("usb_audio_record"), stub("usb_audio_play")]
     IN, OL, OR = 0x2023C000, 0x2023C100, 0x2023C200
@@ -1191,11 +1193,12 @@ if "command" in sym and "accept_upload" in sym:
     g6, goff = gtr(-6.0), gtr(-40.0)
     g0_ = gtr(0.0)
     wf(sym["s_gtr"], 1.0); gg = gtr(-40.0, False); gtr(0.0)
-    MTR_IN = 2 * 19 + 1                                                  # (main.c: after os_dsp.h's DSP_METERS)
+    MTR_IN = 2 * 21 + 1                                                  # (main.c: after os_dsp.h's DSP_METERS; build 139: 21 instances)
     mpk = lambda k_: struct.unpack("<f", bytes(mu.mem_read(sym["mtr_pk"] + 4 * k_, 4)))[0]
-    mu.mem_write(sym["mtr_pk"], bytes(4 * 43))
-    wf(keyaddr["p_vol"], -4.5); run(0, 1.0, 1.0, 1.0); pv_off = seen["params"][1352:1360]; pk_off = mpk(MTR_IN)
-    wr(sym["mtr_on"], 1); run(0, 2.0, 1.0, 1.0); pv_on = seen["params"][1352:1360]; pk_on = mpk(MTR_IN)   # (vol_db, meter: the last)
+    mu.mem_write(sym["mtr_pk"], bytes(4 * 47))
+    PV = 1500                                                            # (dsp_params: vol_db, meter; build 139: + 2 copies, 4 bytes of rows)
+    wf(keyaddr["p_vol"], -4.5); run(0, 1.0, 1.0, 1.0); pv_off = seen["params"][PV:PV + 8]; pk_off = mpk(MTR_IN)
+    wr(sym["mtr_on"], 1); run(0, 2.0, 1.0, 1.0); pv_on = seen["params"][PV:PV + 8]; pk_on = mpk(MTR_IN)   # (vol_db, meter: the last)
     wr(sym["mtr_on"], 0); wf(keyaddr["p_vol"], 0.0)
     check("app (build 92): the Mixer's Guitar: -6 dB halves the outputs, not USB's Processed; Off mutes them; 0 dB as "
           "before; a change glides (no jump)",
@@ -1995,9 +1998,9 @@ if "command" in sym and "accept_upload" in sym:
     LPA = sym["LP"]
     lpf = lambda off: struct.unpack("<i", bytes(mu.mem_read(LPA + off, 4)))[0]   # (struct looper: looper.h)
     lstate, llen, lpos, lcur, llayer, lundo, lredo = (lambda: lpf(20)), (lambda: lpf(12)), (lambda: lpf(16)), \
-        (lambda: lpf(24)), (lambda: lpf(28)), (lambda: lpf(40)), (lambda: lpf(44))
+        (lambda: lpf(24)), (lambda: lpf(32)), (lambda: lpf(44)), (lambda: lpf(48))   # (build 140: + slots at 28)
     LIN, LOUT = sym["loop_in"], sym["loop_out"]
-    call("looper_init", LPA, sym["loop_mem"], sym["loop_mem"] + 2 * 0x6F0000, 0x6F0000, sym["loop_bk"], 0x10000)   # (as main)
+    call("looper_init", LPA, sym["loop_mem"], 2 * 0x637000, sym["loop_bk"], 0x10000, sym["loop_pre"])   # (as main)
     def lrun(blocks, x):                                   # the DSP interrupt's call, `blocks` of 32 samples of x
         mu.mem_write(LIN, struct.pack("<32f", *([x] * 32)))
         for _ in range(blocks):
@@ -2044,7 +2047,24 @@ if "command" in sym and "accept_upload" in sym:
         mu.hook_del(h)
     check("app: MIDI CC 60 rec / play, 61 stop, 63 clear; USB 'loop a' (record, play: 6400 samples), 'loop clear'",
           (m_rec, m_play, m_stop, m_clr) == (1, 2, 4, 0) and (u_st, u_len, u_clr) == (2, 6400, 0)
-          and "? loop a|b|undo|clear" in "".join(out), f"{(m_rec, m_play, m_stop, m_clr)} {(u_st, u_len, u_clr)} {''.join(out)!r}")
+          and "? loop a|b|undo|redo|clear|half|rev|wave" in "".join(out), f"{(m_rec, m_play, m_stop, m_clr)} {(u_st, u_len, u_clr)} {''.join(out)!r}")
+    # build 140: 'loop half' / 'loop rev' (on, off, or switch), 'loop wave' (240 peaks in hex); Sync to drums with
+    # the drums stopped: 'loop a' starts them and arms the recording for one bar later (a bar's count-in)
+    hk = [stub("usb_write", grab_write)]
+    out.clear(); cmd("loop half on"); cmd("loop rev"); h1 = "".join(out); hr = (rb_f("s_loop_half"), rb_f("s_loop_rev"))
+    cmd("loop half off"); cmd("loop rev off"); hr0 = (rb_f("s_loop_half"), rb_f("s_loop_rev"))
+    out.clear(); cmd("loop wave"); wv = "".join(out).strip()
+    wf_("s_loop_sync", 1.0); call("drums_set", 0, 0); call("prefs_apply")
+    cmd("loop a"); arm = (lstate(), rd(sym["dr_on"]), lpf(108), lpf(116)); bar = call("drums_bar_len", sym["DR"])
+    cmd("loop b"); canc = (lstate(), rd(sym["dr_on"]))
+    call("drums_set", 0, 0); wf_("s_loop_sync", 0.0); call("prefs_apply")
+    for h in hk:
+        mu.hook_del(h)
+    check("app (build 140): USB 'loop half' / 'loop rev'; 'loop wave' (240 peaks); Sync to drums, drums off: 'loop a' "
+          "starts them and arms the recording a bar later; 'loop b' cancels it",
+          h1.count("ok loop on") == 2 and hr == (1.0, 1.0) and hr0 == (0.0, 0.0) and wv.startswith("loopwave ")
+          and len(wv) == len("loopwave ") + 480 and arm == (5, 1, bar + 1, bar) and bar == 115200 and canc == (0, 1),
+          f"{h1!r} {hr} {hr0} {wv[:20]!r} {len(wv)} {arm} {bar} {canc}")
     call("prefs_apply")
     pfs = bytes(mu.mem_read(sym["PF"] + 11, 2)); ptag = mu.mem_read(sym["PF"] + 17, 1)[0]
     check("app: the UI gets Looper mode's jobs (UI_FS_LOOP_A / B) and the LOOPER tag (5)", pfs == bytes([17, 18]) and ptag == 4,
@@ -2624,6 +2644,28 @@ if "command" in sym and "accept_upload" in sym:
           and w1 > 0 and dr0 == 0 and dr == 1 and same and d4 == "err datawrite crc" and bytes(flash) == before_
           and all(x_ == "err datawrite range" for x_ in refused), f"{d1} {d2} {d3} {d4} {refused} {dr}")
     wr(sym["data_restored"], 0)
+    # build 140: a loop sent over USB (loopload <samples>, loopwrite <sample> <bytes> <crc> + the bytes, loopload done:
+    # the loop, stopped), read back as it plays (loopread <sample> <count>: base64)
+    smp = struct.pack("<20000h", *[(i_ * 37) % 20000 - 10000 for i_ in range(20000)])
+    l0 = reply("loopload 20000"); lws = []
+    for at_ in range(0, len(smp), 16384):
+        ch_ = smp[at_:at_ + 16384]
+        r_ = reply(f"loopwrite {at_ // 2} {len(ch_)} {zlib.crc32(ch_)}")
+        if r_ != "ready":
+            lws.append(r_); continue
+        mu.mem_write(sym["rx_buf"], ch_); wr(upa + 8, len(ch_))
+        e_ = call("accept_loopwrite"); wr(upa, 0)
+        lws.append(bytes(mu.mem_read(e_, 40)).split(b"\0")[0].decode())
+    l1 = reply("loopload done"); lst_ = (rd(sym["LP"] + 20), rd(sym["LP"] + 12))
+    rb_ = reply("loopread 100 2000").replace("\r\n", "")
+    back = base64.b64decode(rb_.split(" ", 3)[3]) if rb_.startswith("loopread 100 2000 ") else b""
+    bad_ = (reply("loopread 19999 2"), reply("loopwrite 0 2 0"))
+    ll_ = reply("loopread")
+    check("app (build 140): a loop sent over USB in pieces becomes the loop (stopped); 'loopread' gives it back; reads "
+          "past its end, writes without a loopload: refused",
+          l0 == "ok loopload 20000" and lws == ["ok loopwrite"] * 3 and l1 == "ok loopload done" and lst_ == (4, 20000)
+          and back == smp[200:4200] and all(x_.startswith("err loop") for x_ in bad_) and ll_ == "looplen 20000 6516736 stop",
+          f"{l0} {lws} {l1} {lst_} {len(back)} {bad_} {ll_}")
     # v69: long flash work counts as progress for the hang watch (flash_beat), and a hang / fault record never uses
     # the flash while the interrupted code is inside the flash driver (flash_busy): its commands would mix with those
     # in progress (a 1 MB flashcrc tripped the watch and corrupted its own read, 2026-12-10)
@@ -2648,11 +2690,12 @@ if "command" in sym and "accept_upload" in sym:
           c0 == "chain fixed " + EIGHT and c1 == "chain free gate,drive,amp,cab,eq,rev" and getf("chain_free") == 1
           and getf("pos_mod") == -1 and getf("pos_delay") == -1, f"{c0!r} {c1!r}")
     ad = [s32(call("chain_add", 6, 0)) for _ in range(4)]; m4 = um()
-    a5 = s32(call("chain_add", 2, 0)); m5 = um()
-    check("app (v58): add Delay x4: Delay, Delay 2, Delay 3 (on, at the end), then '3 already'; a second Amp: refused",
-          ad == [6, 14, 15, -1] and "3 already" in m4 and a5 == -1 and "only one" in m5
+    a5 = s32(call("chain_add", 2, 0)); m5 = um(); a6 = s32(call("chain_add", 2, 0)); m6_ = um(); call("chain_remove", 19)
+    check("app (v58): add Delay x4: Delay, Delay 2, Delay 3 (on, at the end), then '3 already'; build 139: a second "
+          "Amp (Amp 2), a third: refused",
+          ad == [6, 14, 15, -1] and "3 already" in m4 and a5 == 19 and "Amp 2 added" in m5 and a6 == -1 and "2 already" in m6_
           and getf("delay") == 1 and getf("delay2") == 1 and getf("delay3") == 1
-          and reply("chain") == "chain free gate,drive,amp,cab,eq,rev,delay,delay2,delay3", f"{ad} {m4!r} {a5} {m5!r}")
+          and reply("chain") == "chain free gate,drive,amp,cab,eq,rev,delay,delay2,delay3", f"{ad} {m4!r} {a5} {m5!r} {a6} {m6_!r}")
     more = [s32(call("chain_add", k_, 0)) for k_ in (1, 1, 4, 5)]; m6 = um()
     c12 = reply("chain")
     check("app (v58): 12 blocks at most: 'The chain is full'", more == [8, 9, 10, -1] and "full" in m6
@@ -2767,6 +2810,11 @@ if "command" in sym and "accept_upload" in sym:
           and ed3 == 1 and q3.startswith("err fsmap") and q4 == "ok fsmap clear" and q5 == q0 and q6.startswith("?")
           and fs1 != fs2,
           f"{q0!r} {q1!r} {q2!r} {ed3} {q3!r} {q4!r} {q5!r} {q6!r}")
+    # build 139: the second Amp's model and the second Cab's IR, as the first's
+    r1 = reply("fsmap set l amp2_model 0 1"); r2 = reply("fsmap set l cab2_ir 2 3"); r3 = reply("fsmap")
+    reply("fsmap clear l")
+    check("app (build 139): a Per Preset footswitch can flip the second Amp's model and the second Cab's IR",
+          r1 == "ok fsmap set" and r2 == "ok fsmap set" and r3.startswith("fsmap l=cab2_ir,2.000,3.000"), f"{r1!r} {r2!r} {r3!r}")
     reply("chain gate,amp,rev2")
     # a copy's type: its knobs go to that type's defaults; presets keep the copies, their types and knobs
     call("chain_add", 6, 0); call("chain_add", 6, 0)                              # Delay, Delay 2
@@ -3337,8 +3385,8 @@ if "command" in sym and "accept_upload" in sym:
     reply("chain split,amp,drive,eq,mod,delay2,delay,rev"); wf(sym["chain_row"] + 2 * 4, 1.0); call("chain_normalize")
     ramp = fl(sym["chain_row"] + 2 * 4); reply("chain split,drive,eq,mod,delay2,delay,rev")   # (no row_amp key: as from RAM)
     check("app (build 83): Path Main: right after the Merge; Path Row B: by its place (after Delay 2); the Amp's row: "
-          "not taken",
-          c_p0 == "chain free split,drive,eq,mod,delay2,delay,rev" and c_p2 == c_p0 and getf("row_delay") == 2 and ramp == 0,
+          "taken (build 139: the Amps and Cabs can be in the rows)",
+          c_p0 == "chain free split,drive,eq,mod,delay2,delay,rev" and c_p2 == c_p0 and getf("row_delay") == 2 and ramp == 1,
           f"{c_p0!r} {c_p2!r} {ramp}")
     c_m = reply("chain delay,rev,split,drive,eq,mod,delay2")
     check("app (build 83): 'chain' with the Split moved: its rows go with it (a row's block listed before it too: in its "
@@ -3611,20 +3659,20 @@ if "command" in sym and "accept_upload" in sym:
           and lstr(call("amp_mode_label", 0)) == "Native NAM A2 Lite" and lstr(call("amp_mode_label", 1)) == "Fitted Filter",
           f"{l0} {lb0!r} {r0} {dw1} {l1} {lb1!r} {r1} {r2} {r3} {dw2} {l2} {lb2!r} {r4}")
     # the Cab's Length row: Full with the IR's own length, then only the lengths shorter than the IR; a view of cab_len
-    mu.mem_write(BUF, ir_blob); call("ir_load", BUF, len(ir_blob))     # (1000 samples: 21 ms)
+    mu.mem_write(BUF, ir_blob); call("ir_load_at", 0, BUF, len(ir_blob))     # (1000 samples: 21 ms)
     wf(sym["cab_len"], 0.0); call("cab_len_rows")
     n1_, f1_ = call("cab_len_rows_n"), lstr(call("cab_len_ui_label", 0)); l1_ = lstr(call("cab_len_ui_label", 1))
     wf(sym["cab_len_ui"], 1.0); call("cab_len_rows"); c1_ = fl(sym["cab_len"])
     call("amp_sync"); u1_ = call("ir_used")
     wf(sym["cab_len"], 2.0); call("cab_len_rows"); r1_ = fl(sym["cab_len_ui"])
     long_ = b"OSIR" + struct.pack("<IIf", 1, 4096, 48000.0) + struct.pack("<4096f", *[(0.999 ** i) * (1 if i % 3 else -1) for i in range(4096)])
-    mu.mem_write(BUF, long_); call("ir_load", BUF, len(long_)); call("cab_len_rows")
+    mu.mem_write(BUF, long_); call("ir_load_at", 0, BUF, len(long_)); call("cab_len_rows")
     n2_, f2_, r2_ = call("cab_len_rows_n"), lstr(call("cab_len_ui_label", 0)), fl(sym["cab_len_ui"])
     check("app (v73): Cab Length row: 'Full (21 ms)', then only 11 / 5 ms for a 1000-sample IR (turning it sets cab_len, "
           "the IR plays 512 samples); a stored 21 ms shows as Full there; a 4096-sample IR: 'Full (85 ms)' and all five",
           (n1_, f1_, l1_, c1_, u1_, r1_) == (3, "Full (21 ms)", "11 ms", 3.0, 512, 0.0) and (n2_, f2_, r2_) == (5, "Full (85 ms)", 2.0),
           f"{n1_} {f1_!r} {l1_!r} {c1_} {u1_} {r1_} {n2_} {f2_!r} {r2_}")
-    wf(sym["cab_len"], 0.0); call("cab_len_rows"); call("amp_sync"); call("ir_unload")
+    wf(sym["cab_len"], 0.0); call("cab_len_rows"); call("amp_sync"); call("ir_unload_at", 0)
     used_ = list(mu.mem_read(sym["preset_used"], 100))
     old_ = used_.index(1) if 1 in used_ else -1
     new_ = max(i_ for i_ in range(100) if not used_[i_])
@@ -3640,8 +3688,63 @@ if "command" in sym and "accept_upload" in sym:
           "saved preset without the keys loads Native, Full",
           pl_ == 0 and (om_, oc_) == (0.0, 0.0) and pc_ == 0 and (nm_, nc_) == (1.0, 3.0) and a2_ == 2 and a3_ == 3
           and (am_, ac_) == (1.0, 3.0), f"{pl_} {om_} {oc_} {pc_} {nm_} {nc_} {a2_} {a3_} {am_} {ac_}")
+    # build 139: a second Amp and Cab (instances 19, 20): added after the first, with its model / IR and Settings > Amp
+    # and Cab's defaults; loaded into NAM / IR engine 1 while in the chain; a third is refused; Amps and Cabs can go in
+    # the Split's rows
+    s32_ = lambda v_: v_
+    xt_ = lambda i_: fl(sym["x_type"] + 4 * i_)
+    xk_ = lambda i_, j_: fl(sym["xk"] + 4 * (16 * i_ + j_))
+    pos_ = lambda b_: fl(sym["chain_pos"] + 4 * b_)
+    row_ = lambda b_: fl(sym["chain_row"] + 4 * b_)
+    pn2, pi2 = sym["pk_nam2"], sym["pk_ir2"]
+    eng1 = lambda pk_: rd(pk_ + 92) < 0x80000000 and rd(pk_ + 96) == 0   # (struct picker: loaded 92, err 96)
+    m2a, m2b = int(eng1(pn2)), int(eng1(pi2))
+    b2_ = s32_(call("chain_add", 2, 0)); b3_ = s32_(call("chain_add", 3, 0)); b4_ = s32_(call("chain_add", 2, 0))
+    am2, cm2 = xt_(11), xt_(12)
+    md2, ln2 = xk_(11, 2), xk_(12, 3)
+    for pk_ in (pn2, pi2): call("pk_groups", pk_); call("pk_update", pk_)
+    m2c, m2d = int(eng1(pn2)), int(eng1(pi2))
+    sp_ = s32_(call("chain_add", 9, 0)); call("chain_remove", 20); c2r = s32_(call("chain_add", 3, 2)); a2r = row_(20)
+    call("chain_remove", 3); c1r = s32_(call("chain_add", 3, 3)); a1r = row_(3)
+    check("app (build 139): a second Amp and Cab (19, 20) come after the first, with its model / IR and the default "
+          "engine / length; engine 1 loads them once they're in the chain; a third Amp is refused; a Cab can go in "
+          "the Split's row A and B",
+          (m2a, m2b) == (0, 0) and (b2_, b3_, b4_) == (19, 20, -1) and am2 == fl(sym["amp_model"]) and cm2 == fl(sym["cab_ir"])
+          and (md2, ln2) == (1.0, 3.0) and m2c == 1 and m2d == 1 and sp_ == 18 and (c2r, a2r) == (20, 1.0)
+          and (c1r, a1r) == (3, 2.0),
+          f"{m2a} {m2b} {b2_} {b3_} {b4_} {am2} {cm2} {md2} {ln2} {m2c} {m2d} {sp_} {c2r} {a2r} {c1r} {a1r}")
+    for b_ in (19, 20, 18, 3): call("chain_remove", b_)
     cmd(f"preset_delete {new_ + 1}")
     wf(sym["s_def_amp"], 0.0); wf(sym["s_def_cab"], 0.0); wf(sym["amp_mode"], 0.0); wf(sym["cab_len"], 0.0)
+    # build 139: 'slotname 7 <name>' renames slot 7 in place: only its first 4 KB sector is rewritten, so the model
+    # and the fitted filter in its last sector stay; an empty slot, a bad number or no name: an error, nothing written
+    before7 = bytes(flash[S7:S7 + 0x4000])
+    st["ops"].clear()
+    rn1 = reply("slotname 7 Renamed Amp | Crunch")
+    ops_rn = list(st["ops"])
+    lab7 = label(pk_nam, 6)
+    st["ops"].clear()
+    rn2 = reply("slotname 8 Nothing Here"); rn3 = reply("slotname 7 ir Nope"); rn4 = reply("slotname 101 X"); rn5 = reply("slotname 7")
+    check("app (build 139): 'slotname 7 <name>' renames slot 7 in place (first sector only: the model and its fitted "
+          "filter stay); an empty slot, IR slot 7 (empty), slot 101 and no name are refused, nothing written",
+          lab7 == "7 Renamed Amp | Crunch"
+          and ops_rn and all(S7 <= a_ and a_ + n_ <= S7 + 0x1000 for _, a_, n_, _w in ops_rn)
+          and bytes(flash[S7 + 72:S7 + 0x4000]) == before7[72:] and bytes(flash[S7:S7 + 24]) == before7[:24]
+          and bytes(flash[S7 + 24:S7 + 72]).rstrip(b"\0") == b"Renamed Amp | Crunch"
+          and not st["ops"] and label(pk_nam, 7) == "8 (empty)" and label(pk_nam, 6) == lab7,
+          f"{rn1} {lab7!r} {ops_rn} {rn2} {rn3} {rn4} {rn5} {st['ops']}")
+    # build 139: 'upload .. keep' and 'save N keep' leave the Amp's pick alone; without keep they select, as before
+    wf(sym["amp_model"], 6.0)
+    wr(up + 32, 1); k1 = upload(img2); p1 = fl(sym["amp_model"]); wr(up + 32, 0)
+    cmd("save 9 keep"); p2 = fl(sym["amp_model"])
+    k3 = upload(img2); p3 = fl(sym["amp_model"])
+    cmd("save 10"); p4 = fl(sym["amp_model"])
+    check("app (build 139): 'upload .. keep' and 'save 9 keep' keep the Amp's model (slot 7); a plain upload selects "
+          "the USB entry and a plain 'save 10' slot 10, as before",
+          (k1, p1, p2, k3, p3, p4) == ("", 6.0, 6.0, "", 100.0, 9.0), f"{k1!r} {p1} {p2} {k3!r} {p3} {p4}")
+    cmd(f"upload {len(img2)} 5 keep"); kp1 = rd(up + 32); cmd(f"upload {len(img2)} 5"); kp2 = rd(up + 32); wr(up, 0)
+    check("app (build 139): the 'upload' command takes 'keep' after the CRC", (kp1, kp2) == (1, 0), f"{kp1} {kp2}")
+    cmd("delete 9"); cmd("delete 10"); wf(sym["amp_model"], 6.0)
     cmd("delete 7"); call("amp_sync")
 
     diff = [i for i in range(0, 0x1000000, 0x1000) if flash[i:i + 0x1000] != FLASH0[i:i + 0x1000]]

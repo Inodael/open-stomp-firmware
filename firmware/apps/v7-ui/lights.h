@@ -63,7 +63,7 @@ __attribute__((noipa)) static void looper_lights(uint32_t ms)   /* (tests call i
 {
     int st = LP.state, flash = (int)(ms / 125u & 1u);
     switch (st) {
-    case LOOP_REC: light_lv(0, flash ? 2 : 1, FSC_BLUE); light_lv(1, 0, FSC_YELLOW); break;
+    case LOOP_REC: case LOOP_ARM: light_lv(0, flash ? 2 : 1, FSC_BLUE); light_lv(1, 0, FSC_YELLOW); break;   /* (build 140) */
     case LOOP_PLAY: light_lv(0, 1, FSC_WHITE); light_lv(1, 2, FSC_YELLOW); break;
     case LOOP_DUB: light_lv(0, 2, FSC_WHITE); light_lv(1, 2, FSC_YELLOW); break;
     case LOOP_STOP: light_lv(0, 1, FSC_YELLOW); light_lv(1, 1, FSC_YELLOW); break;
@@ -76,7 +76,7 @@ static int fs_colour(int side)                             /* the colour of a si
     if (s_fs_colmode > 0.5f) return FSC_YELLOW;            /* Colours: Yellow (as before) */
     if (by_state()) {                                      /* Looper lights: By state: rec blue, play yellow, dub white */
         if (LP.state == LOOP_DUB) return FSC_WHITE;
-        return side ? FSC_YELLOW : LP.state == LOOP_REC ? FSC_BLUE : sidx(&s_fsc[3]);
+        return side ? FSC_YELLOW : LP.state == LOOP_REC || LP.state == LOOP_ARM ? FSC_BLUE : sidx(&s_fsc[3]);
     }
     return sidx(&s_fsc[sidx(&s_fs_mode) & 3]);
 }

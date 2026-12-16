@@ -30,6 +30,19 @@ int nam_channels(void);
 int nam_layers(void);
 uint32_t nam_ring_floats(void);   /* history memory in use */
 
+/* build 139: an engine per Amp (the functions above are engine 0's). Engine 1, the second Amp, has its memory in
+ * OCRAM (slower than engine 0's DTCM). Each engine's calls as above; different engines may run at the same time
+ * (the main loop loading one while the audio runs another). */
+#define NAM_ENGINES 2
+int nam_load_at(int e, const void *blob, size_t len);
+void nam_reset_at(int e);
+void nam_clear_at(int e);
+uint32_t nam_rf_at(int e);
+float *nam_spare_at(int e, uint32_t *nfloats);
+void nam_unload_at(int e);
+void nam_process_at(int e, const float *in, float *out, int n);
+int nam_loaded_at(int e);
+
 #ifdef __cplusplus
 }
 #endif

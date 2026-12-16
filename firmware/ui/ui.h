@@ -72,8 +72,8 @@ struct ui_block {
     uint8_t panel;            /* v52: a status panel under the header card (as the curve: then 3 rows show): UI_PANEL_* */
     uint8_t kind;             /* v58: 1 + the block it is a copy of (theme colour, module button); 0: itself */
 };
-#define UI_MAXB 19               /* v58: blocks the UI can hold (the eight, then the extra copies; v60e: + the Wah;
-                                    build 83: + the Split) */
+#define UI_MAXB 21               /* v58: blocks the UI can hold (the eight, then the extra copies; v60e: + the Wah;
+                                    build 83: + the Split; build 139: + the second Amp and Cab) */
 enum { UI_PANEL_NONE, UI_PANEL_LOOPER, UI_PANEL_DRUMS };   /* v52: drawn from ui_set_looper / ui_set_drums */
 
 void ui_init(const struct ui_block *blocks, int n);   /* n <= UI_MAXB; the first 8 are the module buttons' blocks */
@@ -224,7 +224,9 @@ void ui_set_scene_go(void (*go)(int c));
 /* v45: the looper, for the footswitch bar: state 0 empty, 1 recording, 2 playing, 3 overdubbing, 4 stopped; after_dub:
  * a recording goes on as an overdub; pos: where it plays, 0..255 of the loop; secs: recorded so far / the loop's length.
  * v52, for the Looper page: max: the longest loop (s); tenths: secs to 0.1 s */
-struct ui_looper { uint8_t state, after_dub, pos; uint16_t secs, max, tenths; };
+/* build 140: state 5 = armed; peak: the loop's peaks (npeak of them, 0..255; NULL: none), peak_gen: they changed;
+ * flags: 1 reverse, 2 half speed, 4 stopping */
+struct ui_looper { uint8_t state, after_dub, pos; uint16_t secs, max, tenths; const uint8_t *peak; uint16_t npeak, peak_gen; uint8_t flags; };
 void ui_set_looper(const struct ui_looper *l);
 /* v51: the drum machine, for the status bar: run = playing; beat: the step playing is 1 the bar's first beat, 2 another
  * beat, 0 between; bpm its tempo. v52, for the Drums page's grid: pattern pat (steps of it, per_beat a beat), now: the

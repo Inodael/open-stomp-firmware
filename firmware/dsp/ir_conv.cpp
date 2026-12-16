@@ -20,18 +20,33 @@ const float tw_im[32] = {0.0f, -0.0980171403f, -0.195090322f, -0.290284677f, -0.
     -0.634393284f, -0.555570233f, -0.471396737f, -0.382683432f, -0.290284677f, -0.195090322f,
     -0.0980171403f};
 
-/* the Cab: P = PMAX, in DTCM */
+/* the Cab: P = PMAX, in DTCM; build 139: the second Cab's (engine 1) in OCRAM */
 float Hr[PC_BINS][PMAX], Hi[PC_BINS][PMAX];
 float Xr[PC_BINS][PMAX], Xi[PC_BINS][PMAX];
 float frame[N];
-PConv cab = {&Hr[0][0], &Hi[0][0], &Xr[0][0], &Xi[0][0], frame, PMAX, 0, 0, 0, 0};
-int loaded;
-uint32_t length, skip;                   /* skip: leading silence dropped at load */
-/* v73: the Cab's Length (ir_set_len): the last partition in use is faded out over its 32 samples (a half cosine), its
- * own samples kept in bk to undo it (faded: its index, -1 none) */
-uint32_t want_len;
-int faded = -1;
-float bk[IR_BLOCK];
+__attribute__((section(".ocram.cab1"), aligned(8))) float mem1[4 * PC_BINS * PMAX + N];
+struct CabE {
+    PConv cab;
+    int loaded;
+    uint32_t length, skip;                   /* skip: leading silence dropped at load */
+    /* v73: the Cab's Length (ir_set_len): the last partition in use is faded out over its 32 samples (a half cosine),
+     * its own samples kept in bk to undo it (faded: its index, -1 none) */
+    uint32_t want_len;
+    int faded;
+    float bk[IR_BLOCK];
+};
+CabE ce_[IR_ENGINES];                    /* (zero-initialized, not in .data: C() gives each its memory) */
+CabE &C(int e)
+{
+    CabE &c = ce_[e];
+    if (!c.cab.Hr) {
+        float *m = mem1;
+        if (e) c.cab = {m, m + PC_BINS * PMAX, m + 2 * PC_BINS * PMAX, m + 3 * PC_BINS * PMAX, m + 4 * PC_BINS * PMAX, PMAX, 0, 0, 0, 0};
+        else c.cab = {&Hr[0][0], &Hi[0][0], &Xr[0][0], &Xi[0][0], frame, PMAX, 0, 0, 0, 0};
+        c.faded = -1;
+    }
+    return c;
+}
 
 inline unsigned rev6(unsigned i)
 {
@@ -143,36 +158,37 @@ void PConv::process(const float *in, float *out, int n)
 
 /* ---- the Cab -------------------------------------------------------------------------------- */
 namespace {
-void unfade()
+void unfade(CabE &c)
 {
-    if (faded < 0) return;
-    cab.set_part(faded, bk);
-    faded = -1;
+    if (c.faded < 0) return;
+    c.cab.set_part(c.faded, c.bk);
+    c.faded = -1;
 }
-void fade(int k)                                         /* partition k fades out over its 32 samples (its own in bk) */
+void fade(CabE &c, int k)                                /* partition k fades out over its 32 samples (its own in bk) */
 {
     float x[IR_BLOCK];
-    cab.get_part(k, bk);
-    for (int i = 0; i < IR_BLOCK; i++) x[i] = bk[i] * (0.5f + 0.5f * tw_re[i]);   /* cos(pi i / 32) */
-    cab.set_part(k, x);
-    faded = k;
+    c.cab.get_part(k, c.bk);
+    for (int i = 0; i < IR_BLOCK; i++) x[i] = c.bk[i] * (0.5f + 0.5f * tw_re[i]);   /* cos(pi i / 32) */
+    c.cab.set_part(k, x);
+    c.faded = k;
 }
 /* the Length: partitions in use, the last faded out (main loop; the audio meanwhile may use a half-changed partition
  * for a block: the IR's tail, not heard) */
-void apply_len()
+void apply_len(CabE &c)
 {
-    int lp = want_len ? (int)((want_len + IR_BLOCK - 1) / IR_BLOCK) : cab.parts;
+    PConv &cab = c.cab;
+    int lp = c.want_len ? (int)((c.want_len + IR_BLOCK - 1) / IR_BLOCK) : cab.parts;
     if (lp > cab.parts) lp = cab.parts;
     if (lp < 1) lp = 1;
-    if (lp == cab.lim && (lp == cab.parts) == (faded < 0)) return;
+    if (lp == cab.lim && (lp == cab.parts) == (c.faded < 0)) return;
     if (lp < cab.lim) {                                  /* shorter: fade the new last one, then stop using the rest */
-        unfade();
-        if (lp < cab.parts) fade(lp - 1);
+        unfade(c);
+        if (lp < cab.parts) fade(c, lp - 1);
         cab.lim = lp;
     } else {                                             /* longer: use them, then fade the new last one */
         cab.lim = lp;
-        unfade();
-        if (lp < cab.parts) fade(lp - 1);
+        unfade(c);
+        if (lp < cab.parts) fade(c, lp - 1);
     }
 }
 }  // namespace
@@ -192,13 +208,16 @@ extern "C" int ir_validate(const void *blob, size_t len)
     return 0;
 }
 
-extern "C" int ir_load(const void *blob, size_t len)
+extern "C" int ir_load_at(int en, const void *blob, size_t len)
 {
     int e = ir_validate(blob, len);
     if (e) return e;
+    if (en < 0 || en >= IR_ENGINES) return -5;
+    CabE &c = C(en);
+    PConv &cab = c.cab;
     const uint8_t *p = (const uint8_t *)blob;
-    loaded = 0;
-    length = rd32(p + 8);
+    c.loaded = 0;
+    uint32_t length = rd32(p + 8), skip;
     /* Silence before the impulse (mic distance left in, padding) only delays the sound: start 2 samples before the
      * first one within 40 dB of the peak (v38; tools/ir2os.py trims new files the same way) */
     auto mag = [p](uint32_t i) { float v = rdf(p + 16 + 4 * i); return v < 0 ? -v : v; };
@@ -208,6 +227,7 @@ extern "C" int ir_load(const void *blob, size_t len)
     while (on < length && mag(on) < peak * 0.01f) on++;
     skip = on > 2 ? on - 2 : 0;
     length -= skip;
+    c.skip = skip; c.length = length;
     p += 4 * skip;                                       /* (sample s is now at p + 16 + 4 s) */
     cab.parts = (int)((length + IR_BLOCK - 1) / IR_BLOCK);
     float x[IR_BLOCK];
@@ -219,28 +239,39 @@ extern "C" int ir_load(const void *blob, size_t len)
         cab.set_part(k, x);
     }
     cab.lim = cab.parts;
-    faded = -1;
-    apply_len();
-    ir_reset();
-    loaded = 1;
+    c.faded = -1;
+    apply_len(c);
+    cab.reset();
+    c.loaded = 1;
     return 0;
 }
 
 /* Cheap enough for the audio interrupt: the ring is not cleared, only entries written since are used. */
-extern "C" void ir_reset(void) { cab.reset(); }
+extern "C" void ir_reset_at(int en) { C(en).cab.reset(); }
+extern "C" void ir_unload_at(int en) { C(en).loaded = 0; }
+extern "C" int ir_loaded_at(int en) { return C(en).loaded; }
+extern "C" uint32_t ir_length_at(int en) { return C(en).loaded ? C(en).length : 0; }
+extern "C" uint32_t ir_skipped_at(int en) { return C(en).loaded ? C(en).skip : 0; }
+extern "C" void ir_set_len_at(int en, uint32_t n) { CabE &c = C(en); c.want_len = n; if (c.loaded) apply_len(c); }
+extern "C" uint32_t ir_used_at(int en) { return C(en).loaded ? (uint32_t)C(en).cab.lim * IR_BLOCK : 0; }
 
-extern "C" void ir_unload(void) { loaded = 0; }
-extern "C" int ir_loaded(void) { return loaded; }
-extern "C" uint32_t ir_length(void) { return loaded ? length : 0; }
-extern "C" uint32_t ir_skipped(void) { return loaded ? skip : 0; }
-extern "C" void ir_set_len(uint32_t n) { want_len = n; if (loaded) apply_len(); }
-extern "C" uint32_t ir_used(void) { return loaded ? (uint32_t)cab.lim * IR_BLOCK : 0; }
-
-extern "C" void ir_process(const float *in, float *out, int n)
+extern "C" void ir_process_at(int en, const float *in, float *out, int n)
 {
-    if (!loaded) {
+    CabE &c = C(en);
+    if (!c.loaded) {
         if (out != in) for (int i = 0; i < n; i++) out[i] = in[i];
         return;
     }
-    cab.process(in, out, n);
+    c.cab.process(in, out, n);
 }
+
+/* engine 0: the first Cab (the API before build 139) */
+extern "C" int ir_load(const void *blob, size_t len) { return ir_load_at(0, blob, len); }
+extern "C" void ir_reset(void) { ir_reset_at(0); }
+extern "C" void ir_unload(void) { ir_unload_at(0); }
+extern "C" int ir_loaded(void) { return ir_loaded_at(0); }
+extern "C" uint32_t ir_length(void) { return ir_length_at(0); }
+extern "C" uint32_t ir_skipped(void) { return ir_skipped_at(0); }
+extern "C" void ir_set_len(uint32_t n) { ir_set_len_at(0, n); }
+extern "C" uint32_t ir_used(void) { return ir_used_at(0); }
+extern "C" void ir_process(const float *in, float *out, int n) { ir_process_at(0, in, out, n); }

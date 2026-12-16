@@ -163,6 +163,32 @@ static void step_start(struct drums *D)                    /* the step at D->ste
     D->t += step_len(P, D->bpm, s);
 }
 
+static const struct pattern *pat_of(const struct drums *D)
+{
+    int pi = D->pat;
+    return &pats[pi < 0 || pi >= NPATS ? 0 : pi];
+}
+uint32_t drums_bar_len(const struct drums *D)
+{
+    const struct pattern *P = pat_of(D);
+    float s = 0.0f;
+    for (uint32_t k = 0; k < (uint32_t)P->per_beat * 4u; k++) s += step_len(P, D->bpm, k);
+    return (uint32_t)(s + 0.5f);
+}
+uint32_t drums_to_bar(const struct drums *D)
+{
+    if (!D->run) return 0;
+    const struct pattern *P = pat_of(D);
+    uint32_t spb = (uint32_t)P->per_beat * 4u;
+    if (D->steps == 0) return 0;                           /* (none begun yet: the first, a bar, begins next) */
+    uint32_t cur = (D->steps - 1u) % spb;
+    float t = D->t;
+    for (uint32_t j = 0; cur + 1u + j < spb; j++) t += step_len(P, D->bpm, D->step + j);   /* (steps start on t <= 0) */
+    if (t <= 0.0f) return 0;
+    uint32_t k = (uint32_t)t;
+    return (float)k < t ? k + 1u : k;
+}
+
 void drums_process(struct drums *D, float *out, int n)
 {
     int c = D->cmd;

@@ -89,7 +89,7 @@ static volatile float od_k[10][4] = {
     {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}, {.5f, .5f, .5f, .5f}};
 static volatile float amp_on = 1, amp_in = 0, amp_out = 0, amp_model = 0;
 static volatile float amp_mode = 0, cab_len = 0;           /* v73: the Amp's Native / Light, the Cab's Length (index) */
-static float amp_norm_db;                              /* level match from the model's loudness */
+static float amp_norm_db, amp2_norm_db;                /* level match from the model's loudness (build 139: each Amp's) */
 
 static volatile float cab_on = 1, cab_ir = 0, cab_level = 0, cab_lcut = EQ_LCUT_OFF, cab_hcut = EQ_HCUT_OFF;   /* (cuts: v39) */
 /* EQ: the type (dsp/eq_design.h) and each type's knobs, kept per type. eq_par = Parametric, whose bass / mid / mid Hz /
@@ -128,10 +128,13 @@ static volatile float rev_kv[5][4] = {{0.5f, 0.6f, 0.3f}, {0.5f, 20, 0.5f, 0.35f
 #define M_COUNT  (M_USB + 1)
 #define OCRAM_BUF __attribute__((section(".ocram"), aligned(4)))   /* not hot: keep DTCM for DSP (zeroed at start since
                                                                      build 109, like .bss) */
-static uint8_t rx_buf[UPLOAD_MAX] OCRAM_BUF;             /* uploads; also slot loads */
-static uint8_t usb_nam_image[NAM_IMAGE_MAX] OCRAM_BUF;
-static uint8_t usb_ir_image[IR_IMAGE_MAX] OCRAM_BUF;
-static struct { int active; uint32_t len, got, crc, last_ms; int ble; uint32_t dw; int fx; } up;   /* fx: v77 fxput */   /* ble: the data comes through the tunnel (v48); dw: v67 datawrite, its offset + 1 */
+/* build 139: the main loop's upload buffers in SDRAM (cached; not zeroed: written before they are read), to leave
+ * OCRAM for the second Amp's and Cab's engines */
+#define SDRAM_BUF __attribute__((section(".sdram.buf"), aligned(8)))
+static uint8_t rx_buf[UPLOAD_MAX] SDRAM_BUF;             /* uploads; also slot loads */
+static uint8_t usb_nam_image[NAM_IMAGE_MAX] SDRAM_BUF;
+static uint8_t usb_ir_image[IR_IMAGE_MAX] SDRAM_BUF;
+static struct { int active; uint32_t len, got, crc, last_ms; int ble; uint32_t dw; int fx; int keep; uint32_t lw; } up;   /* lw: build 140 loopwrite, its offset + 1 */   /* fx: v77 fxput; keep: build 139 'upload .. keep' */   /* ble: the data comes through the tunnel (v48); dw: v67 datawrite, its offset + 1 */
 static int data_restored;                                 /* v67: after a datawrite: settings are no longer saved (restart) */
 static int out_ble;                                         /* v48: the command running came through the tunnel */
 /* v49b: the status line over Bluetooth: only the fields that changed since the last one sent ("t=" always). The Manager
@@ -285,6 +288,11 @@ struct picker {
     int8_t gof[M_COUNT];                                  /* each entry's model (-1: empty) */
     int8_t ghead[M_COUNT];                                /* each model's first entry */
     int ng, g_seen, v_seen;
+    /* build 139: the second Amp's / Cab's picker: its engine (1), and the first's picker, whose slot list and USB entry
+     * it shares (copied in by pk_update); it loads only while its block is in the chain (inst) */
+    int eng;
+    struct picker *main;
+    int inst;
 };
 static struct slot_info nam_slots[SLOT_COUNT] OCRAM_BUF, ir_slots[SLOT_COUNT] OCRAM_BUF;
 static volatile float amp_grp, amp_var, cab_grp, cab_var;   /* (UI only: not preset keys) */
@@ -292,6 +300,14 @@ static struct picker pk_nam = {.kind = SLOT_KIND_NAM, .sel = &amp_model, .gsel =
                                .usb_cap = NAM_IMAGE_MAX, .usb_label = "USB (empty)", .slot = nam_slots, .loaded = -1};
 static struct picker pk_ir = {.kind = SLOT_KIND_IR, .sel = &cab_ir, .gsel = &cab_grp, .vsel = &cab_var, .usb_image = usb_ir_image,
                               .usb_cap = IR_IMAGE_MAX, .usb_label = "USB (empty)", .slot = ir_slots, .loaded = -1};
+static volatile float x_type[DSP_NX], xk[DSP_NX][DSP_XK];   /* (v58's copies' values, below) */
+static volatile float amp2_grp, amp2_var, cab2_grp, cab2_var;
+static struct picker pk_nam2 = {.kind = SLOT_KIND_NAM, .sel = &x_type[DSP_AMP2], .gsel = &amp2_grp, .vsel = &amp2_var,
+                                .usb_image = usb_nam_image, .usb_cap = NAM_IMAGE_MAX, .usb_label = "USB (empty)",
+                                .slot = nam_slots, .loaded = -1, .eng = 1, .main = &pk_nam, .inst = DSP_X0 + DSP_AMP2};
+static struct picker pk_ir2 = {.kind = SLOT_KIND_IR, .sel = &x_type[DSP_CAB2], .gsel = &cab2_grp, .vsel = &cab2_var,
+                               .usb_image = usb_ir_image, .usb_cap = IR_IMAGE_MAX, .usb_label = "USB (empty)",
+                               .slot = ir_slots, .loaded = -1, .eng = 1, .main = &pk_ir, .inst = DSP_X0 + DSP_CAB2};
 static struct picker *last_upload = &pk_nam;              /* what "save N" stores */
 
 static void scan_slots(struct picker *pk)
@@ -366,7 +382,8 @@ __attribute__((noipa)) static const char *cab_len_ui_label(int i)
 /* What the DSP runs (dsp_params.amp_light): the Mode, when Light data is loaded. Going back to Native after it sat idle
  * (the crossfade at Light) warms it first, as a load does; Light starts from silence by itself. Every main-loop pass,
  * and with the DSP paused after a load. */
-static volatile float amp_light_run;
+static volatile float amp_light_run, amp2_light_run;
+static uint32_t cab_len_of(float v) { int l = (int)(v + 0.5f); return cab_len_n[l < 0 ? 0 : l >= CAB_LENS ? CAB_LENS - 1 : l]; }
 __attribute__((noipa)) static void amp_sync(void)
 {
     float want = amp_mode > 0.5f && light_loaded() ? 1.0f : 0.0f;
@@ -374,17 +391,23 @@ __attribute__((noipa)) static void amp_sync(void)
         if (want < 0.5f && dsp_amp_light() >= 1.0f) nam_reset();   /* (Native is idle: the audio doesn't run it) */
         amp_light_run = want;
     }
-    int l = (int)(cab_len + 0.5f);
-    ir_set_len(cab_len_n[l < 0 ? 0 : l >= CAB_LENS ? CAB_LENS - 1 : l]);
+    ir_set_len(cab_len_of(cab_len));
+    want = xk[DSP_AMP2][2] > 0.5f && light_loaded_at(1) ? 1.0f : 0.0f;   /* build 139: the second Amp and Cab */
+    if (want != amp2_light_run) {
+        if (want < 0.5f && dsp_amp_light_at(1) >= 1.0f) nam_reset_at(1);
+        amp2_light_run = want;
+    }
+    ir_set_len_at(1, cab_len_of(xk[DSP_CAB2][3]));
 }
-/* v73: the Light data of NAM slot i (its last 4 KB: dsp/nam_light.h), if it was made for the model there */
-static void light_try(int i)
+/* v73: the Light data of NAM slot i (its last 4 KB: dsp/nam_light.h), if it was made for the model there; build 139:
+ * into NAM engine e */
+static void light_try(int e, int i)
 {
     uint32_t off = slot_offset(SLOT_KIND_NAM, i);
     if (!off || flash_read(off + LIGHT_OFF, rx_buf, LIGHT_MAX)) return;
     uint32_t n = rd32le(rx_buf + 8);
     if (rx_buf[0] != 'O' || n < 16 || n > LIGHT_MAX || crc32_image(rx_buf + 16, n - 16, CRC_NO_SKIP) != rd32le(rx_buf + 12)) return;
-    light_load(rx_buf, n, pk_nam.slot[i].payload_crc);
+    light_load_at(e, rx_buf, n, pk_nam.slot[i].payload_crc);
 }
 
 /* First available entry from i stepping by dir, or -1. */
@@ -416,6 +439,11 @@ static int same_model(const struct picker *pk, int a, int b)
 }
 __attribute__((noipa)) static void pk_groups(struct picker *pk)   /* (every pass: 101 entries, cheap; tests call it) */
 {
+    if (pk->main) {                                       /* build 139: the second Amp's / Cab's: the first's list */
+        const struct picker *m = pk->main;
+        pk->usb_len = m->usb_len; pk->usb_gen = m->usb_gen; pk->usb_loud = m->usb_loud; pk->slot_gen = m->slot_gen;
+        for (int i = 0; i < (int)sizeof pk->usb_label; i++) pk->usb_label[i] = m->usb_label[i];
+    }
     pk->ng = 0;
     for (int e = 0; e < M_COUNT; e++) {
         pk->gof[e] = -1;
@@ -496,7 +524,9 @@ static volatile float p_map_own = -1;                       /* build 122 (#64): 
  * -1: not in the chain). Any values (USB, presets) are turned into an order by chain_normalize(); the DSP gets
  * chain_list. v58: chain_free 0 = the fixed chain (the eight, always all there, no copies), 1 = free (chain.h). */
 #define NINST DSP_INST
-static volatile float chain_pos[NINST] = {0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+static volatile float chain_pos[NINST] = {0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+#define AMP2_I (DSP_X0 + DSP_AMP2)                          /* build 139: the second Amp and Cab (free chains) */
+#define CAB2_I (DSP_X0 + DSP_CAB2)
 #define WAH_I (DSP_X0 + DSP_WAH)                            /* v60e: the Wah block's instance (fixed chain: first while -1) */
 static volatile float s_wah_fixed = 1;                      /* v60e: Settings > Chain > Wah in fixed chains (0: as before) */
 static volatile float s_tails = 0;                         /* build 88 (#1): Settings > Chain > Tails across presets:
@@ -506,9 +536,10 @@ static volatile int8_t chain_list[DSP_CHAIN] = {0, 1, 2, 3, 4, 5, 6, 7};
 static volatile int chain_len = DSP_BLOCKS;
 static const char *const chain_name[NINST] = {"gate", "drive", "amp", "cab", "eq", "mod", "delay", "rev",
                                               "drive2", "drive3", "eq2", "eq3", "mod2", "mod3", "delay2", "delay3", "rev2",
-                                              "wah", "split"};
+                                              "wah", "split", "amp2", "cab2"};
 /* build 83: the Split (free chains, one): its rows are the blocks with chain_row 1 (A) or 2 (B), right after it in
- * the order (chain_normalize puts them there: A, then B, each in its blocks' order); not the Gate, Amp, Cab. A row
+ * the order (chain_normalize puts them there: A, then B, each in its blocks' order); not the Gate (build 139: the
+ * Amps and Cabs can be in them). A row
  * that changed (row_was: the last pass) puts the block at that row's end, or right after the Merge. st_mono: a
  * stereo block plays mono (issue #8). Neither is per scene (the row is the chain's; Stereo / Mono changes how the
  * effect runs, which would jump mid-note). */
@@ -517,10 +548,12 @@ static const char *const chain_name[NINST] = {"gate", "drive", "amp", "cab", "eq
 static volatile float chain_row[NINST], st_mono[NINST];
 static float row_was[NINST];
 static volatile float s_out_stereo;                         /* (Settings > Audio > Output, below) */
-static int row_ok(int b) { int k = DSP_KIND(b); return b >= 0 && b < NINST && k != 0 && k != 2 && k != 3 && k != 9; }
+static int row_ok(int b) { int k = DSP_KIND(b); return b >= 0 && b < NINST && k != 0 && k != 9; }
 static int mono_ok(int b) { int k = DSP_KIND(b); return k == 1 || (k >= 5 && k <= 7); }
 /* v58: the extra copies' values (DSP_XKIND: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb): on, type, and that type's
- * controls in the main block's order (chain.h xslot; a delay: k[4] its time, k[5] its tap note) */
+ * controls in the main block's order (chain.h xslot; a delay: k[4] its time, k[5] its tap note). Build 139: the second
+ * Amp: type its model (as amp_model), k[0..2] input, output, engine (amp_in, amp_out, amp_mode); the second Cab: type
+ * its IR (as cab_ir), k[0..3] level, low cut, high cut, length (cab_level, cab_lcut, cab_hcut, cab_len). */
 static volatile float x_on[DSP_NX], x_type[DSP_NX], xk[DSP_NX][DSP_XK];
 static volatile float mk[4][OSFX_MAX_KNOBS];             /* v77: an installed module's knobs on the main OD/FX, Mod,
                                                               Delay, Reverb (its own units) */
@@ -577,15 +610,27 @@ static float s_tun, s_tun_g;                               /* interrupt: the cro
 /* ---- looper (v45, dsp/looper.h): two 14 MB int16 buffers in the SDRAM (app.ld .looper): 152 s of loop, one level of
  * undo. Before the effects (Settings > Looper > Position) it records the input and plays into the chain; after them it
  * records the chain's output without the master level (so the loop follows the knob) and plays at the master level. */
-#define LOOP_CAP 0x638000u                                 /* samples a buffer (12.4 MB: 135 s; v58: 2 MB went to the
+#define LOOP_CAP 0x637000u                                 /* samples a buffer (12.4 MB: 135 s; build 140: 4096 less: the ring; v58: 2 MB went to the
                                                               extra delays' lines; v75: the effect modules' RAM, 4 MB,
                                                               before it (fxmods.h), those lines in it) */
 #define LOOP_BK  0x10000u                                  /* an overdub's first 1.37 s, kept for its undo */
 __attribute__((section(".looper"))) static int16_t loop_mem[2][LOOP_CAP];
 __attribute__((section(".looper"))) static int16_t loop_bk[LOOP_BK];
+__attribute__((section(".looper"))) static int16_t loop_pre[LOOP_PRE];   /* build 140: the loop point's ring */
+static uint8_t loop_peak[240];                             /* build 140: the loop's waveform (looper_peaks) */
+static uint32_t loop_peak_at;
+static uint16_t loop_peak_gen;
+static uint32_t loop_load_len;                             /* build 140: loopload's samples (0: no load going on) */
 static struct looper LP;
 static OCRAM_BUF float loop_in[AUDIO_BLOCK_MAX], loop_out[AUDIO_BLOCK_MAX];   /* (DTCM is full: the stack margin) */
 static volatile float s_loop_pos = 0, s_loop_after = 0, s_loop_level = 0;
+/* build 140: Stop (Immediate, Fade out, End of loop), Sync to the drums, Record starts (On press, When you play),
+ * Overdub decay (loop_decay_tab), Undo (Several levels, Last layer only: as before); and, not saved: Half speed,
+ * Reverse */
+static volatile float s_loop_stop = 0, s_loop_sync = 0, s_loop_auto = 0, s_loop_decay = 0, s_loop_undo = 0;
+static volatile float s_loop_half = 0, s_loop_rev = 0;
+static const float loop_decay_tab[] = {1.0f, 0.891f, 0.794f, 0.708f, 0.501f};   /* Off, -1, -2, -3, -6 dB a lap */
+#define LOOP_THRESH 0.0316f                                /* Record starts: When you play: -30 dBFS */
 static volatile float s_dr_pat = 1, s_dr_bpm = 100, s_dr_level = -6, s_dr_tap = 1, s_dr_via = 0;   /* v51: Drums */
 /* v52: the button pairs open the Looper / Drums page (1; 0: they just switch, as v46 / v51); the pages' On / Off */
 static volatile float s_loop_page = 1, s_dr_page = 1, s_loop_on = 0, s_dr_run = 0;
@@ -635,6 +680,7 @@ static struct drums DR OCRAM_BUF;
 static OCRAM_BUF float dr_out[AUDIO_BLOCK_MAX];
 static volatile float dr_gain = 0.5f;
 static int dr_on;                                          /* the main loop's view: started (DR.run follows a block later) */
+static volatile int loop_dr_follow;                        /* build 140: Sync: the loop stopped the drums (its start: back) */
 /* v58: the overload guard (Settings > Chain): a block switched on (or added on) while the DSP load just measured, plus
  * what it costs, would pass OVL_LIMIT is kept off, and the main loop says which (chain.h). Costs: % of the block time
  * by kind and type, measured on the pedal (v59h, USB `prof`: each block's share of the worst block, so already on the
@@ -647,6 +693,9 @@ static int ovl_t(float v, int n) { int t = (int)(v + 0.5f); return t >= 0 && t <
  * DSP, on the high side), fxtypes.h tv_sync. Before (issue #34), an installed module was costed as its kind's first
  * factory type, so a heavy one passed the guard and the DSP could take nearly all of the CPU. */
 #define OVL_INSTR_PCT 2000.0f
+/* build 139: the second Amp and Cab run from OCRAM, not DTCM: their cost against the first's (measured on the pedal) */
+#define OVL_X_AMP 1.3f
+#define OVL_X_CAB 1.3f
 static volatile float ovl_mcost[NINST];
 static float ovl_cost(int inst)                            /* (the audio interrupt: its tables ITCM_RO) */
 {
@@ -661,10 +710,13 @@ static float ovl_cost(int inst)                            /* (the audio interru
     switch (DSP_KIND(inst)) {
     case 0: return 0.6f;
     case 1: return od[ovl_t(x < 0 ? od_type : tv, 10)] * (x < 0 ? 1.0f : 1.12f);
-    case 2: return amp_light_run > 0.5f ? 14.0f : 48.0f;   /* (the NAM engine runs every model's A2-Lite: one cost;
-                                                              v73: Light) */
-    case 3: { uint32_t u = ir_used(); return 6.0f + 14.0f * (float)(u ? u : IR_MAX) / (float)IR_MAX; }   /* (v73: its
-                                                              Length; none loaded: as full) */
+    case 2: return ((x < 0 ? amp_light_run : amp2_light_run) > 0.5f ? 14.0f : 48.0f) * (x < 0 ? 1.0f : OVL_X_AMP);
+                                                           /* (the NAM engine runs every model's A2-Lite: one cost;
+                                                              v73: Light; build 139: the second Amp, its memory in
+                                                              OCRAM) */
+    case 3: { uint32_t u = ir_used_at(x >= 0); return (6.0f + 14.0f * (float)(u ? u : IR_MAX) / (float)IR_MAX) *
+                                                      (x < 0 ? 1.0f : OVL_X_CAB); }   /* (v73: its Length; none
+                                                              loaded: as full; build 139: the second Cab) */
     case 4: return eq[ovl_t(x < 0 ? eq_type : tv, 3)] * (x < 0 ? 1.0f : 1.2f);
     case 5: return mod[ovl_t(x < 0 ? mod_type : tv, 9)] * (x < 0 ? 1.0f : 1.4f);
     case 6: return dly[ovl_t(x < 0 ? delay_type : tv, 5)] * (x < 0 ? 1.0f : 1.1f);
@@ -756,6 +808,8 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
             p.x[i].on = x_on[i]; p.x[i].type = x_type[i];
             for (int j = 0; j < DSP_XK; j++) p.x[i].k[j] = xk[i][j];
         }
+        p.x[DSP_AMP2].k[1] += amp2_norm_db;                /* build 139: the second Amp's level match and engine */
+        p.x[DSP_AMP2].k[2] = amp2_light_run;
         int t = (int)(od_type + 0.5f);
         if (t < 0 || t >= OD_TYPES) t = 0;
         for (int k = 0; k < 4; k++) p.od_k[k] = od_k[t][k];
@@ -810,6 +864,12 @@ static void proc(const float *in, float *out_l, float *out_r, int n)
     /* v51: the master knob; build 91: muted only while the tuner is open and muted (x1: its crossfade; before, g1 made
      * them silent all the time with Output while tuning: Mute) */
     DR.level = dr_gain * kn * (1.0f - x1 * (1.0f - tg));
+    if (LP.ev_irq) {                                       /* build 140: Sync to drums: they start with the loop's top */
+        uint32_t e = LP.ev_irq;                            /* and stop with it (here: on the sample) */
+        LP.ev_irq = 0;
+        if (s_loop_sync > 0.5f && dr_on) { if (e & LOOP_EV_STOP) DR.cmd = 2; else if (e & LOOP_EV_START) DR.cmd = 1; }
+        else if (s_loop_sync > 0.5f && (e & LOOP_EV_START) && loop_dr_follow) DR.cmd = 1;
+    }
     drums_process(&DR, dr_out, n);
     if (mo && g1 > 1e-3f) mtr_up(MTR_DRUMS, pk_of(dr_out, n, 0.0f) / g1);   /* (build 92: at their level, not the knob's) */
     const float *rl = rec_src == 1 ? dry : rec_tap, *rr = rec_src == 0 ? rec_tap : dry;   /* processed / dry / both */
@@ -1092,8 +1152,8 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     {"split", &x_on[DSP_SPLIT], 0, 1, 110}, {"split_lvl_a", &xk[DSP_SPLIT][0], -60, 12, 110},
     {"split_lvl_b", &xk[DSP_SPLIT][1], -60, 12, 110}, {"split_pan_a", &xk[DSP_SPLIT][2], -1, 1, 110},
     {"split_pan_b", &xk[DSP_SPLIT][3], -1, 1, 110},
-    /* build 83: a block's row (od 160 + b: shown while it and the Split are in the chain), Stereo / Mono (180 + b) */
-#define ROWK(n, b) {"row_" n, &chain_row[b], 0, 2, 160 + (b)}
+    /* build 83: a block's row (od 200 + b: shown while it and the Split are in the chain), Stereo / Mono (180 + b) */
+#define ROWK(n, b) {"row_" n, &chain_row[b], 0, 2, 200 + (b)}   /* (build 139: 200 + b, was 160) */
 #define MONOK(n, b) {"mono_" n, &st_mono[b], 0, 1, 180 + (b)}
     ROWK("drive", 1), ROWK("eq", 4), ROWK("mod", 5), ROWK("delay", 6), ROWK("rev", 7), ROWK("drive2", 8),
     ROWK("drive3", 9), ROWK("eq2", 10), ROWK("eq3", 11), ROWK("mod2", 12), ROWK("mod3", 13), ROWK("delay2", 14),
@@ -1126,6 +1186,17 @@ static const struct { const char *key; volatile float *v; float lo, hi; uint8_t 
     XKEY("rev2", 8, 4), XKEY("rev2", 8, 5), XKEY("rev2", 8, 6), XKEY("rev2", 8, 7),
     {"p_vol", &p_vol, -24, 12, 0},                         /* build 92 (#19): This preset (older presets: 0 dB) */
     {"map_own", &p_map_own, -1, 1, 0},                     /* build 122 (#64): Follow Global off */
+    /* build 139: the second Amp and Cab (od 100 + i: reported while in the chain); the Amps and Cabs in the Split's rows */
+    {"pos_amp2", &chain_pos[AMP2_I], -1, 11, 0}, {"pos_cab2", &chain_pos[CAB2_I], -1, 11, 0},
+    {"amp2", &x_on[DSP_AMP2], 0, 1, 100 + DSP_AMP2}, {"amp2_model", &x_type[DSP_AMP2], 0, M_COUNT - 1, 100 + DSP_AMP2},
+    {"amp2_in", &xk[DSP_AMP2][0], -24, 24, 100 + DSP_AMP2}, {"amp2_out", &xk[DSP_AMP2][1], -36, 12, 100 + DSP_AMP2},
+    {"amp2_mode", &xk[DSP_AMP2][2], 0, 1, 100 + DSP_AMP2},
+    {"cab2", &x_on[DSP_CAB2], 0, 1, 100 + DSP_CAB2}, {"cab2_ir", &x_type[DSP_CAB2], 0, M_COUNT - 1, 100 + DSP_CAB2},
+    {"cab2_level", &xk[DSP_CAB2][0], -24, 12, 100 + DSP_CAB2},
+    {"cab2_lcut", &xk[DSP_CAB2][1], EQ_LCUT_OFF, 1000, 100 + DSP_CAB2},
+    {"cab2_hcut", &xk[DSP_CAB2][2], 1000, EQ_HCUT_OFF, 100 + DSP_CAB2},
+    {"cab2_len", &xk[DSP_CAB2][3], 0, CAB_LENS - 1, 100 + DSP_CAB2},
+    ROWK("amp", 2), ROWK("cab", 3), ROWK("amp2", AMP2_I), ROWK("cab2", CAB2_I),
 };
 /* v77: a block's type: a factory index (as the key's range says) or an installed module's number (exact in a float) */
 static int type_key(unsigned k)
@@ -1133,7 +1204,7 @@ static int type_key(unsigned k)
     volatile float *v = keys[k].v;
     return v == &od_type || v == &mod_type || v == &delay_type || v == &rev_type ||
            (v >= &x_type[0] && v < &x_type[DSP_NX] && v != &x_type[2] && v != &x_type[3] && v != &x_type[DSP_WAH] &&
-            v != &x_type[DSP_SPLIT]);
+            v != &x_type[DSP_SPLIT] && v != &x_type[DSP_AMP2] && v != &x_type[DSP_CAB2]);
 }
 static float key_clamp(unsigned k, float v)               /* (NaN: its low end) */
 {
@@ -1217,10 +1288,15 @@ static unsigned p_gen(void) { return preset_gen; }
 #define SCENE_FULL UI_SAVE_SCENE_FULL                     /* p_save: more scene values than the record holds */
 static SDRAM_KEYS float sc_saved[SCENES][NKEYS], sc_live[SCENES][NKEYS];
 static int scene_cur, scene_vals, scene_pend = -1, scene_pend_src;
+/* a model or IR pick (a load each): not in scenes, nor a MIDI CC's target (build 139: the second Amp's, Cab's too) */
+static int pick_key(const volatile float *v)
+{
+    return v == &amp_model || v == &cab_ir || v == &x_type[DSP_AMP2] || v == &x_type[DSP_CAB2];
+}
 static int key_scened(unsigned k)                          /* a key that scenes can change */
 {
     volatile float *v = keys[k].v;
-    return v != &amp_model && v != &cab_ir && v != &chain_free && !(v >= &chain_pos[0] && v < &chain_pos[NINST])
+    return !pick_key(v) && v != &chain_free && !(v >= &chain_pos[0] && v < &chain_pos[NINST])
            && !(v >= &chain_row[0] && v < &chain_row[NINST]) && !(v >= &st_mono[0] && v < &st_mono[NINST])
            && v != &xk[DSP_WAH][0]                         /* (v60e: the Wah's position: the pedal's, not a scene's) */
            && v != &p_vol                                  /* (build 92: the preset's volume, the same in every scene) */
@@ -1569,6 +1645,10 @@ LABELS(lab_fs_mode, "Presets", "Scenes", "Stomp", "Looper")
 LABELS(lab_loop_pos, "After the effects", "Before the effects")
 LABELS(lab_loop_via, "EQ + Mod buttons", "Footswitch cycle", "Both")
 LABELS(lab_loop_after, "Play", "Overdub")
+LABELS(lab_loop_stop, "Immediate", "Fade out", "End of loop")   /* build 140 */
+LABELS(lab_loop_auto, "On press", "When you play")
+LABELS(lab_loop_decay, "Off", "1 dB a lap", "2 dB a lap", "3 dB a lap", "6 dB a lap")
+LABELS(lab_loop_undo, "Several levels", "Last layer only")
 LABELS(lab_both, "Next mode", "Tuner", "Nothing")
 LABELS(lab_tun_hold, "0.5 s", "0.8 s", "1.2 s")
 LABELS(lab_list_rows, "Press opens the list", "Hold opens the list")
@@ -1704,8 +1784,15 @@ static const struct ui_param p_looper[] = {
     {"After recording", &s_loop_after, 0, 1, 1, UI_LIST, 0, lab_loop_after},
     {"Footswitches", &s_loop_keep, 0, 1, 1, UI_LIST, 0, lab_loop_keep},   /* (build 104: from Settings > Looper) */
     {"Start on opening", &s_loop_start, 0, 1, 1, UI_ONOFF, 0, 0},
+    {"Stop", &s_loop_stop, 0, 2, 1, UI_LIST, 0, lab_loop_stop},   /* build 140 */
+    {"Record starts", &s_loop_auto, 0, 1, 1, UI_LIST, 0, lab_loop_auto},
+    {"Sync to drums", &s_loop_sync, 0, 1, 1, UI_ONOFF, 0, 0},
+    {"Overdub decay", &s_loop_decay, 0, 4, 1, UI_LIST, 0, lab_loop_decay},
+    {"Undo", &s_loop_undo, 0, 1, 1, UI_LIST, 0, lab_loop_undo},
+    {"Half speed", &s_loop_half, 0, 1, 1, UI_ONOFF, 0, 0},
+    {"Reverse", &s_loop_rev, 0, 1, 1, UI_ONOFF, 0, 0},
 };
-static const struct ui_block looper_page = {"Looper", &s_loop_on, p_looper, 5, RGB565(110, 220, 140), 0, 0, 0, UI_PANEL_LOOPER, 0};
+static const struct ui_block looper_page = {"Looper", &s_loop_on, p_looper, 12, RGB565(110, 220, 140), 0, 0, 0, UI_PANEL_LOOPER, 0};
 static const struct ui_param p_drums[] = {
     {"Pattern", &s_dr_pat, 0, DRUMS_PATTERNS - 1, 1, UI_LIST, 0, lab_dr_pat},
     {"Tempo", &s_dr_bpm, 40, 240, 1, UI_LIST, 0, lab_bpm},
@@ -2339,6 +2426,8 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
                {"pc" #i, &s_pb[i - 1][1], 0, 10370}, {"pj" #i, &s_pa[i - 1][0], 0, PA_FSMODE}, \
                {"pk" #i, &s_pa[i - 1][1], 0, PA_FSMODE}, {"pe" #i, &s_pe[i - 1], 0, 16383},
     PDK(1) PDK(2) PDK(3) PDK(4) PDK(5) PDK(6) PDK(7) PDK(8)   /* build 124 (#66): the pedals (pedals.h) */
+    {"loop_stop", &s_loop_stop, 0, 2}, {"loop_sync", &s_loop_sync, 0, 1}, {"loop_auto", &s_loop_auto, 0, 1},   /* build 140 */
+    {"loop_decay", &s_loop_decay, 0, 4}, {"loop_undo", &s_loop_undo, 0, 1},
 };
 
 /* theme colours: RGB888 <-> the panel's RGB565 */
@@ -2478,6 +2567,11 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
     db_follow(&s_rec_db, &t_rec, &rec_gain);
     db_follow(&s_loop_level, &t_loop, &loop_gain);
     LP.after_rec_dub = s_loop_after > 0.5f;
+    LP.stop_mode = sidx(&s_loop_stop);                     /* build 140 */
+    LP.fb = loop_decay_tab[sidx(&s_loop_decay) % 5];
+    LP.max_slots = s_loop_undo > 0.5f ? 2 : (int)LOOP_SLOTS;
+    LP.thresh = s_loop_auto > 0.5f ? LOOP_THRESH : 0.0f;
+    LP.rev = s_loop_rev > 0.5f; LP.half = s_loop_half > 0.5f;
     db_follow(&s_dr_level, &t_dr, &dr_gain);               /* v51: the drums */
     DR.pat = sidx(&s_dr_pat);
     /* one tempo, when Tempo follows tap: a tap (or MIDI clock) moves the Tempo setting; the setting moved (Settings,
@@ -3006,6 +3100,16 @@ __attribute__((noinline)) static const char *accept_datawrite(void)
     return 0;
 }
 
+/* build 140: loopwrite's bytes into the loop being loaded (loopload) */
+__attribute__((noinline)) static const char *accept_loopwrite(void)
+{
+    if (crc32_image(rx_buf, up.len, CRC_NO_SKIP) != up.crc) return "err loopwrite crc";
+    if (LP.state != LOOP_EMPTY || !loop_load_len) return "err loopwrite: no loopload";
+    uint8_t *d = (uint8_t *)LP.mem + 2u * (up.lw - 1u);
+    for (uint32_t i = 0; i < up.len; i++) d[i] = rx_buf[i];
+    return "ok loopwrite";
+}
+
 /* v77: install a received module (fxput); the reply into b, returns its end */
 __attribute__((noinline)) static char *accept_fxput(char *b)
 {
@@ -3043,7 +3147,7 @@ __attribute__((noinline)) static const char *accept_upload(void)
     for (int i = 0; i < 47 && h[24 + i]; i++) *o++ = (char)h[24 + i];
     *o = 0;
     last_upload = pk;
-    *pk->sel = (float)M_USB;                              /* select it; the main loop loads it */
+    if (!up.keep) *pk->sel = (float)M_USB;                /* select it; the main loop loads it (build 139: not for 'keep') */
     return 0;
 }
 
@@ -3052,6 +3156,9 @@ __attribute__((noinline)) static const char *accept_upload(void)
 __attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tests call it) */
 {
     if (up.active) return;                                /* rx_buf is busy */
+    int en = pk->eng;
+    if (pk->main && !(chain_pos[pk->inst] >= -0.5f)) return;   /* build 139: the second Amp / Cab out of the chain:
+                                                              it loads when it comes in */
     int want = (int)(*pk->sel + 0.5f);
     if (want < 0) want = 0;
     if (want >= M_COUNT) want = M_COUNT - 1;
@@ -3065,7 +3172,7 @@ __attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tes
     if (want < 0) {
         if (pk->loaded >= 0) {                            /* last one deleted: pass through */
             audio_dsp_pause(1);
-            if (nam) nam_unload(); else ir_unload();
+            if (nam) nam_unload_at(en); else ir_unload_at(en);
             pk->loaded = -1; pk->err = 0; pk->name[0] = 0;
             if (!preset_hold) audio_dsp_pause(0);
         }
@@ -3088,11 +3195,11 @@ __attribute__((noipa)) static void pk_update(struct picker *pk)   /* (noipa: tes
         blob = pk->usb_image + SLOT_HDR; name = pk->usb_label + 5; loud = pk->usb_loud;
         pk->usb_gen_loaded = pk->usb_gen;
     }
-    if (nam) light_unload();                              /* (v73: its memory is after the model's) */
-    pk->err = n <= 0 ? -100 : nam ? nam_load(blob, (uint32_t)n) : ir_load(blob, (uint32_t)n);
-    if (pk->err) { if (nam) nam_unload(); else ir_unload(); }
-    if (nam) amp_norm_db = NAM_TARGET_LOUDNESS - loud;
-    if (nam && !pk->err && want < M_USB) light_try(want);   /* (rx_buf is free again: the model is in place) */
+    if (nam) light_unload_at(en);                         /* (v73: its memory is after the model's) */
+    pk->err = n <= 0 ? -100 : nam ? nam_load_at(en, blob, (uint32_t)n) : ir_load_at(en, blob, (uint32_t)n);
+    if (pk->err) { if (nam) nam_unload_at(en); else ir_unload_at(en); }
+    if (nam) *(en ? &amp2_norm_db : &amp_norm_db) = NAM_TARGET_LOUDNESS - loud;
+    if (nam && !pk->err && want < M_USB) light_try(en, want);   /* (rx_buf is free again: the model is in place) */
     if (nam) amp_sync();
     int k = 0;
     for (; k < 47 && name[k]; k++) pk->name[k] = name[k];
@@ -3277,7 +3384,7 @@ __attribute__((noipa)) static int fs_lit(int side, int blinking)   /* the footsw
     if (a == FS_PP) return fsm_lit(side);                  /* build 117: lit on the 2nd value */
     if (a == 2 + (int)NBLOCKS && tap_beat) return (main_ms - tap_last) % tap_beat < 90u;   /* tap: flashes the beat */
     if (a >= FS_SCENE_1 && a < FS_SCENE_1 + SCENES) return a - FS_SCENE_1 == scene_cur;    /* a scene: lit when in it */
-    if (a == FS_LOOP_A) return LP.state == LOOP_REC ? (int)(main_ms / 125u & 1u) : LP.state == LOOP_DUB;   /* rec: flashing */
+    if (a == FS_LOOP_A) return LP.state == LOOP_REC || LP.state == LOOP_ARM ? (int)(main_ms / 125u & 1u) : LP.state == LOOP_DUB;   /* rec: flashing */
     if (a == FS_LOOP_B) return LP.state == LOOP_PLAY || LP.state == LOOP_DUB;                /* the loop plays */
     return !blinking;                                      /* on; off briefly on a press */
 }
@@ -3383,6 +3490,7 @@ static void link_poll(uint32_t ms)                          /* USB / Bluetooth: 
         if (up.got == up.len) {
             char b[128], *o;
             if (up.fx) o = accept_fxput(b);
+            else if (up.lw) o = put(b, accept_loopwrite());   /* build 140 */
             else {
                 const char *err = up.dw ? accept_datawrite() : accept_upload();
                 o = put(b, err ? err : up.dw ? "ok datawrite" : "ok upload ");
@@ -3616,7 +3724,7 @@ int main(void)
     perf_apply();                                           /* (as saved) */
     fx_sandbox = fxmods_init();                             /* v75: the effect modules' sandbox (the MPU is set up) */
     if (audio_init()) { lcd_text(4, 100, "Audio clock did not lock", RGB565(255, 80, 60), 0, 2); lcd_flush_sync(); for (;;) { } }
-    looper_init(&LP, loop_mem[0], loop_mem[1], LOOP_CAP, loop_bk, LOOP_BK);
+    looper_init(&LP, &loop_mem[0][0], 2u * LOOP_CAP, loop_bk, LOOP_BK, loop_pre);   /* (build 140: one block) */
     drums_init(&DR);
     audio_set_processor2(proc);
     audio_set_watch(hang_watch);
@@ -3673,22 +3781,41 @@ int main(void)
         pk_rows_in(&pk_nam); pk_rows_in(&pk_ir);
         pk_update(&pk_nam);
         pk_update(&pk_ir);
+        pk_groups(&pk_nam2); pk_groups(&pk_ir2);           /* build 139: the second Amp's and Cab's (after the first's:
+                                                              they copy its list in) */
+        pk_rows_in(&pk_nam2); pk_rows_in(&pk_ir2);
+        pk_update(&pk_nam2);
+        pk_update(&pk_ir2);
         amp_sync();                                        /* v73: the Engine and Length (presets, scenes, USB, UI) */
         if (preset_hold) { preset_hold = 0; audio_dsp_pause(0); }   /* v76: a preset load: the model / IR are in */
         cab_len_rows();
         tv_poll();                                         /* v77: the effect blocks' Type rows (fxtypes.h) */
         dly_sync_poll();                                   /* build 86: the delays on Tempo */
         pk_rows_out(&pk_nam); pk_rows_out(&pk_ir);
+        pk_rows_out(&pk_nam2); pk_rows_out(&pk_ir2);
         if (preset_settle && !up.active) {                 /* the pickers have followed the preset */
             preset_settled();
         }
         ctl_feed();                                        /* changes from anywhere -> USB events, MIDI out */
         looper_poll(&LP, 65536);                           /* (stopped mid-overdub: finish the layer, a piece a pass) */
+        {                                                  /* build 140: the loop's events: the drums (Sync), the waveform */
+            uint32_t pm = irq_save(), e = LP.ev;
+            LP.ev = 0;
+            irq_restore(pm);
+            if (s_loop_sync > 0.5f) {                      /* (the interrupt started / stopped them on the sample) */
+                if ((e & LOOP_EV_STOP) && dr_on) { dr_on = 0; loop_dr_follow = 1; }
+                else if ((e & LOOP_EV_START) && loop_dr_follow) { dr_on = 1; loop_dr_follow = 0; }
+            } else loop_dr_follow = 0;
+            if (e) loop_peak_at = 0;
+            if (looper_peaks(&LP, loop_peak, (int)sizeof loop_peak, &loop_peak_at, 16384u)) loop_peak_gen++;
+        }
         {
             uint32_t lsm = LP.state == LOOP_REC ? LP.pos : LP.len;
             struct ui_looper ul = {(uint8_t)LP.state, (uint8_t)LP.after_rec_dub,
                                    (uint8_t)(LP.len ? (uint64_t)LP.pos * 255u / LP.len : 0u),
-                                   (uint16_t)(lsm / 48000u), (uint16_t)(LOOP_CAP / 48000u), (uint16_t)(lsm / 4800u)};
+                                   (uint16_t)(lsm / 48000u), (uint16_t)(LOOP_CAP / 48000u), (uint16_t)(lsm / 4800u),
+                                   loop_peak, (uint16_t)sizeof loop_peak, loop_peak_gen,   /* build 140 */
+                                   (uint8_t)(LP.rev | LP.half << 1 | (LP.stopping ? 4 : 0))};
             ui_set_looper(&ul);
             uint32_t st = DR.now, pb = (uint32_t)drums_per_beat(DR.pat);   /* v51: the drums, for the status bar */
             int dp = sidx(&s_dr_pat);                       /* v52: the Drums page's grid (the setting's pattern) */
@@ -3810,11 +3937,15 @@ int main(void)
             o = put(o, " bpm="); o = fmt_u(o, tap_beat ? (60000u + tap_beat / 2u) / tap_beat : 0u);
             o = put(o, " scene="); o = fmt_u(o, (uint32_t)scene_cur + 1);   /* v42 */
             {                                              /* v45 */
-                static const char *const ls[5] = {"empty", "rec", "play", "dub", "stop"};
-                o = put(o, " loop="); o = put(o, ls[LP.state % 5]);
+                static const char *const ls[6] = {"empty", "rec", "play", "dub", "stop", "arm"};   /* (build 140: arm) */
+                o = put(o, " loop="); o = put(o, ls[LP.state % 6]);
                 o = put(o, " loop_len_ms="); o = fmt_u(o, LP.len / 48u);
                 o = put(o, " loop_pos_ms="); o = fmt_u(o, LP.pos / 48u);
-                o = put(o, " loop_undo="); o = fmt_u(o, (uint32_t)(LP.can_undo | LP.can_redo << 1 | LP.layer << 2));
+                o = put(o, " loop_undo="); o = fmt_u(o, (uint32_t)((LP.can_undo > 0) | (LP.can_redo > 0) << 1 | LP.layer << 2));
+                /* build 140: the levels of undo / redo; reverse | half speed << 1 | stopping << 2; the waveform's count */
+                o = put(o, " loop_levels="); o = fmt_u(o, (uint32_t)LP.can_undo); *o++ = '/'; o = fmt_u(o, (uint32_t)LP.can_redo);
+                o = put(o, " loop_play="); o = fmt_u(o, (uint32_t)(LP.rev | LP.half << 1 | (LP.stopping ? 4 : 0)));
+                o = put(o, " loop_wave="); o = fmt_u(o, loop_peak_gen);
             }
             o = put(o, " drums="); o = fmt_u(o, (uint32_t)dr_on);   /* v51 */
             o = put(o, " cc="); o = fmt_u(o, (uint32_t)nccg); *o++ = '/'; o = fmt_u(o, (uint32_t)nccp);   /* v55 */
@@ -3835,8 +3966,8 @@ int main(void)
             static const uint8_t tbase[5] = {0, 20, 30, 50, 70};
             for (unsigned i = 0; i < NKEYS; i++) {
                 int g = keys[i].od, grp = g >= 70 ? 4 : g >= 50 ? 3 : g >= 30 ? 2 : g >= 20 ? 1 : 0;
-                if (g >= 180) { if (!inst_in(g - 180)) continue; }   /* build 83: Stereo / Mono */
-                else if (g >= 160) { if (!inst_in(g - 160) || !inst_in(SPLIT_I)) continue; }   /* a row */
+                if (g >= 200) { if (!inst_in(g - 200) || !inst_in(SPLIT_I)) continue; }   /* a row */
+                else if (g >= 180) { if (!inst_in(g - 180)) continue; }   /* build 83: Stereo / Mono */
                 else if (g >= 100) { if (!inst_in(DSP_BLOCKS + g - 100)) continue; }   /* v58: a copy out of the chain */
                 else if (g >= 90) { if (*tv_type[g - 90] < (float)OSFX_NUM_BASE) continue; }   /* v77 */
                 else if (g && g - tbase[grp] != tsel[grp]) continue;     /* other types' knobs */
@@ -3892,9 +4023,11 @@ int main(void)
                 o = put(o, " gpio2_20="); o = fmt_u(o, ps->gpio2_20);
                 o = put(o, " charge_usb="); o = fmt_u(o, set_charge_usb > 0.5f);
             }
-            for (int k = 0; k < 2; k++) {
-                const struct picker *pk = k ? &pk_ir : &pk_nam;
-                o = put(o, k ? " ir=" : " nam=");
+            for (int k = 0; k < 4; k++) {                  /* (build 139: nam2= / ir2=, the second Amp's / Cab's, while
+                                                              it is in the chain) */
+                const struct picker *pk = k == 1 ? &pk_ir : k == 2 ? &pk_nam2 : k == 3 ? &pk_ir2 : &pk_nam;
+                if (k >= 2 && !inst_in(pk->inst)) continue;
+                o = put(o, k == 1 ? " ir=" : k == 2 ? " nam2=" : k == 3 ? " ir2=" : " nam=");
                 if (pk->err) o = put(o, "LOADFAIL");
                 else if (pk->loaded < 0) o = put(o, "none");
                 else for (const char *q = pk->name; *q; q++) *o++ = *q == ' ' ? '_' : *q;   /* <= 47 */

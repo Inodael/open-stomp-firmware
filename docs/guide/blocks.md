@@ -208,10 +208,14 @@ name if the new model has it; otherwise the same place in the list.
 
 **Scenes** can change Input, Output, Engine and on/off, but not the model: it is the same in all four scenes.
 
-**In the chain.** One Amp per chain. A Fixed chain starts with it after OD/FX, before the Cab. MIDI CC 82 switches it.
+**In the chain.** Up to two Amps per chain (Free chains), each with its own model, Engine and levels: **Amp 1** and
+**Amp 2** on Home. They can go in a Split's rows. A Fixed chain has one, after OD/FX, before the Cab. MIDI CC 82
+switches the first.
 
-**Cost.** The Amp is by far the heaviest block: about half of the processor in Native NAM A2 Lite, about 14 % as a Fitted Filter. It is the
-first one the pedal switches off if the DSP overloads ([DSP load](dsp-load.md)).
+**Cost.** The Amp is by far the heaviest block: about half of the processor in Native NAM A2 Lite, about 14 % as a
+Fitted Filter. The second Amp runs from slower memory and costs about a third more, so two Native Amps don't fit;
+a Native Amp with a Fitted Filter one, or two Fitted Filters, do. The pedal won't switch on a block that would
+overload it. The Amp is the first one the pedal lightens or switches off if the DSP overloads ([DSP load](dsp-load.md)).
 
 </details>
 
@@ -264,10 +268,12 @@ only, apart from the EQ block.
 **Changing the IR** loads it from flash (a moment of silence). Scenes can't change the IR, but they can change the
 level, the cuts and the Length.
 
-**In the chain.** One Cab per chain, normally right after the Amp. Turn it off if you go into a real guitar cab.
-MIDI CC 83 switches it.
+**In the chain.** Up to two Cabs per chain (Free chains), each with its own IR, Length, level and cuts, normally each
+right after an Amp; they can go in a Split's rows. Turn a Cab off if you go into a real guitar cab. MIDI CC 83
+switches the first. The second Cab's Length row lists every length, whatever its IR's.
 
-**Cost.** About a fifth of the processor at Full; see Length above.
+**Cost.** About a fifth of the processor at Full; see Length above. The second Cab costs about a third more (slower
+memory).
 
 </details>
 

@@ -89,6 +89,28 @@ int slot_save(int kind, int i, const uint8_t *image, uint32_t len)
     return flash_same(off, image, len) ? 0 : -30;           /* read back and compare */
 }
 
+/* build 139: rename slot i in place. Only its first 4 KB sector is rewritten (read, the name changed, erased,
+ * programmed, compared): the payload past it and a NAM slot's fitted filter (its last sector) stay as they are. The
+ * name: printable ASCII (others become '?'), up to 47 characters. sec: a 4 KB buffer. */
+int slot_rename(int kind, int i, const char *name, uint8_t *sec)
+{
+    uint32_t off = slot_offset(kind, i);
+    struct slot_info si;
+    if (!off) return -1;
+    int r = flash_read(off, sec, 0x1000u);
+    if (r) return r;
+    if (!parse_header(kind, sec, &si)) return -2;            /* empty, or not a slot image */
+    int n = 0;
+    for (; n < 47 && name[n]; n++) sec[24 + n] = name[n] >= 32 && name[n] < 127 ? (uint8_t)name[n] : '?';
+    if (!n) return -5;
+    for (int k = n; k < 48; k++) sec[24 + k] = 0;
+    r = flash_erase_4k(off);
+    if (r) return r;
+    r = flash_program(off, sec, 0x1000u);
+    if (r) return r;
+    return flash_same(off, sec, 0x1000u) ? 0 : -30;
+}
+
 int slot_delete(int kind, int i)
 {
     uint32_t off = slot_offset(kind, i);

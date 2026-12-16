@@ -35,8 +35,9 @@ struct slot {
 static struct slot S[FXH_SLOTS];
 static uint32_t seq;
 static float fs_ = 48000.0f;
-static __attribute__((section(".ocram"), aligned(8))) uint8_t stage[STAGE];   /* (the file, read out of flash first:
-                                                              the copy into ITCM runs with interrupts off) */
+static __attribute__((section(".sdram.stage"), aligned(8))) uint8_t stage[STAGE];   /* (the file, read out of flash
+                                                              first: the copy into ITCM runs with interrupts off; build
+                                                              139: in SDRAM, to leave OCRAM for the second Amp, Cab) */
 volatile float fxmods_bpm = 120.0f;                        /* v77: the tempo modules get (tap tempo, MIDI clock) */
 volatile uint32_t fxmods_fails;                            /* how many times a module failed (the UI watches it) */
 volatile int fxmods_fail_slot = -1;

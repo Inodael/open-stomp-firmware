@@ -30,8 +30,9 @@ static int fsm_edited(void)
 static int fsm_keyok(int t)                                /* a preset's setting whose stored name fits a prefix */
 {
     if (t < 0 || t >= (int)NKEYS) return 0;
-    if (!cc_tok(t) && keys[t].v != &amp_model && keys[t].v != &cab_ir) return 0;   /* (build 119: the amp's model and the
-                                                              IR too: a load each, but a press is meant; not MIDI's) */
+    if (!cc_tok(t) && !pick_key(keys[t].v)) return 0;     /* (build 119: the amp's model and the IR too: a load each,
+                                                              but a press is meant; not MIDI's. Build 139: the second
+                                                              Amp's and Cab's too) */
     int n = 0;
     while (keys[t].key[n]) n++;
     return n <= PRESET_KEY - 2;
@@ -73,13 +74,22 @@ static const char *const fsm_say[4] = {"", "Select option, then FS", "Select 1st
 UI_COLD static void fsm_prompt(void) { if (fsm_step) { ui_message(fsm_say[fsm_step], ""); fsm_said = main_ms; } }
 static void fsm_poll(uint32_t ms) { if (fsm_step && ms - fsm_said >= 700u) fsm_prompt(); }   /* (kept up; every pass:
                                                               not UI_COLD) */
+/* the model / IR pickers (build 139: the second Amp's and Cab's too) */
+static const struct picker *const fsm_pk[4] = {&pk_nam, &pk_ir, &pk_nam2, &pk_ir2};
+static const struct picker *fsm_pick_of(volatile float *v)
+{
+    for (int i = 0; i < 4; i++) if (fsm_pk[i]->sel == v) return fsm_pk[i];
+    return 0;
+}
 /* build 119: a row that is a view of a setting (a Type row: its place in the list; Model / Variant, IR: the slot;
  * the Cab's Length) -> the setting itself, which a mapping stores and flips (the view follows it) */
 static volatile float *fsm_under(volatile float *v)
 {
     for (int i = 0; i < TV_N; i++) if (v == &tv_ui[i]) return tv_type[i];
-    if (v == pk_nam.gsel || v == pk_nam.vsel) return &amp_model;
-    if (v == pk_ir.gsel || v == pk_ir.vsel) return &cab_ir;
+    for (int i = 0; i < 4; i++) {
+        const struct picker *pk = fsm_pk[i];
+        if (v == pk->gsel || v == pk->vsel) return pk->sel;
+    }
     if (v == &cab_len_ui) return &cab_len;
     return v;
 }
@@ -92,11 +102,11 @@ static int fsm_key_of(volatile float *v) { for (unsigned k = 0; k < NKEYS; k++) 
 UI_COLD static void fsm_name(int t, char *name, char *val)  /* the setting as a block page shows it */
 {
     volatile float *v = keys[t].v;
-    if (v == &amp_model || v == &cab_ir) {                 /* (build 119: the slot's name: model and variant) */
-        const struct picker *pk = v == &amp_model ? &pk_nam : &pk_ir;
+    const struct picker *pk = fsm_pick_of(v);
+    if (pk) {                                              /* (build 119: the slot's name: model and variant) */
         int e = (int)(*v + 0.5f);
         const char *nm = e >= 0 && e < M_COUNT ? pk_entry_name(pk, e) : 0;
-        if (!nm || !nm[0]) nm = v == &amp_model ? "Amp model" : "Cab IR";
+        if (!nm || !nm[0]) nm = pk->kind == SLOT_KIND_NAM ? "Amp model" : "Cab IR";
         int q = 0;                                         /* (the footswitch bar fits it to its width) */
         while (nm[q] && q < 39) { name[q] = nm[q]; q++; }
         name[q] = 0;

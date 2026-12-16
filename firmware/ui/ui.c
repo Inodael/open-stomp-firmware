@@ -668,8 +668,9 @@ static int step_preset(int dir)                           /* the preset that foo
 /* v45: what a press of the looper's left (A) or right (B) footswitch does now */
 static const char *loop_label(int right)
 {
-    static const char *const la[5] = {"Record", "Play", "Overdub", "Play", "Play"}, *const lb[5] = {"Stop", "Stop", "Stop", "Stop", "Play"};
-    int st = LPU.state % 5;
+    static const char *const la[6] = {"Record", "Play", "Overdub", "Play", "Play", "Record"},
+                      *const lb[6] = {"Stop", "Stop", "Stop", "Stop", "Play", "Cancel"};   /* (build 140: armed) */
+    int st = LPU.state % 6;
     return right ? lb[st] : st == 1 && LPU.after_dub ? "Overdub" : la[st];
 }
 /* footswitch side s (0 left, 1 right): 0 = a preset (num, name), 1 = a block (name, *on), -1 = nothing to go to */
@@ -743,11 +744,11 @@ static void draw_bar(void)
     }
     if (PF.fs_mode) {                                      /* v43: the footswitches' mode, between their two jobs */
         static const char *const tag[5] = {"", "PRESETS", "SCENES", "STOMP", "LOOPER"};
-        static const char *const lst[5] = {"LOOPER", "REC ", "PLAY", "DUB", "STOPPED"};
+        static const char *const lst[6] = {"LOOPER", "REC ", "PLAY", "DUB", "STOPPED", "ARMED"};
         char tb[16];
         const char *tg = tag[PF.fs_mode % 5];
         if (PF.fs_mode == 4) {                             /* v45: the looper's state (recording: for how long) */
-            char *o = put(tb, lst[LPU.state % 5]);
+            char *o = put(tb, lst[LPU.state % 6]);
             if (LPU.state == 1) put(put_u(o, LPU.secs), " s");
             tg = tb;
         }
@@ -1031,7 +1032,8 @@ static uint32_t panel_hash(void)                           /* (v52: the curve's,
     if (has_curve(page)) return page_curve_hash();
     uint32_t h = hu(H0, (uint32_t)is_on(page) | (uint32_t)B[page].panel << 1);
     if (B[page].panel == UI_PANEL_LOOPER)
-        return hu(hu(h, (uint32_t)LPU.state | (uint32_t)LPU.after_dub << 4 | (uint32_t)LPU.pos << 8), (uint32_t)LPU.tenths | (uint32_t)LPU.max << 16);
+        return hu(hu(hu(h, (uint32_t)LPU.state | (uint32_t)LPU.after_dub << 4 | (uint32_t)LPU.pos << 8), (uint32_t)LPU.tenths | (uint32_t)LPU.max << 16),
+                  (uint32_t)LPU.peak_gen | (uint32_t)LPU.flags << 16);   /* (build 140: the waveform) */
     return hu(h, (uint32_t)DRU.run | (uint32_t)DRU.pat << 8 | (uint32_t)DRU.steps << 16 | (uint32_t)(DRU.run ? DRU.now : 0) << 24);
 }
 /* Home: the tile's setting line as a small curve */
@@ -1293,28 +1295,45 @@ static int row_y0(void) { return has_panel(page) ? CURVE_Y + CURVE_H + 4 : ROW_Y
 static int vis_rows(void) { return has_panel(page) ? 3 : VIS_ROWS; }
 
 /* ---- v52: the Looper and Drums pages' panels (in the curve's place) ------------------------------------------ */
-static const char *const loop_st[5] = {"Empty", "Recording", "Playing", "Overdubbing", "Stopped"};
+static const char *const loop_st[6] = {"Empty", "Recording", "Playing", "Overdubbing", "Stopped", "Armed"};
 static void tenths_s(char *o, unsigned t) { put(put_d1(o, (int)t), " s"); }
 static void draw_looper_panel(void)
 {
-    int b = page, on = is_on(b), st = LPU.state % 5, y = CURVE_Y;
-    uint16_t sc = st == 1 ? RED : st == 2 ? GREEN : st == 3 ? ACCENT : DIM;
+    int b = page, on = is_on(b), st = LPU.state % 6, y = CURVE_Y;
+    uint16_t sc = st == 1 || st == 5 ? RED : st == 2 ? GREEN : st == 3 ? ACCENT : DIM;
     lcd_fill(0, y, LCD_W, CURVE_H + 2, BG);
     rbox(6, y, LCD_W - 12, CURVE_H, 9, PANEL, BG);
     int cx = 24, cy = y + 17;                              /* the state's sign: a dot, a triangle, a square, a ring */
     if (st == 1 || st == 3) { dot(cx, cy, 6, sc, PANEL); if (st == 3) dot(cx, cy, 3, PANEL, sc); }
     else if (st == 2) for (int r = 0; r < 14; r++) { int d = r < 7 ? r : 13 - r; lcd_fill(cx - 5, cy - 7 + r, 2 * d + 1, 1, sc); }
     else if (st == 4) rbox(cx - 6, cy - 6, 12, 12, 2, sc, PANEL);
+    else if (st == 5) { dot(cx, cy, 6, sc, PANEL); dot(cx, cy, 4, PANEL, sc); }   /* (build 140: armed: a ring) */
     else { dot(cx, cy, 6, OFF, PANEL); dot(cx, cy, 4, PANEL, OFF); }
     text(38, y + 3, loop_st[st], st ? TEXT : DIM, PANEL, F_TITLE);
     char t[24];
-    if (st) { tenths_s(t, LPU.tenths); text_right(302, y + 9, t, st == 1 ? RED : TEXT, PANEL, F_BODY); }
+    if (st == 5) text_right(302, y + 11, "waits to record", DIM, PANEL, F_SMALL);
+    else if (st) {
+        char *o = t;
+        if (LPU.flags & 3) { o = put(o, LPU.flags & 1 ? "rev " : ""); o = put(o, LPU.flags & 2 ? "1/2 " : ""); }
+        tenths_s(o, LPU.tenths);
+        text_right(302, y + 9, t, st == 1 ? RED : TEXT, PANEL, F_BODY);
+    }
     else { char *o = put(t, "up to "); o = put_u(o, LPU.max); put(o, " s"); text_right(302, y + 11, t, DIM, PANEL, F_SMALL); }
     int bx = 18, bw = LCD_W - 36, by = y + 37;              /* where it plays (recording: how full it is) */
-    rbox(bx, by, bw, 6, 3, TRACK, PANEL);
-    int f = st == 1 ? (LPU.max ? (int)((uint32_t)bw * LPU.tenths / (10u * LPU.max)) : 0) : st ? bw * (LPU.pos + 1) / 256 : 0;
+    int f = st == 1 ? (LPU.max ? (int)((uint32_t)bw * LPU.tenths / (10u * LPU.max)) : 0) : st && st != 5 ? bw * (LPU.pos + 1) / 256 : 0;
     if (f > bw) f = bw;
-    if (f >= 6) rbox(bx, by, f, 6, 3, st == 1 ? RED : st == 4 ? DIM : bcol(b), TRACK);
+    if (LPU.peak && LPU.npeak && st >= 1 && st <= 4) {     /* build 140: the loop's waveform, the part played lit */
+        int mid = y + 39, hh = 6;
+        uint16_t lit = st == 1 ? RED : st == 4 ? DIM : bcol(b);
+        lcd_fill(bx, mid - hh, bw, 2 * hh + 1, PANEL);
+        for (int x = 0; x < bw; x++) {
+            int p = LPU.peak[(uint32_t)x * LPU.npeak / (uint32_t)bw], h = (p * hh + 127) / 255;
+            lcd_fill(bx + x, mid - h, 1, 2 * h + 1, x < f ? lit : TRACK);
+        }
+    } else {
+        rbox(bx, by, bw, 6, 3, TRACK, PANEL);
+        if (f >= 6) rbox(bx, by, f, 6, 3, st == 1 ? RED : st == 4 ? DIM : bcol(b), TRACK);
+    }
     char l[32], r[32];
     put(put(l, "Left: "), loop_label(0));
     put(put(r, "Right: "), loop_label(1));

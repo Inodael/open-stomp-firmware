@@ -25,8 +25,8 @@ From top to bottom:
 
 Each preset has its own chain, and you choose how it is built:
 
-- **Free**: you build it. Start from an empty chain and add up to 12 blocks, in any order: the Wah, a Gate, an Amp and a
-  Cab; up to 3 OD/FX, 3 EQ, 3 Mod and 3 Delay; up to 2 Reverb. Two drives before the amp, an EQ after it, or a delay
+- **Free**: you build it. Start from an empty chain and add up to 12 blocks, in any order: the Wah, a Gate; up to 2
+  Amps and 2 Cabs; up to 3 OD/FX, 3 EQ, 3 Mod and 3 Delay; up to 2 Reverb. Two drives before the amp, an EQ after it, or a delay
   before the reverb and another after it: all fine. With more than one of a kind, they are named **Delay 1**,
   **Delay 2**, and so on. Each preset has only the blocks it uses.
 - **Fixed**: the classic layout. The eight blocks (Gate, OD/FX, Amp, Cab, EQ, Mod, Delay, Reverb) plus the **Wah**
@@ -86,7 +86,7 @@ comes in switched on.
 ![An empty Free chain](images/home-free-empty.png) ![Adding a block](images/add-block-list.png)
 
 The pedal says **Delay 2 added** (and so on). When a block can't be added it says why: **The chain is full (12
-blocks)**, **Amp: only one in a chain**, **Delay: 3 already**, **Row A is full (4 blocks)**, **Amp: not in a Split's
+blocks)**, **Gate: only one in a chain**, **Delay: 3 already**, **Row A is full (4 blocks)**, **Gate: not in a Split's
 rows**. In a Fixed chain the **+** isn't there (**A fixed chain has every block**).
 
 **Removing a block.** The last row of its page is **Remove from chain** (**Delay 2 removed**). **Clear the chain** on
@@ -111,9 +111,10 @@ defaults. A module button opens the first block of its kind in the chain; each f
 ## Split: two rows side by side
 
 A **Split** (Free chains, one per chain, from **+ Add a block**) sends the signal down two rows at once, **A** and
-**B**, then mixes them back together. That mixing point is the Split's own Merge. Each row has up to four blocks. The
-Gate, Amp and Cab can't go in a row (the pedal runs one amp model and one IR), but the Split can sit anywhere in the
-chain: before the Amp for two drives in parallel, or after the Cab for two delays, one on each side.
+**B**, then mixes them back together. That mixing point is the Split's own Merge. Each row has up to four blocks; any
+block but the Gate can go in a row. The Split can sit anywhere in the chain: before the Amp for two drives in
+parallel, after the Cab for two delays, one on each side, or at the start with an Amp and a Cab in each row for two
+amps side by side.
 
 On Home the Split is one tile; it shows how many blocks each row holds. Press it to open the **Split view**: row A's
 blocks above, row B's below, each row with its own **+**. The arrow on the left (or HOME) goes back to Home.

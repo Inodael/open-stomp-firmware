@@ -176,9 +176,24 @@ UI_COLD static void command(const char *c)
         goto done;
     }
     if ((r = word(c, "loop"))) {                         /* loop a|b|undo|clear (v45): the footswitches' jobs */
-        const char *a = *r ? r + 1 : r;
-        int cmd = word(a, "a") ? LOOP_A : word(a, "b") ? LOOP_B : word(a, "undo") ? LOOP_UNDO : word(a, "clear") ? LOOP_CLEAR : 0;
-        if (!cmd) { o = put(o, "? loop a|b|undo|clear"); goto done; }
+        const char *a = *r ? r + 1 : r, *w;
+        if ((w = word(a, "half")) || (w = word(a, "rev"))) {   /* build 140: loop half|rev [on|off] (none: switch) */
+            volatile float *v = word(a, "half") ? &s_loop_half : &s_loop_rev;
+            const char *x = *w ? w + 1 : w;
+            *v = word(x, "on") ? 1.0f : word(x, "off") ? 0.0f : *v > 0.5f ? 0.0f : 1.0f;
+            prefs_apply();
+            o = put(o, *v > 0.5f ? "ok loop on" : "ok loop off");
+            goto done;
+        }
+        if (word(a, "wave")) {                             /* build 140: the waveform: 240 peaks, two hex digits each */
+            o = put(o, "loopwave ");
+            for (unsigned i = 0; i < sizeof loop_peak; i++) { *o++ = "0123456789abcdef"[loop_peak[i] >> 4]; *o++ = "0123456789abcdef"[loop_peak[i] & 15]; }
+            *o = 0;
+            goto done;
+        }
+        int cmd = word(a, "a") ? LOOP_A : word(a, "b") ? LOOP_B : word(a, "undo") ? LOOP_UNDO : word(a, "clear") ? LOOP_CLEAR
+                : word(a, "redo") ? LOOP_REDO : 0;
+        if (!cmd) { o = put(o, "? loop a|b|undo|redo|clear|half|rev|wave"); goto done; }
         int rr = loop_do(cmd);
         o = put(o, rr < 0 ? "ok loop (nothing to do)" : "ok loop");
         goto done;
@@ -225,6 +240,68 @@ UI_COLD static void command(const char *c)
      * settings sector they are no longer saved until the pedal restarts, so the old ones in RAM can't overwrite what
      * was put back (a preset or a slot written this way doesn't need a restart). */
     int dw = 0;
+    if ((r = word(c, "loopread"))) {                      /* build 140: loopread <sample> <count 1-32768>: the loop as it
+                                                             plays, int16 little-endian, base64 (USB) */
+        float f0 = -1, fn = 0;
+        while (*r == ' ') r++;
+        if (!*r) {                                         /* loopread: "looplen <samples> <most samples> <state>" */
+            static const char *const st[6] = {"empty", "rec", "play", "dub", "stop", "arm"};
+            o = put(o, "looplen "); o = fmt_u(o, LP.len); *o++ = ' '; o = fmt_u(o, LP.cap); *o++ = ' ';
+            o = put(o, st[LP.state % 6]);
+            goto done;
+        }
+        if (parse_float(r, &f0)) { while (*r && *r != ' ') r++; parse_float(r, &fn); }
+        uint32_t a = (uint32_t)f0, n = (uint32_t)fn, len = LP.len;
+        if (out_ble || !len || LP.state == LOOP_REC || LP.state == LOOP_EMPTY || f0 < 0 || fn < 1 || n > 32768u
+            || a >= len || n > len - a) { o = put(o, "err loopread <sample> <count 1-32768> (a loop, not recording)"); goto done; }
+        o = put(o, "loopread "); o = fmt_u(o, a); *o++ = ' '; o = fmt_u(o, n); *o++ = ' '; *o = 0;
+        out_write(buf);
+        const uint8_t *src = (const uint8_t *)(looper_slot(&LP, LP.cur) + a);
+        for (uint32_t at = 0; at < 2u * n; at += 1536u) b64_out(buf, src + at, 2u * n - at < 1536u ? 2u * n - at : 1536u);
+        o = buf; *o = 0;
+        goto done;
+    }
+    if ((r = word(c, "loopload"))) {                      /* build 140: loopload <samples>: empties the looper for a loop
+                                                             that loopwrite sends; loopload done: it is the loop, stopped */
+        const char *a = *r ? r + 1 : r;
+        if (word(a, "done")) {
+            uint32_t pm = irq_save();
+            int e = loop_load_len ? looper_load(&LP, loop_load_len) : -1;
+            irq_restore(pm);
+            loop_load_len = 0; loop_peak_at = 0;
+            o = put(o, e ? "err loopload done" : "ok loopload done");
+            goto done;
+        }
+        float fl = 0;
+        if (out_ble || !parse_float(a, &fl) || fl < (float)LOOP_MIN || fl > (float)LP.cap) {
+            o = put(o, "err loopload <samples 4800-"); o = fmt_u(o, LP.cap); o = put(o, "> | loopload done (USB)");
+            goto done;
+        }
+        while (looper_poll(&LP, 0)) { }
+        uint32_t pm = irq_save();
+        looper_empty(&LP);                                 /* (at once: what played stops) */
+        irq_restore(pm);
+        loop_load_len = (uint32_t)fl;
+        o = put(o, "ok loopload "); o = fmt_u(o, loop_load_len);
+        goto done;
+    }
+    if ((r = word(c, "loopwrite"))) {                     /* build 140: loopwrite <sample> <bytes> <crc32>, then the bytes */
+        float fo = -1, fl = 0;
+        uint32_t crc = 0;
+        const char *q = r;
+        while (*q == ' ') q++;
+        if (parse_float(q, &fo)) { while (*q && *q != ' ') q++; while (*q == ' ') q++; parse_float(q, &fl); }
+        while (*q && *q != ' ') q++;
+        while (*q == ' ') q++;
+        for (; *q >= '0' && *q <= '9'; q++) crc = crc * 10u + (uint32_t)(*q - '0');
+        uint32_t at = (uint32_t)fo, len = (uint32_t)fl;
+        if (out_ble || !loop_load_len || fo < 0 || !len || len & 1u || len > UPLOAD_MAX || at > loop_load_len
+            || len / 2u > loop_load_len - at) { o = put(o, "err loopwrite <sample> <bytes> <crc32> (after loopload)"); goto done; }
+        up.active = 1; up.ble = 0; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = 0; up.fx = 0;
+        up.lw = at + 1u;
+        o = put(o, "ready");
+        goto done;
+    }
     if ((r = word(c, "upload")) || (dw = 1, r = word(c, "datawrite"))) {
         float fl = 0, fo = 0;
         uint32_t crc = 0;
@@ -235,10 +312,13 @@ UI_COLD static void command(const char *c)
         while (*q && *q != ' ') q++;
         while (*q == ' ') q++;
         for (; *q >= '0' && *q <= '9'; q++) crc = crc * 10u + (uint32_t)(*q - '0');
+        while (*q == ' ') q++;
+        int keep = !dw && word(q, "keep") != 0;            /* build 139: upload .. keep: the Amp / Cab keep their pick */
         uint32_t len = (uint32_t)fl, a = (uint32_t)fo;
         if (dw ? (out_ble || !flash_ok || (a | len) & 0xFFFu || !len || len > 0x4000u || !flash_writable(a, len))
                : (len < SLOT_HDR || len > UPLOAD_MAX)) { o = put(o, dw ? "err datawrite range" : "err upload size"); goto done; }
-        up.active = 1; up.ble = out_ble; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = dw ? a + 1 : 0; up.fx = 0;
+        up.active = 1; up.ble = out_ble; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = dw ? a + 1 : 0; up.fx = 0; up.lw = 0;
+        up.keep = keep;
         o = put(o, "ready");
         goto done;
     }
@@ -331,7 +411,7 @@ UI_COLD static void command(const char *c)
         if (!(*q >= '0' && *q <= '9')) { o = put(o, "err fxput <len> <crc32>"); goto done; }
         parse_u(q, &crc);
         if (out_ble || !flash_ok || len < sizeof(struct osfx_header) || len > FXSTORE_FILE_MAX) { o = put(o, "err fxput size"); goto done; }
-        up.active = 1; up.ble = 0; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = 0; up.fx = 1;
+        up.active = 1; up.ble = 0; up.len = len; up.got = 0; up.crc = crc; up.last_ms = 0; up.dw = 0; up.fx = 1; up.lw = 0;
         o = put(o, "ready");
         goto done;
     }
@@ -427,7 +507,30 @@ UI_COLD static void command(const char *c)
         o = put(o, flash_ok ? "ok slots" : "err flash not ready");
         goto done;
     }
-    if ((r = word(c, "save")) || (r = word(c, "delete"))) {   /* save N (the last upload) | delete N [ir] */
+    /* build 139: slotname N [ir] <name>: a NAM / IR slot renamed in place (its first 4 KB sector only: the model and a
+     * NAM slot's fitted filter stay, nothing reloads) */
+    if ((r = word(c, "slotname"))) {
+        static uint8_t sec[0x1000] __attribute__((section(".tuner.io")));
+        float fn = 0;
+        if (!parse_float(r, &fn) || fn < 1 || fn > SLOT_COUNT) { o = put(o, "err slotname 1..100 [ir] name"); goto done; }
+        const char *q = r;
+        while (*q == ' ') q++;
+        while (*q && *q != ' ') q++;
+        while (*q == ' ') q++;
+        const char *a = word(q, "ir");
+        struct picker *pk = a ? &pk_ir : &pk_nam;
+        if (a) { q = a; while (*q == ' ') q++; }
+        if (!*q) { o = put(o, "err slotname 1..100 [ir] name"); goto done; }
+        if (!flash_ok) { o = put(o, "err flash not ready"); goto done; }
+        audio_dsp_pause(0);
+        int i = (int)fn - 1, e = slot_rename(pk->kind, i, q, sec);
+        scan_slots(pk);
+        if (e) { o = put(o, "err slotname "); o = put(o, e < 0 ? "-" : ""); o = fmt_u(o, (uint32_t)(e < 0 ? -e : e)); goto done; }
+        o = put(o, "ok renamed "); o = put(o, pk->kind == SLOT_KIND_IR ? "ir " : "");
+        o = put(o, slot_label(pk, i));
+        goto done;
+    }
+    if ((r = word(c, "save")) || (r = word(c, "delete"))) {   /* save N (the last upload) [keep] | delete N [ir] */
         int del = c[0] == 'd';
         float fn = 0;
         if (!parse_float(r, &fn) || fn < 1 || fn > SLOT_COUNT) { o = put(o, "err slot 1..100"); goto done; }
@@ -445,7 +548,7 @@ UI_COLD static void command(const char *c)
         if (e) { o = put(o, del ? "err delete " : "err save "); o = put(o, e < 0 ? "-" : ""); o = fmt_u(o, (uint32_t)(e < 0 ? -e : e)); goto done; }
         o = put(o, del ? "ok deleted " : "ok saved "); o = put(o, pk->kind == SLOT_KIND_IR ? "ir " : "");
         o = put(o, slot_label(pk, i));
-        if (!del) *pk->sel = (float)(M_SLOT0 + i);
+        if (!del && !word(q + (*q == ' '), "keep")) *pk->sel = (float)(M_SLOT0 + i);   /* (build 139: 'keep': not selected) */
         goto done;
     }
     if ((r = word(c, "perf"))) {                           /* perf | perf bench [n] (settings: fb_mem, dly_mem, lcd_dma, lcd_diff) */
@@ -530,7 +633,7 @@ UI_COLD static void command(const char *c)
         o = put(o, "params:");
         for (unsigned i = 0; i < NKEYS; i++) { ROOM(); *o++ = ' '; o = put(o, keys[i].key); }
         out_write(buf); o = buf;                           /* (the usage text below: the whole of buf) */
-        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | fsmap [set l|r <key> <1st> <2nd> | clear l|r] | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|clear | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | restest [n] [nofix|read] | datawrite <offset> <len> <crc32>");
+        o = put(o, " <v> | chain [gate,drive,...] | ui cw|ccw|press|back|hold|sys|savebtn|geqbtn|fsl|fsr|fsboth|fshold [n] | upload <len> <crc32> | slots [ir] | save <1-100> | delete <1-100> [ir] | presets | preset N | preset_save N [name] | preset_name N name | preset_delete N | settings | charge_usb 0|1 | themes | theme <n> | theme_color <role> <RRGGBB> | theme_copy | theme_colors | perf | perf bench [n] | fb_mem 0-3 | dly_mem 0-3 | lcd_dma 0|1 | lcd_diff 0|1 | tuner on|off|toggle | block <name|1-8> on|off|toggle | fsmap [set l|r <key> <1st> <2nd> | clear l|r] | tap | events on|off | scene 1-4|next|prev | loop a|b|undo|redo|clear|half|rev|wave | loopread <sample> <count> | loopload <samples>|done | loopwrite <sample> <bytes> <crc32> | ble at <cmd>|log|raw|rate [bps]|blast <n> | version | fbsum | fb <band> <count> | flashread <offset> <length> | flashcrc <offset> <length> | crashtest hang|fault | restest [n] [nofix|read] | datawrite <offset> <len> <crc32>");
         goto done;
     }
     o = put(o, "? "); o = put(o, c);

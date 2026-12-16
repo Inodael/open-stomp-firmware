@@ -13,6 +13,7 @@ model in the slots is open-stomp-lib's test model (tests/test_nam.sh), under mad
 """
 import json
 import math
+import re
 import struct
 import subprocess
 import sys
@@ -487,7 +488,9 @@ def screens(elf, nam):
             for k, v in db.items():
                 p.mu.mem_write(p.sym["mtr_pk"] + 4 * k, struct.pack("<f", 10 ** ((v + lift) / 20) if v > -90 else 0.0))
             p.call("meters_poll", t)
-    INST = 19                                                # (os_dsp.h DSP_INST; DSP_MTR_CHAIN = 2 * INST, then
+    hdr = (ROOT / "firmware/dsp/os_dsp.h").read_text()     # (os_dsp.h DSP_INST = DSP_BLOCKS + DSP_NX: build 139 21)
+    INST = sum(int(re.search(rf"#define {d}\s+(\d+)", hdr).group(1)) for d in ("DSP_BLOCKS", "DSP_NX"))
+    # (DSP_MTR_CHAIN = 2 * INST, then
     IN, PLAY, LOOP, DRUMS = 2 * INST + 1, 2 * INST + 2, 2 * INST + 3, 2 * INST + 4   # main.c's MTR_IN ..)
     chain = {0: (-14, -15), 2: (-15, -9), 3: (-9, -13), 5: (-13, -12), 6: (-12, -10), 7: (-10, -7)}   # gate amp cab mod delay rev
     lv = {IN: -14, 2 * INST: -7, PLAY: -21, LOOP: -99, DRUMS: -17}

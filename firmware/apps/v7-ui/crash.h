@@ -168,6 +168,14 @@ static uint32_t ovl_seen, ovl_ms, ovl_run_ms;            /* (build 101: ovl_run_
  * lightened something. */
 static int overload_lighten(void)
 {
+    if (inst_in(AMP2_I) && x_on[DSP_AMP2] > 0.5f && xk[DSP_AMP2][2] < 0.5f && light_loaded_at(1)) {   /* build 139: the
+                                                              second Amp first (the dearer), as copies go off first */
+        xk[DSP_AMP2][2] = 1.0f;
+        amp_sync();
+        dsp_amp_light_jump_at(1);
+        ui_message("DSP overload: Amp 2 to Fitted Filter", "");
+        return 1;
+    }
     if (inst_in(2) && amp_on > 0.5f && amp_mode < 0.5f && light_loaded()) {
         amp_mode = 1.0f;
         amp_sync();                                        /* (amp_light for the DSP's next block, then: */
@@ -180,6 +188,12 @@ static int overload_lighten(void)
     if (inst_in(3) && cab_on > 0.5f && cl < 2 && ir_used() > cab_len_n[2]) {
         cab_len = 2.0f;                                    /* (21 ms) */
         ui_message("DSP overload: Cab length 21 ms", "");
+        return 1;
+    }
+    cl = (int)(xk[DSP_CAB2][3] + 0.5f);                    /* build 139: the second Cab */
+    if (inst_in(CAB2_I) && x_on[DSP_CAB2] > 0.5f && cl < 2 && ir_used_at(1) > cab_len_n[2]) {
+        xk[DSP_CAB2][3] = 2.0f;
+        ui_message("DSP overload: Cab 2 length 21 ms", "");
         return 1;
     }
     return 0;

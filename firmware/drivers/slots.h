@@ -31,3 +31,4 @@ int slot_load(int kind, int i, void *buf, uint32_t cap);
 /* image = header + payload (as received over USB). Erase, program, read back and compare. */
 int slot_save(int kind, int i, const uint8_t *image, uint32_t len);
 int slot_delete(int kind, int i);                           /* erases the header sector */
+int slot_rename(int kind, int i, const char *name, uint8_t *sec);   /* build 139: the first 4 KB sector rewritten */

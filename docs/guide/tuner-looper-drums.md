@@ -41,21 +41,42 @@ reverb tails from before are cleared, so the preset starts clean.
 
 ## Looper
 
-One mono loop of up to about 135 seconds, with one level of undo / redo. The loop is not saved: it is gone when you
-power off.
+One mono loop of up to about 135 seconds, with several levels of undo / redo (up to 8 for loops up to about 30
+seconds; one for the longest). The loop is not saved on the pedal: it is gone when you power off. Open Stomp Manager
+can save it to a WAV file and load one back (USB).
+
+The loop point is clean: a recording keeps the 20 ms you played just before the press (a slightly late press doesn't
+cut the first note), and its end is crossfaded into what came before that, so the loop runs round without a click.
 
 **Getting to it.** Press **EQ + Mod** together: the **Looper** page opens. Press EQ + Mod again (or press the knob on
 the page's card) to switch **On**: the footswitches now run the looper. Leave the page (HOME) and the footswitches go
 back to their previous mode; the loop keeps playing. Press EQ + Mod to come back.
 
-The Looper page shows the state (**Empty**, **Recording**, **Playing**, **Overdubbing**, **Stopped**), the time (empty:
-the most it can hold, **up to 135 s**), where the loop is (or how full a recording is), and what each footswitch does
-now (dimmed while Looper mode is off). Its rows: **Loop level**, **Position**, **After recording**, **Footswitches**
-and **Start on opening**. These are the looper's settings: Settings has no Looper card.
+The Looper page shows the state (**Empty**, **Armed**, **Recording**, **Playing**, **Overdubbing**, **Stopped**), the
+time (empty: the most it can hold, **up to 135 s**), the loop's waveform with the part played so far lit (recording:
+how full it is), and what each footswitch does now (dimmed while Looper mode is off). Its rows: **Loop level**,
+**Position**, **After recording**, **Footswitches**, **Start on opening**, **Stop**, **Record starts**, **Sync to
+drums**, **Overdub decay**, **Undo**, **Half speed** and **Reverse**. These are the looper's settings: Settings has no
+Looper card.
 
 - **Footswitches**: **On its page only** (default: leaving the page ends Looper mode) or **Until switched off**
   (Looper mode stays on after you leave the page).
 - **Start on opening** (off by default): on, EQ + Mod switch Looper mode on as the page opens.
+- **Stop**: how the right footswitch stops a playing loop. **Immediate** (default), **Fade out** (over 2 seconds), or
+  **End of loop** (it plays to the end, then stops). Press it again while it fades or waits: it stops at once. A left
+  press meanwhile keeps it playing.
+- **Record starts**: **On press** (default) or **When you play**: the press arms the looper (**Armed**, the left light
+  flashing) and the recording begins as you start playing, with the note's attack. A second left press starts it at
+  once; the right one cancels.
+- **Sync to drums** (off by default): with the drums playing, the recording begins on the next bar and ends on a bar (a
+  press just past a bar ends it on that bar; else on the next one). With the drums stopped, the left press starts them
+  for a bar's count-in, and the recording begins on the second bar. The drums then stop and start with the loop.
+- **Overdub decay**: **Off** (default), or the loop a little quieter each lap you overdub (**1 dB** to **6 dB a lap**),
+  so old layers fade away as you add new ones.
+- **Undo**: **Several levels** (default) or **Last layer only** (as before build 140: a hold undoes the last overdub,
+  the next hold redoes it). With several, each hold undoes one more; when there is nothing left to undo, holds redo.
+- **Half speed** and **Reverse**: the loop plays an octave down, or backwards (not saved: they are off at power-on).
+  You can overdub over either.
 
 ![Recording](images/looper-recording.png) ![Playing](images/looper-playing.png)
 
@@ -68,7 +89,8 @@ and **Start on opening**. These are the looper's settings: Settings has no Loope
 | Playing | Overdub | Stop |
 | Overdubbing | Play (the overdub is kept) | Stop (kept) |
 | Stopped | Play from the start | Play from the start |
-| **Held** (0.8 s) | Undo / redo the last overdub | Clear the loop |
+| Armed | Record now | Cancel |
+| **Held** (0.8 s) | Undo (nothing to undo: redo) | Clear the loop |
 
 Holding the left switch while recording drops the recording. A press that starts an overdub and is then held drops
 that overdub. The pedal confirms with **Looper: undone**, **Looper: redone**, **Looper: dropped**, **Looper:

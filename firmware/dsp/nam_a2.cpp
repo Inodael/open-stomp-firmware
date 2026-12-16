@@ -34,11 +34,26 @@ struct Model {
     int loaded = 0;
 };
 
-Model M;
-float arena[ARENA];
-float *const weights = arena;
-float *ring_pool = arena + MAX_WEIGHTS;   /* moved to just after the model's weights by nam_load */
-uint32_t n_weights;
+/* build 139: an engine per Amp (NAM_ENGINES): engine 0 in DTCM (as before), engine 1 (the second Amp) in OCRAM */
+constexpr int MAXB = 32;               /* frames per internal block (ring headroom) */
+struct Eng {
+    Model M;
+    float *arena;                      /* ARENA floats: the weights, then the history, then (nam_spare) the rest */
+    float *ring_pool;                  /* moved to just after the model's weights by nam_load */
+    uint32_t n_weights;
+    float A_[MAXB * MAX_C], Z_[MAXB * MAX_C], HS_[MAXB * MAX_C];   /* each its own: a main-loop prewarm of one engine
+                                                                    may be interrupted by the audio running another */
+};
+float arena0[ARENA];
+__attribute__((section(".ocram.nam1"), aligned(8))) float arena1[ARENA];
+Eng eng0;                              /* (zero-initialized, so not in .data: E() points them at their arenas) */
+__attribute__((section(".ocram.nam1"))) Eng eng1;
+Eng &E(int e)
+{
+    Eng &g = e == 1 ? eng1 : eng0;
+    if (!g.arena) { g.arena = e == 1 ? arena1 : arena0; g.ring_pool = g.arena + MAX_WEIGHTS; }
+    return g;
+}
 
 uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 float rdf(const uint8_t *p) { uint32_t u = rd32(p); float f; __builtin_memcpy(&f, &u, 4); return f; }
@@ -47,8 +62,6 @@ uint32_t pow2_at_least(uint32_t n) { uint32_t p = 1; while (p < n) p <<= 1; retu
 /* Block version, layer by layer. Same arithmetic per output as the per-sample form (bias + mixin,
  * then taps in order, inputs in order), so results are bit-identical; but within a layer four
  * samples share each tap's weights (kept in registers) and read consecutive history frames. */
-constexpr int MAXB = 32;               /* frames per internal block (ring headroom) */
-float A_[MAXB * MAX_C], Z_[MAXB * MAX_C], HS_[MAXB * MAX_C];
 
 inline uint32_t wrapped(const Layer &ly, uint32_t pos, uint32_t back)
 {
@@ -103,11 +116,11 @@ inline void taps1(const Layer &ly, uint32_t p, float *z)
 }
 
 template <int C>
-void run_block(const float *in, float *out, int n)
+void run_block(Eng &e, const float *in, float *out, int n)
 {
-    Model &m = M;
+    Model &m = e.M;
     const uint32_t t = m.t;
-    float *A = A_, *Z = Z_, *HS = HS_;
+    float *A = e.A_, *Z = e.Z_, *HS = e.HS_;
     for (int s = 0; s < n; s++)
         for (int c = 0; c < C; c++) { A[s * C + c] = m.rech_w[c] * in[s]; HS[s * C + c] = 0.0f; }
     for (int l = 0; l < m.L; l++) {
@@ -165,11 +178,11 @@ void run_block(const float *in, float *out, int n)
 }
 
 template <int C>
-void run(const float *in, float *out, int n)
+void run(Eng &e, const float *in, float *out, int n)
 {
     while (n > 0) {
         int b = n > MAXB ? MAXB : n;
-        run_block<C>(in, out, b);
+        run_block<C>(e, in, out, b);
         in += b; out += b; n -= b;
     }
 }
@@ -196,10 +209,13 @@ extern "C" int nam_validate(const void *blob, size_t len)
     return 0;
 }
 
-extern "C" int nam_load(const void *blob, size_t len)
+extern "C" int nam_load_at(int en, const void *blob, size_t len)
 {
     int e = nam_validate(blob, len);                             /* (everything below may rely on its checks) */
     if (e) return e;
+    Eng &g = E(en);
+    Model &M = g.M;
+    float *const weights = g.arena;
     const uint8_t *p = (const uint8_t *)blob;
     M.loaded = 0;
     int C = (int)rd32(p + 8), L = (int)rd32(p + 12), hk = (int)rd32(p + 16);
@@ -210,8 +226,8 @@ extern "C" int nam_load(const void *blob, size_t len)
     size_t off = 60 + (size_t)L * 12;
     uint32_t nw = (uint32_t)(len - off) / 4;                     /* (the rest is exactly the weights) */
     for (uint32_t i = 0; i < nw; i++) weights[i] = rdf(p + off + 4 * i);
-    n_weights = (nw + 1u) & ~1u;                                 /* (8-byte aligned history) */
-    ring_pool = arena + n_weights;
+    g.n_weights = (nw + 1u) & ~1u;                               /* (8-byte aligned history) */
+    g.ring_pool = g.arena + g.n_weights;
     const float *w = weights;
     M.rech_w = w; w += C;
     uint32_t pool = 0;
@@ -226,7 +242,7 @@ extern "C" int nam_load(const void *blob, size_t len)
         ly.l1_w = w; w += C * C;
         ly.l1_b = w; w += C;
         uint32_t frames = (uint32_t)((ly.k - 1) * ly.d + MAXB);
-        ly.ring = ring_pool + pool;
+        ly.ring = g.ring_pool + pool;
         ly.size = frames;
         ly.wp = 0;
         pool += frames * C;
@@ -236,63 +252,78 @@ extern "C" int nam_load(const void *blob, size_t len)
     M.hmask = pow2_at_least((uint32_t)hk) - 1;
     M.ring_used = pool;
     M.loaded = 1;
-    nam_reset();
+    nam_reset_at(en);
     return 0;
 }
 
-extern "C" void nam_clear(void)
+extern "C" void nam_clear_at(int en)
 {
+    Eng &g = E(en);
+    Model &M = g.M;
     if (!M.loaded) return;
-    for (uint32_t i = 0; i < M.ring_used; i++) ring_pool[i] = 0.0f;
+    for (uint32_t i = 0; i < M.ring_used; i++) g.ring_pool[i] = 0.0f;
     for (int i = 0; i < MAX_HEAD_K * MAX_C; i++) M.hring[i] = 0.0f;
     for (int l = 0; l < M.L; l++) M.layers[l].wp = 0;
     M.t = 0;
 }
 
-extern "C" uint32_t nam_rf(void)
+extern "C" uint32_t nam_rf_at(int en)
 {
+    const Model &M = E(en).M;
     if (!M.loaded) return 0;
     uint32_t n = 1;
     for (int l = 0; l < M.L; l++) n += (uint32_t)((M.layers[l].k - 1) * M.layers[l].d);
     return n + (uint32_t)(M.head_k - 1);
 }
 
-extern "C" float *nam_spare(uint32_t *n)
+extern "C" float *nam_spare_at(int en, uint32_t *n)
 {
-    uint32_t used = M.loaded ? ((n_weights + M.ring_used + 1u) & ~1u) : 0;
+    Eng &g = E(en);
+    uint32_t used = g.M.loaded ? ((g.n_weights + g.M.ring_used + 1u) & ~1u) : 0;
     *n = (uint32_t)ARENA - used;
-    return arena + used;
+    return g.arena + used;
 }
 
-extern "C" void nam_reset(void)
+extern "C" void nam_reset_at(int en)
 {
-    if (!M.loaded) return;
-    nam_clear();
+    if (!E(en).M.loaded) return;
+    nam_clear_at(en);
     /* prewarm: 1 + receptive field samples of silence, as NeuralAmpModelerCore does */
-    uint32_t left = nam_rf();
-    static float zeros[64], sink[64];
+    uint32_t left = nam_rf_at(en);
+    float zeros[64] = {}, sink[64];                              /* (build 139: on the stack: two engines) */
     while (left) {
         int n = left > 64 ? 64 : (int)left;
-        nam_process(zeros, sink, n);
+        nam_process_at(en, zeros, sink, n);
         left -= (uint32_t)n;
     }
 }
 
-extern "C" void nam_process(const float *in, float *out, int n)
+extern "C" void nam_process_at(int en, const float *in, float *out, int n)
 {
-    if (!M.loaded) { for (int i = 0; i < n; i++) out[i] = in[i]; return; }
-    switch (M.C) {
-    case 3: run<3>(in, out, n); break;
-    case 2: run<2>(in, out, n); break;
-    case 4: run<4>(in, out, n); break;
-    case 8: run<8>(in, out, n); break;
+    Eng &g = E(en);
+    if (!g.M.loaded) { for (int i = 0; i < n; i++) out[i] = in[i]; return; }
+    switch (g.M.C) {
+    case 3: run<3>(g, in, out, n); break;
+    case 2: run<2>(g, in, out, n); break;
+    case 4: run<4>(g, in, out, n); break;
+    case 8: run<8>(g, in, out, n); break;
     default: for (int i = 0; i < n; i++) out[i] = 0.0f; break;
     }
 }
 
-extern "C" const char *nam_name(void) { return M.name; }
-extern "C" int nam_loaded(void) { return M.loaded; }
-extern "C" void nam_unload(void) { M.loaded = 0; }
-extern "C" int nam_channels(void) { return M.C; }
-extern "C" int nam_layers(void) { return M.L; }
-extern "C" uint32_t nam_ring_floats(void) { return M.ring_used; }
+extern "C" int nam_loaded_at(int en) { return E(en).M.loaded; }
+extern "C" void nam_unload_at(int en) { E(en).M.loaded = 0; }
+
+/* engine 0: the first Amp (the API before build 139) */
+extern "C" int nam_load(const void *blob, size_t len) { return nam_load_at(0, blob, len); }
+extern "C" void nam_clear(void) { nam_clear_at(0); }
+extern "C" uint32_t nam_rf(void) { return nam_rf_at(0); }
+extern "C" float *nam_spare(uint32_t *n) { return nam_spare_at(0, n); }
+extern "C" void nam_reset(void) { nam_reset_at(0); }
+extern "C" void nam_process(const float *in, float *out, int n) { nam_process_at(0, in, out, n); }
+extern "C" const char *nam_name(void) { return eng0.M.name; }
+extern "C" int nam_loaded(void) { return eng0.M.loaded; }
+extern "C" void nam_unload(void) { eng0.M.loaded = 0; }
+extern "C" int nam_channels(void) { return eng0.M.C; }
+extern "C" int nam_layers(void) { return eng0.M.L; }
+extern "C" uint32_t nam_ring_floats(void) { return eng0.M.ring_used; }

@@ -125,7 +125,13 @@ static uint32_t fs_lhold_at;
 __attribute__((noipa)) static int loop_do(int cmd)         /* a looper command (noipa: tests call it) */
 {
     while (looper_poll(&LP, 0)) { }                      /* (a dropped overdub to put back; stopped, a layer to finish) */
+    int count_in = cmd == LOOP_A && LP.state == LOOP_EMPTY && s_loop_sync > 0.5f && !dr_on;
+    if (count_in) drums_set(1, 0);                         /* build 140: Sync, the drums stopped: a bar's count-in */
     uint32_t pm = irq_save();
+    if (cmd == LOOP_A && LP.state == LOOP_EMPTY) {         /* build 140: Sync: the recording begins on the next bar */
+        LP.bar = s_loop_sync > 0.5f && dr_on ? drums_bar_len(&DR) : 0u;
+        LP.start_in = !LP.bar ? 0u : count_in ? LP.bar + 1u : drums_to_bar(&DR) + 1u;
+    }
     int r = looper_cmd(&LP, cmd);
     irq_restore(pm);
     return r;

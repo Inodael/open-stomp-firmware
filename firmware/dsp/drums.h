@@ -55,6 +55,10 @@ int drums_count(void);
 const char *drums_name(int i);
 int drums_steps(int i);                             /* steps in pattern i */
 int drums_per_beat(int i);                          /* its steps a beat (4: sixteenths, 3: triplet eighths) */
+/* build 140 (the looper's sync), main loop, interrupts off: samples from the next one processed until the next bar
+ * (4 beats from the start) begins (0: stopped), and a bar's samples at the tempo */
+uint32_t drums_to_bar(const struct drums *D);
+uint32_t drums_bar_len(const struct drums *D);
 /* For tests: pattern i's mark for a voice at a step ('.' none) */
 char drums_mark(int i, int voice, int step);
 

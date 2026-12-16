@@ -40,7 +40,7 @@ static int cc_tok(int t)                                   /* a target a CC may 
     while (k[n]) n++;
     if (n > PRESET_KEY - 2) return 0;                      /* ("@" + the name must fit a stored key) */
     if (t < (int)NKEYS)                                    /* not the chain order, nor a model / IR (a load each) */
-        return !cc_prefix(k, "pos_") && keys[t].v != &amp_model && keys[t].v != &cab_ir;
+        return !cc_prefix(k, "pos_") && !pick_key(keys[t].v);
     if (t < (int)(NKEYS + NSKEYS))
         return cc_prefix(k, "geq") || keyeq(k, "dr_pat") || keyeq(k, "dr_bpm") || keyeq(k, "dr_level") ||
                keyeq(k, "dr_tap") || keyeq(k, "loop_level") || keyeq(k, "mix_gtr");   /* (build 92: the Guitar) */

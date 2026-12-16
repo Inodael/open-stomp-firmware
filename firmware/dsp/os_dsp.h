@@ -24,13 +24,14 @@ extern "C" {
 #define DSP_MAX_BLOCK 64
 #define DSP_DELAY_MAX_MS 2000.0f
 #define DSP_BLOCKS 8           /* 0 gate, 1 drive, 2 amp, 3 cab, 4 eq, 5 mod, 6 delay, 7 reverb */
-#define DSP_NX     11          /* v58: extra instances: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb; v60e: + the Wah;
-                                  build 83: + the Split */
+#define DSP_NX     13          /* v58: extra instances: 2 OD/FX, 2 EQ, 2 Mod, 2 Delay, 1 Reverb; v60e: + the Wah;
+                                  build 83: + the Split; build 139: + a second Amp and Cab */
 #define DSP_X0     DSP_BLOCKS  /* the first extra instance's id in a chain */
 #define DSP_INST   (DSP_BLOCKS + DSP_NX)
 #define DSP_CHAIN  12          /* the longest free chain */
 #define DSP_XK     16          /* knobs per extra instance (the Parametric EQ's 16) */
-#define DSP_XKIND(i) ((i) < 2 ? 1 : (i) < 4 ? 4 : (i) < 6 ? 5 : (i) < 8 ? 6 : (i) < 9 ? 7 : (i) < 10 ? 8 : 9)
+#define DSP_XKIND(i) ((i) < 2 ? 1 : (i) < 4 ? 4 : (i) < 6 ? 5 : (i) < 8 ? 6 : (i) < 9 ? 7 : (i) < 10 ? 8 : (i) < 11 ? 9 : \
+                      (i) < 12 ? 2 : 3)
 /* v60e: kind 8, the Wah (extra instance 9 only; no main block): type = its model, k[0] position (0 heel .. 1 toe),
  * k[1] mix, k[2] level (dB) */
 #define DSP_WAH    9
@@ -46,6 +47,12 @@ extern "C" {
  * in which row) is a change of the chain: it switches at the bottom of the duck. */
 #define DSP_SPLIT  10
 #define DSP_SPLIT_TYPES 1
+/* build 139: the second Amp (extra instance 11: NAM engine 1, nam_a2.h) and Cab (12: IR engine 1, ir_conv.h). Their
+ * model / IR is the app's (it loads the engine); type is unused. Amp: k[0] input dB (-24..24), k[1] output dB (the
+ * model's loudness matching added, as amp_out_db), k[2] the engine (0 Native, 1 Light: as amp_light). Cab: k[0] level dB
+ * (-24..12), k[1] low cut Hz, k[2] high cut Hz (as cab_lcut / cab_hcut). Each as the first Amp / Cab otherwise. */
+#define DSP_AMP2   11
+#define DSP_CAB2   12
 /* the kind (0..7) of a chain instance */
 #define DSP_KIND(inst) ((inst) < DSP_BLOCKS ? (inst) : DSP_XKIND((inst) - DSP_BLOCKS))
 
@@ -163,6 +170,9 @@ float dsp_amp_light(void);
 /* Issue #49: the next change of the Amp's Engine jumps instead of crossfading (both engines run for the 20 ms of a
  * crossfade: too much right after an overload, whose silence and fade-in cover the jump). */
 void dsp_amp_light_jump(void);
+/* build 139: the same for each Amp: a = 0 the first, 1 the second (DSP_AMP2) */
+float dsp_amp_light_at(int a);
+void dsp_amp_light_jump_at(int a);
 
 #ifdef __cplusplus
 }

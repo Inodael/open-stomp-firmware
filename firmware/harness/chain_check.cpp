@@ -8,13 +8,17 @@
  *   - build 83, the Split: empty rows change nothing (Mono, bit for bit); a delay per row, one per side; Mono output
  *     their mix; off passes the signal; a stereo effect switched to Mono plays one sound on both sides
  *   - build 88, tails at a preset change: Ring out (delay and reverb), Cut (neither), As before (the delay only)
- *   - build 92, the Mixer: This preset (vol_db) halves the output and the tap at -6 dB; the level meters */
+ *   - build 92, the Mixer: This preset (vol_db) halves the output and the tap at -6 dB; the level meters
+ *   - build 139: the second Amp and Cab (their own NAM and IR engines) sound exactly as the first with the same model /
+ *     IR and settings; both Amps and both Cabs in one chain, and in the Split's rows, run (no NaN) */
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <vector>
 #include "os_dsp.h"
+#include "nam_a2.h"
+#include "ir_conv.h"
 
 static dsp_params base()
 {
@@ -576,6 +580,81 @@ int main()
             es = std::fmax(es, std::fmax(std::fmax(std::fabs(s6.l[i] - 0.5 * s0.l[i]), std::fabs(s6.r[i] - 0.5 * s0.r[i])),
                                          std::fmax(std::fabs(s6.tl[i] - 0.5 * s0.tl[i]), std::fabs(s6.tr[i] - 0.5 * s0.tr[i]))));
         check("This preset -6 dB, Stereo: half of both sides and both taps", es < 1e-5, es);
+    }
+    {   /* build 139: the second Amp and Cab */
+        std::vector<float> in(48000);
+        unsigned r = 4242;
+        for (size_t i = 0; i < in.size(); i++) { r = r * 1664525u + 1013904223u; in[i] = ((float)(r >> 9) / 4194304.0f - 1.0f) * 0.4f; }
+        /* a small model (nam_a2.cpp's format): C 2, two layers (k 3, d 1 and 2), a 1-tap head */
+        auto put32 = [](std::vector<uint8_t> &b, uint32_t v) { for (int i = 0; i < 4; i++) b.push_back((uint8_t)(v >> 8 * i)); };
+        auto putf = [&](std::vector<uint8_t> &b, float f) { uint32_t v; memcpy(&v, &f, 4); put32(b, v); };
+        std::vector<uint8_t> nm = {'O', 'S', 'N', 'M'};
+        const int C = 2, L = 2, K = 3, HK = 1;
+        put32(nm, 1); put32(nm, C); put32(nm, L); put32(nm, HK); putf(nm, 1.0f); putf(nm, 48000.0f);
+        for (int i = 0; i < 32; i++) nm.push_back(i < 4 ? (uint8_t)"Test"[i] : 0);
+        for (int l = 0; l < L; l++) { put32(nm, K); put32(nm, (uint32_t)(l + 1)); putf(nm, 0.1f); }
+        int nw = C + L * (K * C * C + C + C + C * C + C) + HK * C + 1;
+        for (int i = 0; i < nw; i++) { r = r * 1664525u + 1013904223u; putf(nm, ((float)(r >> 9) / 4194304.0f - 1.0f) * 0.6f); }
+        std::vector<uint8_t> ir = {'O', 'S', 'I', 'R'};
+        put32(ir, 1); put32(ir, 700); putf(ir, 48000.0f);
+        for (int i = 0; i < 700; i++) { r = r * 1664525u + 1013904223u; putf(ir, ((float)(r >> 9) / 4194304.0f - 1.0f) * expf(-i / 90.0f)); }
+        auto runc = [&](dsp_params p) {                     /* (the first block a preset change's: the chain at once,
+                                                              no duck running the default chain first) */
+            dsp_init(48000.0f);
+            Two o{std::vector<float>(in.size()), std::vector<float>(in.size()), std::vector<float>(in.size()),
+                  std::vector<float>(in.size())};
+            for (size_t i = 0; i + 32 <= in.size(); i += 32) {
+                p.cut = i == 0; p.out_r = &o.r[i]; p.tap = &o.tl[i]; p.tap_r = &o.tr[i];
+                dsp_process(&in[i], &o.l[i], 32, &p);
+            }
+            return o;
+        };
+        auto fresh = [&]() {
+            bool ok = true;
+            for (int e = 0; e < 2; e++) ok = ok && !nam_load_at(e, nm.data(), nm.size()) && !ir_load_at(e, ir.data(), ir.size());
+            return ok;
+        };
+        dsp_params q = {};
+        q.level = 1;
+        q.chain_n = 1;
+        bool ld = fresh();
+        q.chain[0] = 2; q.amp_on = 1; q.amp_in_db = 3; q.amp_out_db = -2;
+        Two a1 = runc(q);
+        fresh();
+        dsp_params q2 = q;
+        q2.amp_on = 0; q2.chain[0] = DSP_X0 + DSP_AMP2;
+        q2.x[DSP_AMP2].on = 1; q2.x[DSP_AMP2].k[0] = 3; q2.x[DSP_AMP2].k[1] = -2;
+        Two a2 = runc(q2);
+        double ea = maxdiff(a1.l, a2.l), pa = 0;
+        for (float v : a1.l) pa = std::fmax(pa, std::fabs(v));
+        check("the second Amp = the first, same model and levels, bit for bit (and it plays: not silent)", ld && ea == 0 && pa > 0.01, ea);
+        q.chain[0] = 3; q.cab_on = 1; q.cab_level_db = -3; q.cab_lcut = 120; q.cab_hcut = 6000;
+        fresh();
+        Two c1 = runc(q);
+        q2.chain[0] = DSP_X0 + DSP_CAB2;
+        q2.x[DSP_CAB2].on = 1; q2.x[DSP_CAB2].k[0] = -3; q2.x[DSP_CAB2].k[1] = 120; q2.x[DSP_CAB2].k[2] = 6000;
+        fresh();
+        Two c2 = runc(q2);
+        double ec = maxdiff(c1.l, c2.l);
+        check("the second Cab = the first, same IR, level and cuts, bit for bit", ec == 0, ec);
+        /* all four, then the Split with an Amp and a Cab in each row */
+        dsp_params w = q2;
+        w.amp_on = w.cab_on = 1;
+        w.chain_n = 4; w.chain[0] = 2; w.chain[1] = 3; w.chain[2] = DSP_X0 + DSP_AMP2; w.chain[3] = DSP_X0 + DSP_CAB2;
+        Two f4 = run2(in, w, 0);
+        w.chain_n = 5; w.chain[0] = DSP_X0 + DSP_SPLIT; w.chain[1] = 2; w.chain[2] = 3; w.chain[3] = DSP_X0 + DSP_AMP2;
+        w.chain[4] = DSP_X0 + DSP_CAB2;
+        w.x[DSP_SPLIT].on = 1; w.x[DSP_SPLIT].k[2] = -1; w.x[DSP_SPLIT].k[3] = 1;
+        w.row[2] = w.row[3] = 1; w.row[DSP_X0 + DSP_AMP2] = w.row[DSP_X0 + DSP_CAB2] = 2;
+        Two sp = run2(in, w, 1);
+        bool fin = true;
+        double dlr = 0;
+        for (size_t i = 0; i < in.size(); i++) {
+            fin = fin && std::isfinite(f4.l[i]) && std::isfinite(sp.l[i]) && std::isfinite(sp.r[i]);
+            dlr = std::fmax(dlr, std::fabs((double)sp.l[i] - sp.r[i]));
+        }
+        check("two Amps and two Cabs in a chain, and an Amp + Cab in each of the Split's rows: they run (the rows' "
+              "sides differ: each its own engines)", fin && dlr > 1e-3, dlr);
     }
     return fails ? 1 : 0;
 }

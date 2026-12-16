@@ -79,9 +79,13 @@ PeakLimiter limiter, tap_limiter;
 float s_level = 0.0f;
 float s_vol = 1.0f;                       /* build 92: the preset's volume (dsp_params vol_db), as a gain */
 float s_gate_on = 1.0f;
-float s_amp_on = 0.0f, s_amp_in = 1.0f, s_amp_out = 1.0f;
-float s_light = 0.0f;                     /* v73: 0 Native .. 1 Light (the crossfade between them) */
-volatile bool s_light_jump = false;       /* issue #49: the next change of Engine is a jump, not a crossfade */
+/* each Amp's (build 139: two, NAM engines 0 and 1) */
+struct AmpS {
+    float on, in, out;
+    float light;                          /* v73: 0 Native .. 1 Light (the crossfade between them) */
+    volatile bool light_jump;             /* issue #49: the next change of Engine is a jump, not a crossfade */
+};
+AmpS amps[NAM_ENGINES];
 float pre[DSP_MAX_BLOCK], ampbuf[DSP_MAX_BLOCK], lightbuf[DSP_MAX_BLOCK];
 /* build 77, stereo (dsp_params.out_stereo): st, the chain is stereo at this point of this block: pre the left, preR the
  * right. Mono blocks take the mix (to_mono); a stereo engine where the chain is still mono copies pre (to_stereo). */
@@ -90,7 +94,8 @@ bool st, stereo_out;                                       /* stereo_out: the se
 bool fresh;                                                /* nothing played since dsp_init: no duck to switch it */
 inline void to_mono(int n) { for (int i = 0; i < n; i++) pre[i] = 0.5f * (pre[i] + preR[i]); st = false; }
 inline void to_stereo(int n) { for (int i = 0; i < n; i++) preR[i] = pre[i]; st = true; }
-float s_cab_on = 0.0f, s_cab_level = 1.0f;
+struct CabS { float on, level; };                         /* each Cab's (build 139: two, IR engines 0 and 1) */
+CabS cabs[IR_ENGINES];
 osfx::Eq eq, geq;                                         /* the EQ block, the global EQ */
 osfx::Eq cab_cut;                                         /* the cab's low / high cut (Parametric, cuts only) */
 
@@ -111,6 +116,7 @@ struct XMem {
     osfx::Eq eq_r, geq_r, xeq_r[2];                        /* build 77: the right sides (stereo) of the EQ, the global
                                                               EQ, the extra EQs */
     float s_in[DSP_MAX_BLOCK], s_a[DSP_MAX_BLOCK];         /* build 83: the Split's input, row A's output */
+    osfx::Eq cab2_cut;                                     /* build 139: the second Cab's cuts */
 };
 /* each EQ's right side ran last block (else it is the left's copy when it starts: up to there both were the same) */
 bool r_live[4];                                            /* 0 the EQ, 1 the global EQ, 2..3 the extra EQs */
@@ -212,6 +218,7 @@ extern "C" __attribute__((cold)) void dsp_init(float fs)
     geq.init(fs);
     cab_cut.init(fs);
     X = new (xraw) XMem;
+    X->cab2_cut.init(fs);
     for (int i = 0; i < 2; i++) X->eq[i].init(fs);
     fxh_init(fs);
     static const int kinds[FXH_SLOTS] = {fxe::K_OD, fxe::K_OD, fxe::K_OD, fxe::K_MOD, fxe::K_MOD, fxe::K_MOD,
@@ -228,8 +235,8 @@ extern "C" __attribute__((cold)) void dsp_init(float fs)
     s_level = 0.0f;
     s_vol = 1.0f;
     s_gate_on = 1.0f;
-    s_amp_on = 0.0f; s_amp_in = 1.0f; s_amp_out = 1.0f; s_cab_on = 0.0f; s_cab_level = 1.0f;
-    s_light = 0.0f;
+    for (AmpS &a : amps) { a.on = 0.0f; a.in = 1.0f; a.out = 1.0f; a.light = 0.0f; }
+    for (CabS &c : cabs) { c.on = 0.0f; c.level = 1.0f; }
     for (int k = 0; k < DSP_BLOCKS; k++) chain[k] = (int8_t)k;
     for (int8_t &r : chrow) r = 0;
     chain_len = DSP_BLOCKS;
@@ -253,12 +260,13 @@ extern "C" void dsp_reset(void)
     for (int k = 0; k < n; k++) { chain[k] = keep[k]; chrow[k] = keep_row[k]; present |= 1u << keep[k]; }   /* (no duck: the level fades in
                                                                                          from 0 anyway) */
     chain_len = n;                                         /* (every engine slot is empty again: they start afresh) */
-    nam_reset();
-    light_reset();
+    for (int a = 0; a < NAM_ENGINES; a++) { nam_reset_at(a); light_reset_at(a); }
 }
 
-extern "C" float dsp_amp_light(void) { return s_light; }
-extern "C" void dsp_amp_light_jump(void) { s_light_jump = true; }
+extern "C" float dsp_amp_light_at(int a) { return amps[a].light; }
+extern "C" void dsp_amp_light_jump_at(int a) { amps[a].light_jump = true; }
+extern "C" float dsp_amp_light(void) { return dsp_amp_light_at(0); }
+extern "C" void dsp_amp_light_jump(void) { dsp_amp_light_jump_at(0); }
 
 namespace {
 
@@ -421,22 +429,23 @@ void st_drive(const Ctx &c)
     fx_run(1, p->drive_on > 0.5f, p->od_type, playing == 0 ? dk : is_mod(playing) ? p->mk[0] : p->od_k, c);
 }
 
-/* amp: NAM on the whole block, input/output gain ramped, crossfaded with the dry path */
-void st_amp(const Ctx &c)
+/* amp: NAM on the whole block, input/output gain ramped, crossfaded with the dry path. Build 139: Amp e (NAM engine e)
+ * with its on, input and output dB, and engine (0 Native, 1 Light). */
+void amp_run(int e, float on, float in_db, float out_db, float light, const Ctx &c)
 {
     if (st) to_mono(c.n);                                  /* (a mono block) */
-    const dsp_params *p = c.p;
+    AmpS &A = amps[e];
     const int n = c.n;
     const float inv = c.inv;
-    float ao0 = s_amp_on, ao1 = glide(ao0, onoff(p->amp_on), c.k_ctl);
-    float ai0 = s_amp_in, ai1 = glide(ai0, osm::pow10(clampf(p->amp_in_db, -24.0f, 24.0f) * 0.05f), c.k_ctl);
-    float aq0 = s_amp_out, aq1 = glide(aq0, osm::pow10(clampf(p->amp_out_db, -36.0f, 12.0f) * 0.05f), c.k_ctl);
+    float ao0 = A.on, ao1 = glide(ao0, onoff(on), c.k_ctl);
+    float ai0 = A.in, ai1 = glide(ai0, osm::pow10(clampf(in_db, -24.0f, 24.0f) * 0.05f), c.k_ctl);
+    float aq0 = A.out, aq1 = glide(aq0, osm::pow10(clampf(out_db, -36.0f, 12.0f) * 0.05f), c.k_ctl);
     /* v73: Native / Light, crossfaded over 20 ms; each runs only while it is heard, Light from silence when it starts
      * (Native's history is the app's: it prewarms it before asking for Native again, dsp_amp_light) */
-    float lt = p->amp_light > 0.5f ? 1.0f : 0.0f, l0 = s_light, st = (float)n / (fs_ * 0.02f);
-    if (s_light_jump && lt != l0) {                        /* issue #49: overload protection, out of its silence */
-        s_light_jump = false;
-        if (lt > 0.0f) light_reset();                      /* (Light from silence, as when it starts) */
+    float lt = light > 0.5f ? 1.0f : 0.0f, l0 = A.light, st = (float)n / (fs_ * 0.02f);
+    if (A.light_jump && lt != l0) {                        /* issue #49: overload protection, out of its silence */
+        A.light_jump = false;
+        if (lt > 0.0f) light_reset_at(e);                  /* (Light from silence, as when it starts) */
         l0 = lt;
     }
     float l1 = l0 < lt ? (l0 + st < lt ? l0 + st : lt) : (l0 - st > lt ? l0 - st : lt);
@@ -444,10 +453,10 @@ void st_amp(const Ctx &c)
         for (int i = 0; i < n; i++) ampbuf[i] = pre[i] * (ai0 + (ai1 - ai0) * (float)(i + 1) * inv);
         const bool lig = l0 > 0.0f || l1 > 0.0f, nat = l0 < 1.0f || l1 < 1.0f;
         if (lig) {
-            if (l0 <= 0.0f) light_reset();
-            light_process(ampbuf, lightbuf, n);
+            if (l0 <= 0.0f) light_reset_at(e);
+            light_process_at(e, ampbuf, lightbuf, n);
         }
-        if (nat) nam_process(ampbuf, ampbuf, n);
+        if (nat) nam_process_at(e, ampbuf, ampbuf, n);
         if (lig && nat)
             for (int i = 0; i < n; i++) {
                 float l = l0 + (l1 - l0) * (float)(i + 1) * inv;
@@ -460,31 +469,43 @@ void st_amp(const Ctx &c)
             pre[i] = pre[i] * (1.0f - a) + ampbuf[i] * g * a;
         }
     }
-    s_amp_on = ao1; s_amp_in = ai1; s_amp_out = aq1; s_light = l1;
+    A.on = ao1; A.in = ai1; A.out = aq1; A.light = l1;
+}
+void st_amp(const Ctx &c)
+{
+    const dsp_params *p = c.p;
+    amp_run(0, p->amp_on, p->amp_in_db, p->amp_out_db, p->amp_light, c);
 }
 
-/* cab: IR convolution (block multiple of 32), its low / high cut, level ramped, crossfaded with its input */
-void st_cab(const Ctx &c)
+/* cab: IR convolution (block multiple of 32), its low / high cut, level ramped, crossfaded with its input. Build 139:
+ * Cab e (IR engine e) */
+void cab_run(int e, float on, float level_db, float lcut, float hcut, const Ctx &c)
 {
     if (st) to_mono(c.n);
-    const dsp_params *p = c.p;
+    CabS &C = cabs[e];
+    osfx::Eq &cut = e ? X->cab2_cut : cab_cut;
     const int n = c.n;
     const float inv = c.inv;
-    float co0 = s_cab_on, co1 = glide(co0, onoff(p->cab_on), c.k_ctl);
-    float cl0 = s_cab_level, cl1 = glide(cl0, osm::pow10(clampf(p->cab_level_db, -24.0f, 12.0f) * 0.05f), c.k_ctl);
+    float co0 = C.on, co1 = glide(co0, onoff(on), c.k_ctl);
+    float cl0 = C.level, cl1 = glide(cl0, osm::pow10(clampf(level_db, -24.0f, 12.0f) * 0.05f), c.k_ctl);
     if ((co0 > 1e-4f || co1 > 1e-4f) && n % IR_BLOCK == 0) {   /* the cab needs whole 32-sample blocks */
-        if (co0 <= 1e-4f) { ir_reset(); cab_cut.init(fs_); }   /* coming on: no stale history */
-        ir_process(pre, ampbuf, n);
+        if (co0 <= 1e-4f) { ir_reset_at(e); cut.init(fs_); }   /* coming on: no stale history */
+        ir_process_at(e, pre, ampbuf, n);
         /* the cuts: the Parametric EQ with every other band flat (skipped) */
-        float hc = p->cab_hcut > 0.0f ? p->cab_hcut : 20000.0f;
-        const float ck[EQ_K] = {p->cab_lcut, 0, 100, 0, 250, 1, 0, 800, 0.9f, 0, 2500, 1, 0, 3000, hc, 0};
-        cab_cut.process(ampbuf, n, true, EQT_PARAM, ck, c.k_ctl);
+        float hc = hcut > 0.0f ? hcut : 20000.0f;
+        const float ck[EQ_K] = {lcut, 0, 100, 0, 250, 1, 0, 800, 0.9f, 0, 2500, 1, 0, 3000, hc, 0};
+        cut.process(ampbuf, n, true, EQT_PARAM, ck, c.k_ctl);
         for (int i = 0; i < n; i++) {
             float f = (float)(i + 1) * inv, a = co0 + (co1 - co0) * f, g = cl0 + (cl1 - cl0) * f;
             pre[i] = pre[i] * (1.0f - a) + ampbuf[i] * g * a;
         }
     }
-    s_cab_on = co1; s_cab_level = cl1;
+    C.on = co1; C.level = cl1;
+}
+void st_cab(const Ctx &c)
+{
+    const dsp_params *p = c.p;
+    cab_run(0, p->cab_on, p->cab_level_db, p->cab_lcut, p->cab_hcut, c);
 }
 
 /* an EQ on both sides while the chain is stereo: the right its own state, from the left's where it starts */
@@ -542,6 +563,8 @@ void run_inst(int inst, const Ctx &c)
     switch (DSP_XKIND(i)) {
     case 4: eq_run(X->eq[i - 2], X->xeq_r[i - 2], i, pre, st ? preR : nullptr, c.n, on, tidx(x.type, EQ_TYPES), x.k, c.k_ctl); break;
     case 8: if (st) to_mono(c.n); wah.run(pre, c.n, x, c.k_ctl, c.inv); break;   /* v60e (mono) */
+    case 2: amp_run(1, x.on, x.k[0], x.k[1], x.k[2], c); break;                  /* build 139: the second Amp, Cab */
+    case 3: cab_run(1, x.on, x.k[0], x.k[1], x.k[2], c); break;
     default: fx_run(inst, on, x.type, x.k, c); break;      /* OD/FX, Mod, Delay (k[4]: its time), Reverb */
     }
 }
@@ -649,9 +672,13 @@ extern "C" void dsp_process(const float *in, float *out, int n, const struct dsp
 static void cut_off(const dsp_params *p)                   /* v59e: (a preset change, silent) off blocks: off at once */
 {
     if (p->gate_on <= 0.5f) s_gate_on = 0.0f;
-    if (p->amp_on <= 0.5f) s_amp_on = 0.0f;
-    s_light = p->amp_light > 0.5f ? 1.0f : 0.0f;             /* v73: (the app prewarmed Native if it was idle) */
-    if (p->cab_on <= 0.5f) s_cab_on = 0.0f;
+    if (p->amp_on <= 0.5f) amps[0].on = 0.0f;
+    amps[0].light = p->amp_light > 0.5f ? 1.0f : 0.0f;       /* v73: (the app prewarmed Native if it was idle) */
+    if (p->cab_on <= 0.5f) cabs[0].on = 0.0f;
+    const dsp_params::dsp_x &a2 = p->x[DSP_AMP2], &c2 = p->x[DSP_CAB2];   /* build 139 */
+    if (a2.on <= 0.5f) amps[1].on = 0.0f;
+    amps[1].light = a2.k[2] > 0.5f ? 1.0f : 0.0f;
+    if (c2.on <= 0.5f) cabs[1].on = 0.0f;
     fx_flags = fxe::F_CUT;                                 /* (the engines: off now, this block) */
     fx_flags_tail = p->tails == 2 ? fxe::F_CUT : 0;        /* build 88 (#1): delays and reverbs ring out, or as before */
     if (p->tails == 1)                                     /* Cut: every delay and reverb starts over from silence */

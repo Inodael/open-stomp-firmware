@@ -33,6 +33,19 @@ uint32_t ir_used(void);
 /* n must be a multiple of IR_BLOCK. in and out may be the same buffer. */
 void ir_process(const float *in, float *out, int n);
 
+/* build 139: an engine per Cab (the functions above are engine 0's). Engine 1, the second Cab, has its memory in OCRAM
+ * (slower than engine 0's DTCM). */
+#define IR_ENGINES 2
+int ir_load_at(int e, const void *blob, size_t len);
+void ir_unload_at(int e);
+int ir_loaded_at(int e);
+uint32_t ir_length_at(int e);
+uint32_t ir_skipped_at(int e);
+void ir_reset_at(int e);
+void ir_set_len_at(int e, uint32_t n);
+uint32_t ir_used_at(int e);
+void ir_process_at(int e, const float *in, float *out, int n);
+
 #ifdef __cplusplus
 }
 #endif

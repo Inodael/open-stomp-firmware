@@ -444,6 +444,14 @@ int main(int argc, char **argv)
     ui_set_looper(&l2); ui_refresh();                                      shot(dir, "x3-looper-playing");
     struct ui_looper l3 = {3, 0, 180, 7, 151, 74};
     ui_set_looper(&l3); ui_refresh();                                      shot(dir, "x4-looper-overdub");
+    static uint8_t wave[240];                              /* build 140: the waveform (a phrase: notes decaying) */
+    for (int i = 0; i < 240; i++) { int k = i % 40; wave[i] = (uint8_t)(k < 2 ? 60 + 90 * k : 240 - k * 5 > 20 ? 240 - k * 5 : 20); }
+    struct ui_looper lw = {2, 0, 100, 7, 151, 74, wave, 240, 1, 0};
+    ui_set_looper(&lw); ui_refresh();                                      shot(dir, "x6-looper-wave-playing");
+    struct ui_looper lw2 = {3, 0, 180, 7, 151, 74, wave, 240, 2, 1};
+    ui_set_looper(&lw2); ui_refresh();                                     shot(dir, "x7-looper-wave-dub-rev");
+    struct ui_looper la = {5, 0, 0, 0, 151, 0};
+    ui_set_looper(&la); ui_refresh();                                      shot(dir, "x8-looper-armed");
     struct ui_looper l4 = {4, 0, 0, 7, 151, 74};
     ui_set_looper(&l4); ui_page_chord(&lpb, 1);                               shot(dir, "x5-looper-stopped-off");
     ui_set_looper(&l0); ui_input(0, 0, 1);

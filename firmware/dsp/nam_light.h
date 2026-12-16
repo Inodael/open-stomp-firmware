@@ -33,6 +33,12 @@ int light_loaded(void);
 void light_reset(void);                          /* silence (cheap: the audio interrupt) */
 /* n: a multiple of 32; in may be out */
 void light_process(const float *in, float *out, int n);
+/* build 139: per NAM engine (nam_a2.h NAM_ENGINES; the functions above are engine 0's) */
+int light_load_at(int e, const void *blob, size_t len, uint32_t model_crc);
+void light_unload_at(int e);
+int light_loaded_at(int e);
+void light_reset_at(int e);
+void light_process_at(int e, const float *in, float *out, int n);
 
 #ifdef __cplusplus
 }

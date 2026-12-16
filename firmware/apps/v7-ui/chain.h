@@ -2,8 +2,8 @@
  *
  * A preset's chain is fixed (chain_free 0: the eight blocks, each switched on / off, as before v58) or free (1): up to
  * DSP_CHAIN blocks in any order, starting from nothing (Settings > Chain > Clear the chain) or from a fixed chain
- * (Settings > Chain: the blocks that were on, in their order). One Gate, Amp and Cab; OD/FX, EQ, Mod and Delay up to 3
- * and Reverb up to 2: the eight blocks' own instances, then the copies (x_*: DSP_XKIND order). Home's Add tile picks a
+ * (Settings > Chain: the blocks that were on, in their order). One Gate; OD/FX, EQ, Mod and Delay up to 3; Reverb, Amp
+ * and Cab up to 2 (build 139: a second Amp and Cab, their own NAM and IR engines): the eight blocks' own instances, then the copies (x_*: DSP_XKIND order). Home's Add tile picks a
  * kind (add_req); a block page's last row removes it. A copy keeps only its type's controls (xk, by xslot): a new type
  * starts at that type's defaults.
  *
@@ -96,11 +96,40 @@ static int xslot(int kind, const volatile float *v)
     }
 }
 static int x_t(int i) { int t = (int)(x_type[i] + 0.5f), n = x_ntypes(DSP_XKIND(i)); return t >= 0 && t < n ? t : 0; }
+/* build 139: the second Amp's and Cab's pages: the first's rows, on their own values (main.c x_type, xk). The Cab's
+ * Length lists every length (the first's hides those its IR is shorter than). */
+static const char *amp2_model_label(int g) { return pk_model_label(&pk_nam2, g); }
+static const char *amp2_var_label(int v) { return pk_variant_label(&pk_nam2, v); }
+static const char *cab2_model_label(int g) { return pk_model_label(&pk_ir2, g); }
+static const char *cab2_var_label(int v) { return pk_variant_label(&pk_ir2, v); }
+static const struct ui_param amp2_params[] = {
+    {"Engine", &xk[DSP_AMP2][2], 0, 1, 1, UI_LIST, 0, amp_mode_label},   /* (shown when its model has a fitted filter) */
+    {"Input", &xk[DSP_AMP2][0], -24, 24, 1, UI_DB, 0, 0},
+    {"Output", &xk[DSP_AMP2][1], -36, 12, 1, UI_DB, 0, 0},
+};
+static const struct ui_param cab2_params[] = {
+    {"Length", &xk[DSP_CAB2][3], 0, CAB_LENS - 1, 1, UI_LIST, 0, cab_len_label},
+    {"Level", &xk[DSP_CAB2][0], -24, 12, 1, UI_DB, 0, 0},
+    {"Low cut", &xk[DSP_CAB2][1], 20, 1000, 0.06f, UI_LCUT, 0, 0},
+    {"High cut", &xk[DSP_CAB2][2], 1000, 20000, 0.06f, UI_HCUT, 0, 0},
+};
+static struct ui_param amp2_rows[5], cab2_rows[6];
+static const struct ui_param *amp2_variant(uint8_t *n)
+{
+    int e = !light_loaded_at(1);
+    return pk_rows(&pk_nam2, amp2_rows, "Model", amp2_model_label, amp2_var_label, amp2_params + e, 3 - e, n);
+}
+static const struct ui_param *cab2_variant(uint8_t *n)
+{
+    return pk_rows(&pk_ir2, cab2_rows, "IR", cab2_model_label, cab2_var_label, cab2_params, 4, n);
+}
 /* copy i's rows: its type's rows, pointed at its own values */
 static SDRAM_KEYS struct ui_param xrows[DSP_NX][20];   /* (DTCM is full) */
 static const struct ui_param *x_rows(int i, uint8_t *n)
 {
     int kind = DSP_XKIND(i), r = 0;
+    if (kind == 2) return amp2_variant(n);                 /* build 139: the second Amp, Cab (blocks.h) */
+    if (kind == 3) return cab2_variant(n);
     if (kind == 1 || (kind >= 5 && kind <= 7)) return tv_page(tv_of_x(i), n);   /* v77: (fxtypes.h) */
     uint8_t m;
     const struct ui_param *src = kind_rows(kind, x_t(i), &m);
@@ -116,9 +145,9 @@ static const struct ui_param *x_rows(int i, uint8_t *n)
     return xrows[i];
 }
 #define XV(i) static const struct ui_param *xv##i(uint8_t *n) { return x_rows(i, n); }
-XV(0) XV(1) XV(2) XV(3) XV(4) XV(5) XV(6) XV(7) XV(8) XV(9)
+XV(0) XV(1) XV(2) XV(3) XV(4) XV(5) XV(6) XV(7) XV(8) XV(9) XV(11) XV(12)
 static const struct ui_param *(*const xvar[DSP_NX])(uint8_t *) = {xv0, xv1, xv2, xv3, xv4, xv5, xv6, xv7, xv8, xv9,
-                                                                  split_var};
+                                                                  split_var, xv11, xv12};
 /* the EQ copies' curves */
 static void xeq_resp(int i, const float *hz, int n, float *db)
 {
@@ -148,6 +177,9 @@ static int keys_ready;                                     /* key_default holds 
 static void x_defaults(int i)
 {
     int kind = DSP_XKIND(i);
+    if (kind == 2) { xk[i][0] = 0; xk[i][1] = 0; xk[i][2] = 0; return; }   /* build 139: the second Amp: 0 dB, Native */
+    if (kind == 3) { xk[i][0] = 0; xk[i][1] = EQ_LCUT_OFF; xk[i][2] = EQ_HCUT_OFF; xk[i][3] = 0; return; }   /* Cab: 0 dB,
+                                                              no cuts, Full */
     int tv = tv_of_x(i);
     if (tv >= 0 && tv_val(tv) >= (int32_t)OSFX_NUM_BASE) { tv_defaults(tv); return; }   /* v77: an installed module */
     uint8_t m;
@@ -179,8 +211,12 @@ __attribute__((noipa)) static void x_poll(void)            /* a copy's type chan
 {
     tv_knobs_poll();                                       /* v77: (a main block's: an installed module's) */
     for (int i = 0; i < DSP_NX; i++)
-        if (x_type[i] != x_seen[i]) { x_seen[i] = x_type[i]; if (i != DSP_WAH && i != DSP_SPLIT) x_defaults(i); }   /* (the Wah's controls
-                                                              are its own, whatever the model) */
+        if (x_type[i] != x_seen[i]) {
+            x_seen[i] = x_type[i];
+            if (i != DSP_WAH && i != DSP_SPLIT && i != DSP_AMP2 && i != DSP_CAB2) x_defaults(i);   /* (the Wah's controls
+                                                              are its own, whatever the model; the second Amp's and
+                                                              Cab's "type" is their model / IR) */
+        }
 }
 
 /* names: "Delay", or "Delay 1", "Delay 2" while there are more than one in the chain (by instance order) */
@@ -194,7 +230,10 @@ static int inst_num(int b)                                  /* the number in b's
     for (int i = 0; i < NINST; i++)
         if (DSP_KIND(i) == kind && inst_in(i)) { cnt++; if (i < b) rank++; }
     if (!(cnt > 1 || b >= DSP_BLOCKS)) return 0;
-    if (!(cnt > 1 && inst_in(b))) rank = b < DSP_BLOCKS ? 1 : 2 + (b - DSP_BLOCKS) % 2;
+    if (!(cnt > 1 && inst_in(b))) {                         /* (out of the chain: its place among its kind's) */
+        rank = 1;
+        for (int i = 0; i < b; i++) rank += DSP_KIND(i) == kind;
+    }
     return rank;
 }
 static void names_update(void)
@@ -246,7 +285,7 @@ __attribute__((noipa)) static int chain_add(int kind, int where)   /* the block 
     if (chain_free < 0.5f) { ui_message("A fixed chain has every block", ""); return -1; }
     int n = chain_count(), row = where == 2 ? 1 : where == 3 ? 2 : 0, first = where == 1;
     if (n >= DSP_CHAIN) { ui_message("The chain is full (12 blocks)", ""); return -1; }
-    if (row && (kind == 0 || kind == 2 || kind == 3 || kind == 9)) {
+    if (row && (kind == 0 || kind == 9)) {                  /* (build 139: the Amps and Cabs can) */
         char m[40]; put(put(m, kind_name[kind]), ": not in a Split's rows");
         ui_message(m, "");
         return -1;
@@ -272,6 +311,13 @@ __attribute__((noipa)) static int chain_add(int kind, int where)   /* the block 
     *inst_on(b) = 1.0f;
     if (b == 2) amp_mode = s_def_amp;                       /* v73: Settings > Amp and Cab */
     if (b == 3) cab_len = s_def_cab;
+    if (b == AMP2_I || b == CAB2_I) {                       /* build 139: the second Amp / Cab: the first's model / IR */
+        int i = b - DSP_X0;
+        x_defaults(i);
+        x_type[i] = b == AMP2_I ? amp_model : cab_ir;
+        x_seen[i] = x_type[i];
+        if (b == AMP2_I) xk[i][2] = s_def_amp; else xk[i][3] = s_def_cab;
+    }
     chain_normalize();
     names_update();
     ui_message(inst_nm[b], " added");
@@ -385,7 +431,7 @@ static char *chain_usb(char *o, const char *q)
     }
     int named = (int)(seen >> WAH_I & 1u);
     if (n < 0 || (chain_free < 0.5f && n != 0 && n != DSP_BLOCKS + named)) {
-        o = put(o, chain_free > 0.5f ? "err chain: up to 12 different blocks (gate drive amp cab eq mod delay rev, drive2 drive3 eq2 eq3 mod2 mod3 delay2 delay3 rev2, wah)"
+        o = put(o, chain_free > 0.5f ? "err chain: up to 12 different blocks (gate drive amp cab eq mod delay rev, drive2 drive3 eq2 eq3 mod2 mod3 delay2 delay3 rev2, wah, split, amp2 cab2)"
                    : wah ? "err chain: all 8 of gate drive amp cab eq mod delay rev, once each (and wah, if you like)"
                          : "err chain: all 8 of gate drive amp cab eq mod delay rev, once each");
         return o;
