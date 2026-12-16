@@ -1434,7 +1434,7 @@ static volatile float s_dcache = 1;                        /* the CPU's data cac
 static volatile float s_rec_src = 0, s_rec_db = 0, s_play = 1;
 static volatile float s_play_knob = 1;
 /* Power */
-static volatile float s_low_bat = 2;
+static volatile float s_low_bat = 2, s_bat_exact = 1;   /* s_bat_exact: build 130 */
 /* Tuner (v39; s_tun_out with the audio code above) */
 static volatile float s_tun_ref = 440;
 /* MIDI (v41): channel 0 = all (omni), else 1..16; MIDI clock sets the tempo; send the pedal's changes */
@@ -2053,10 +2053,12 @@ static const char *const h_usbbt[] = {
 };
 static const struct ui_param g_power[] = {
     HEAD("Charging"), SW("Charge from Computer", &set_charge_usb), LST("Low Battery Warning", &s_low_bat, 3, lab_low_bat),
+    SW("Exact Battery Level", &s_bat_exact),
     HEAD("Startup"), LST("Preset at Power-On", &s_boot_preset, 2, lab_boot),
 };
 static const char *const h_power[] = {
     0, "Off: the pedal runs on its battery when on USB.", "A message when the battery gets low.",
+    "Off: as the stock firmware, in steps of about 5 %.",
     0, "The preset loaded at start.",
 };
 static const struct ui_param g_info[] = {
@@ -2211,7 +2213,7 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"in_trim", &s_in_trim, -12, 12}, {"ovl_auto", &s_ovl, 0, 2}, {"ovl_warn", &s_ovl_warn, 0, 1}, {"monitor", &s_monitor, 0, 1},
     {"out_stereo", &s_out_stereo, 0, 1},                   /* build 77 */
     {"rec_src", &s_rec_src, 0, 2}, {"rec_db", &s_rec_db, -12, 12}, {"play_level", &s_play, 0, 1},
-    {"play_knob", &s_play_knob, 0, 1}, {"low_bat", &s_low_bat, 0, 3},
+    {"play_knob", &s_play_knob, 0, 1}, {"low_bat", &s_low_bat, 0, 3}, {"bat_exact", &s_bat_exact, 0, 1},
     {"tuner_out", &s_tun_out, 0, 1}, {"tuner_ref", &s_tun_ref, 430, 450},
     {"midi_ch", &s_midi_ch, 0, 16}, {"midi_clock", &s_midi_clock, 0, 1}, {"dly_keep", &s_dly_keep, 0, 1}, {"midi_out", &s_midi_out, 0, 1}, {"ble", &s_ble, 0, 1},
     {"midi_tx", &s_midi_tx, 0, 16}, {"pc_off", &s_pc_off, 0, 1}, {"midi_send", &s_mo_mask, 0, 127}, {"midi_ports", &s_mport_mask, 0, 7},   /* build 104 */
@@ -3400,6 +3402,7 @@ static void buttons_poll(uint32_t ms)                       /* v56: HOME, SYS, S
 }
 static void power_poll(uint32_t ms)                         /* the battery: the status bar, the low battery warning */
 {
+    power_set_exact(s_bat_exact > 0.5f);
     power_update(ms, usb_host_present(), set_charge_usb > 0.5f);
     const struct power_status *ps = power_get();
     struct ui_power pw = {ps->pct, ps->mv, ps->vbus, ps->host, ps->charging, ps->paused, ble_state() == BLE_LINKED,
@@ -3775,6 +3778,8 @@ int main(void)
                 o = put(o, " bat_now="); o = fmt_u(o, (uint32_t)ps->pct_now);
                 o = put(o, " bat_mv="); o = fmt_u(o, (uint32_t)ps->mv);
                 o = put(o, " bat_adc="); o = fmt_fix(o, ps->adc10, 1);
+                o = put(o, " bat_raw="); o = fmt_fix(o, ps->raw10, 1);   /* build 129: 12 bits, x10 */
+                o = put(o, " bat_mvf="); o = fmt_u(o, (uint32_t)ps->mv_fine);
                 o = put(o, " vbus="); o = fmt_u(o, ps->vbus);
                 o = put(o, " host="); o = fmt_u(o, ps->host);
                 o = put(o, " charging="); o = fmt_u(o, ps->charging);

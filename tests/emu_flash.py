@@ -2904,6 +2904,34 @@ if "command" in sym and "accept_upload" in sym:
         for _ in range(n): call("exp_poll"); call("pd_poll")
     def sweep(pts, n=40):                                  # (tip, ring) points, held n polls each
         for t_, r_ in pts: jack(t_, r_, 1, n)
+    # build 129: the battery at the ADC's full 12 bits (raw10, mv_fine) beside stock's 8-bit average (adc10, mv):
+    # 3365 = 210.3 in 8 bits: 3.880 V in stock's steps, 3.886 V between them
+    call("power_set_bat_ch", 9); adcv[9] = 3365
+    for k_ in range(140): call("power_update", 900000 + 10 * k_, 0, 0)
+    pw_ = struct.unpack("<6i", bytes(mu.mem_read(call("power_get"), 24)))
+    # build 130: Exact Battery Level (on by default): the level from the 12-bit average, rounded (3365: 57.4 -> 57; stock's
+    # 8-bit way: 55), every 3 s, once a whole percent away (3353: 53.5 from 53 holds)
+    pw_exact = pw_[0]
+    tms_ = [902000]
+    def bat_run(v_, secs_):
+        adcv[9] = v_
+        for k_ in range(int(secs_ * 100)): call("power_update", tms_[0], 0, 0); tms_[0] += 10
+        return struct.unpack("<2i", bytes(mu.mem_read(call("power_get"), 8)))
+    b1 = bat_run(3355, 7)        # 54.2: a jump of 3 at once
+    b2 = bat_run(3350, 7)        # 52.6 -> 53
+    b3 = bat_run(3353, 7)        # 53.5: under a whole percent from 53: holds
+    call("power_set_exact", 0)
+    b4 = bat_run(3365, 2)        # stock: 55 measured, the level shown walking 1 % every 3 s
+    call("power_set_exact", 1)
+    adcv[9] = 3365
+    check("app (build 130): Exact Battery Level: the level shown is the 12-bit average's, rounded (57 at 3365, then 54, "
+          "53, and 53 held at 53.5), not stock's 8-bit one (55, 1 % at a time)",
+          pw_exact == 57 and b1 == (54, 54) and b2 == (53, 53) and b3 == (53, 54) and b4[1] == 55 and b4[0] in (53, 54),
+          f"{pw_exact} {b1} {b2} {b3} {b4}")
+    call("power_set_bat_ch", 2)
+    check("app (build 129): the battery's 12-bit average (bat_raw 3365.0) and the voltage from it to the mV (3.886 V), "
+          "beside stock's 8-bit one (210.0, 3.880 V)", pw_[3] == 2100 and pw_[2] == 3880 and pw_[4] == 33650
+          and pw_[5] == 3886, f"{pw_}")
     lohi_dual = (rf(sym["s_exp_lo"]), rf(sym["s_exp_hi"]))
     pd_clear(); wr(sym["hw_model"], 3); wr(sym["tiny"], 1); wf(sym["s_exp_en"], 0.0); wf(sym["s_exp_wire"], 0.0)
     wf(sym["s_exp_cal"], 0.0); call("groups_order"); call("pd_poll")

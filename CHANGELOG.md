@@ -12,6 +12,9 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Added
 
+- **Settings > Info > Battery and Power: Voltage**, to the millivolt. The battery is now also read at the ADC's full 12
+  bits, so a load's small dip in voltage shows. Over USB, the status line has
+  `bat_raw` and `bat_mvf`.
 - **Expression pedals, several at once.** **Settings > Expression Pedal** lists your pedals (up to 8, all playing at
   once): the full Dual Stomp's built-in one, the Tiny Stomp's Exp / Ctrl jack, and any pedal or footswitch that sends
   MIDI over Bluetooth, USB or a MIDI interface. **Add a Pedal**, then move the pedal or press the footswitch: it
@@ -92,6 +95,10 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Changed
 
+- **The battery level holds steady.** On battery it is now worked out from the full-resolution reading every 3 s
+  and goes down about 1 % at a time. Before, the stock-style reading moved in steps of about 5 %, so near a step's
+  edge the level went down and back up, and it read up to 5 % low. Settings > Power > **Exact Battery Level** (On)
+  switches back to the stock way. Charging works as before.
 - **Charge from Computer** (Settings > Power) is now On by default: the pedal charges while connected to a computer.
   Pedals that already have saved settings keep the setting they had (Off unless you changed it); switch it on there.
 - A cleanup pass over the whole firmware (drivers, DSP, screen, app), with no change in what the pedal does: the sound

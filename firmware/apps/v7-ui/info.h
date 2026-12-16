@@ -29,7 +29,8 @@ static int info_line(int i, char *l, char *v)
     case 2:
         put(l, "Battery");
         if (ps->pct < 0) { put(o, "measuring..."); return UI_INFO_DIM; }
-        o = fmt_u(o, (uint32_t)ps->pct); o = put(o, "%   "); o = fmt_fix(o, ps->mv / 10, 2); put(o, " V");
+        o = fmt_u(o, (uint32_t)ps->pct); o = put(o, "%   ");
+        o = fmt_fix(o, (s_bat_exact > 0.5f ? ps->mv_fine : ps->mv) / 10, 2); put(o, " V");   /* (build 130) */
         return ps->pct <= 10 && !ps->charging ? UI_INFO_WARN : UI_INFO_TEXT;
     case 3: put(l, "Charging"); put(o, ps->charging ? "Yes" : ps->paused ? "Paused (computer)" : "No");
         return ps->charging ? UI_INFO_GOOD : ps->paused ? UI_INFO_WARN : UI_INFO_DIM;
@@ -59,6 +60,11 @@ static int info_line(int i, char *l, char *v)
     case 12: put(l, "Cab IR"); put_cut(o, pk_ir.loaded < 0 ? "None" : pk_ir.name); return UI_INFO_TEXT;
     case 13: put(l, "Theme"); put_cut(o, theme_now.name); return UI_INFO_TEXT;
     case 14: put(l, "Flash"); put(o, flash_ok ? "OK" : "Not available"); return flash_ok ? UI_INFO_GOOD : UI_INFO_WARN;
+    case 16:                                               /* build 129: to the mV (a load's sag shows) */
+        put(l, "Voltage");
+        if (ps->pct < 0) { put(o, "measuring..."); return UI_INFO_DIM; }
+        put(fmt_fix(o, ps->mv_fine, 3), " V");
+        return UI_INFO_TEXT;
     case 15: put(l, "Audio errors"); fmt_u(o, info_err); return info_err ? UI_INFO_WARN : UI_INFO_DIM;
     default: *l = 0; return UI_INFO_END;
     }

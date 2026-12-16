@@ -569,7 +569,7 @@ UI_COLD static int info_sub(const uint8_t *k, int n, int i, char *l, char *v)
     return info_line(k[i], l, v);
 }
 UI_COLD static int audio_line(int i, char *l, char *v) { static const uint8_t k[] = {7, 8, 9, 15, 6}; return info_sub(k, 5, i, l, v); }
-UI_COLD static int batt_line(int i, char *l, char *v) { static const uint8_t k[] = {2, 3, 4, 5}; return info_sub(k, 4, i, l, v); }
+UI_COLD static int batt_line(int i, char *l, char *v) { static const uint8_t k[] = {2, 16, 3, 4, 5}; return info_sub(k, 5, i, l, v); }
 /* Crash Log: the record the last start showed (crash_show_saved), if any */
 UI_COLD static int crash_line(int i, char *l, char *v)
 {
