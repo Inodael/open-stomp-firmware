@@ -8,8 +8,10 @@
 #include <stdint.h>
 
 enum { BLE_OFF, BLE_START, BLE_READY, BLE_LINKED };   /* off / setting the module up / waiting / a device connected */
-struct ble_stats { uint32_t rx, tx, overruns, errors, dropped, msgs, tx_drop, resent, lost; };   /* resent: frames sent
-                                                   again (v50), lost: asked for one no longer kept */
+struct ble_stats { uint32_t rx, tx, overruns, errors, dropped, msgs, tx_drop, resent, lost, bad_in, dup_in, ack_late; };
+                                                /* resent: frames sent again (v50), lost: asked for one no longer kept;
+                                                   build 135: bad_in: host frames damaged, dup_in: sent again;
+                                                   build 137: ack_late: frames sent on without the host's 0E */
 extern struct ble_stats ble_st;
 
 void ble_set_power_pin(uint32_t port, uint32_t bit);   /* v61: the module's power pin, before ble_init (default GPIO2_10) */
@@ -24,10 +26,14 @@ void ble_send(const uint8_t *p, int n);      /* MIDI bytes out, while a device i
  * through it since connecting. ble_read_line / ble_read_raw read its bytes as usb_read_line / usb_read_raw do; ble_text
  * sends text (0: not linked, or no room within 50 ms); ble_room: bytes free to send (the status line waits for it). */
 int ble_host(void);
+extern volatile uint32_t ble_syncs;          /* build 134: syncs (09) taken: each a host starting afresh (a Manager
+                                                started again on a link still up: the pedal saw no new connection) */
 int ble_read_line(char *buf, int cap);
 int ble_read_raw(uint8_t *buf, int cap);
 int ble_text(const char *s);
+int ble_status_text(const char *s);          /* build 135: a status line (queued behind replies, see ble_room) */
 uint32_t ble_room(void);
+uint32_t ble_text_max(void);                 /* build 132: the most ble_text takes room for at once */
 void ble_tick(void);                         /* v51: the send allowance, from the audio tick */
 extern volatile uint32_t ble_beat;          /* v51b: counts while waiting for the module (the hang watch) */
 /* For bring-up over USB: ble_at sends one AT command (0xFF, the text, 0xFE; blocks ~0.5 s); ble_log writes the

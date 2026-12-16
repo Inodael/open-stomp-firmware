@@ -12,6 +12,10 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Added
 
+- `preset_new N [free|fixed]` (build 138): a new preset in an empty one, as pressing it in the pedal's preset list
+  (every value at its default; a free chain with no blocks, or the fixed chain), so the Manager can offer it when an
+  empty preset is clicked.
+
 - **Settings > Info > Battery and Power: Voltage**, to the millivolt. The battery is now also read at the ADC's full 12
   bits, so a load's small dip in voltage shows. Over USB, the status line has
   `bat_raw` and `bat_mvf`.
@@ -95,6 +99,26 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Changed
 
+- **The Manager over Bluetooth is quicker and steadier.** The pedal's status takes much less of the Bluetooth link
+  (which carries only about 2 KB/s): a change on the pedal (preset, blocks, the screen, the tuner) reaches the Manager
+  within 0.2 s instead of up to a second; the meters and DSP go once a second, and the diagnostics every 10 s. The
+  status now counts preset-list and settings changes (`pgen=`, `sgen=`), and `fxlist` gives the effect list's checksum
+  (`sum=`), so the Manager reads those again only when they change. Text now goes over Bluetooth in 60-byte frames
+  (was 200): the link damages a frame now and then, more often the longer it is (about 1 in 7 at full length, 1 in
+  100 at 60 bytes). The Manager now asks for just the damaged frame again, not it and everything after it; numbers
+  go without trailing zeros (`1` for `1.000`, a third less to send on a preset change); and the whole status line
+  goes every 5 minutes instead of every 30 s (it held up whatever came after it for 1-2 s). Text for the Manager now
+  waits in a queue instead of the pedal waiting for room: before, a reply that found no room in 0.3 s was dropped
+  (and so was everything else in that pass of the main loop), which the Manager showed as "the pedal didn't answer".
+  Replies go ahead of status lines. Commands from the Manager are checked and answered, so a damaged one is sent
+  again rather than run as something else, and a lost one is sent again. A Manager starting again on a connection
+  that stayed up gets the whole status at once, and nothing meant for the one before. The pedal's short control messages
+  (credits, sync answers, command answers) carry a check byte, so one spliced with another on the way is dropped
+  instead of read wrong. What looked like radio damage was mostly the pedal's Bluetooth module: it sends about 1.5 KB/s
+  over the air, and when the pedal gave it more than that, it overwrote packets it hadn't sent yet (a whole status
+  line after a sync wiped out the sync's answer every time). A Manager that says so now confirms what it receives,
+  and the pedal keeps no more than 6 frames unconfirmed, so the module never gets more than it can hold.
+  ([#70](https://github.com/JackMechem/open-stomp-firmware/issues/70))
 - **The battery level holds steady.** On battery it is now worked out from the full-resolution reading every 3 s
   and goes down about 1 % at a time. Before, the stock-style reading moved in steps of about 5 %, so near a step's
   edge the level went down and back up, and it read up to 5 % low. Settings > Power > **Exact Battery Level** (On)
@@ -111,6 +135,10 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Fixed
 
+- **Bluetooth status buffers too small.** The status line had grown past the buffers that track what was sent over
+  Bluetooth, so its last ~60 fields were sent again every second, and a whole line ran past its buffer. The line is
+  also no longer built on the stack, where a preset with many copies in the chain could overrun it.
+  ([#70](https://github.com/JackMechem/open-stomp-firmware/issues/70))
 - A MIDI CC or expression pedal mapped to an effect module's knob (Talker's Attack, say) now moves it across that
   knob's own range and taper. It went far past the knob's ends (up to 1,000,000 ms).
 - The Tiny Stomp's Exp / Ctrl jack no longer learns a too-high toe from the plug going in (the tip read above the
