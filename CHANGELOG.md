@@ -219,6 +219,11 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
   footswitches, Stomp jobs for every block, room for more settings, the Tiny Stomp's menu button and double press,
   Charge from Computer on by default, and fixes for crashes on the Info pages. Use it with Open Stomp Manager
   0.13.0-beta.2.
+- **1.1.2-beta.3** (build 141): the looper's undo levels, clean loop point, stop modes, armed and drum-synced starts,
+  overdub decay, half speed, reverse, waveform and WAV save / load; two Amps and two Cabs, and Amps and Cabs in the
+  Split's rows; several expression pedals (MIDI and Bluetooth too) and the Tiny Stomp's Exp / Ctrl jack; slot rename
+  in place; New Preset from the Manager; quicker, more reliable Bluetooth; the exact battery voltage. Use it with
+  Open Stomp Manager 0.13.0-beta.4.
 
 ## [1.1.1] - 2026-12-12
 
