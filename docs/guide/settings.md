@@ -278,7 +278,7 @@ More in [MIDI](midi-bluetooth-usb.md#midi).
 
 Everything the pedal responds to. First the fixed jobs, read only: **PC 0-99** (presets 1 to 100), **CC 69** (scene),
 **CC 71 / 72** (previous / next preset), **CC 80-87** (blocks on/off), **CC 60 / 61** (looper rec / stop), **CC 62 /
-63** (looper undo / clear), **CC 64** (tap tempo) and **CC 68** (tuner). A fixed job that a mapping takes over is
+63** (looper undo / clear), **CC 64** (tap tempo), **CC 68** (tuner) and **CC 70** (Home view: HOME). A fixed job that a mapping takes over is
 dimmed and says **overridden**.
 
 Then, under **Mapped**, one row per mapping: its CC (and channel, if it has its own) and what it drives, for example

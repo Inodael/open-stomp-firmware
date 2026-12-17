@@ -23,6 +23,8 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
   view's top-left button is Back. **Settings > Appearance > Home Screen: Chain** keeps the chain as Home (as before).
 - **Block icons** (#79, build 148): the chain's tiles show each block's icon in place of its name, a copy's number (Delay 2) in a
   small badge. **Settings > Appearance > Tile Labels: Names** shows the names (as before).
+- **MIDI CC 70: Home view** (#79, build 150, missed from 1.1.2-beta.4): a value of 64 or more does what HOME does: on Home it switches between the
+  Performance Home and the chain view, elsewhere it goes back to Home. MIDI > Incoming lists it with the other fixed jobs.
 
 - **Looper** (build 140):
   - **A clean loop point**: a recording keeps the 20 ms before the press, and its end crossfades into what was played
@@ -188,6 +190,8 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Fixed
 
+- **HOME on the Performance Home** (#79, build 150): missed from 1.1.2-beta.4, whose notes describe it. HOME now
+  switches between the Performance Home and the chain view; with the outline on the name, it hides the outline first.
 - **Bluetooth status buffers too small.** The status line had grown past the buffers that track what was sent over
   Bluetooth, so its last ~60 fields were sent again every second, and a whole line ran past its buffer. The line is
   also no longer built on the stack, where a preset with many copies in the chain could overrun it.

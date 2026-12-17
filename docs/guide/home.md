@@ -36,7 +36,8 @@ the Tiny Stomp); turning right moves it down to the chain strip. Press to open w
 ![The knob on the chain strip](images/home-performance-chain.png)
 
 HOME hides the outline again, and so does loading another preset (with the knob, a footswitch or MIDI). With the
-outline hidden, HOME opens the chain view, so HOME switches between the two.
+outline hidden, HOME opens the chain view, so HOME switches between the two. MIDI **CC 70** (value 64 or more) does
+the same as HOME, for a footswitch on a MIDI controller.
 
 **Back from the chain view**: HOME goes back one step: from a block's page to the chain view, from the chain view to
 the Performance Home. On the Tiny Stomp the chain view's top-left button is **Back** (in place

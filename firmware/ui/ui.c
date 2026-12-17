@@ -2640,8 +2640,14 @@ UI_COLD static void ph_load(void)                          /* the preset the kno
 }
 UI_COLD static void ph_input(int turn, int press, int back)
 {
+    int quiet = !on_preset && ph_pend < 0;                /* (the knob hidden, nothing waiting to load) */
     if ((press || back) && ph_pend >= 0) ph_load();       /* (turned, then pressed: that one, now) */
-    if (back) { on_preset = 0; return; }
+    if (back) {                                            /* Back (the HOME button): hides the knob; already hidden: the
+                                                              chain view, whose Back comes back here (a toggle) */
+        if (quiet) { cv = 1; need_full = 1; }
+        on_preset = 0;
+        return;
+    }
     if (!on_preset) {
         if (press) on_preset = 1;
         else if (turn && P) {

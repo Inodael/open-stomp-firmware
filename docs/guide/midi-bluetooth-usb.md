@@ -43,6 +43,7 @@ work the same way.
 | CC 64 (value 64 or more) | Tap tempo. |
 | CC 68 | Tuner: 64 or more on, below 64 off. |
 | CC 69, value 0 to 3 | Scene 1 to 4. Sent right after a program change, it waits for the preset. |
+| CC 70 (value 64 or more) | HOME: on Home, switches between the Performance Home and the chain view; elsewhere, goes back to Home. |
 | CC 71 / 72 (value 64 or more) | Previous / next saved preset. |
 | CC 80 to 87 | Gate, OD/FX, Amp, Cab, EQ, Mod, Delay, Reverb: 64 or more on, below 64 off. |
 | Clock, Start, Stop | Tempo, with **Clock Sets the Tempo** on. |

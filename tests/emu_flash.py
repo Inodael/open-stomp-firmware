@@ -1652,7 +1652,7 @@ if "command" in sym and "accept_upload" in sym:
           "the global map saved with the settings ('@delay_mix') and read back",
           v0_ == 0.0 and v1_ == 1.0 and bpm_ == 240.0 and sres == 0 and b"@delay_mix" in simg and b"@volume" in simg
           and n_g == n_g2 == 8, f"{v0_} {v1_} {bpm_} {sres} {n_g} {n_g2}")
-    # build 104: MIDI > Incoming: the fixed jobs (rows 1..10), then a row per mapping (from 12); a press opens the CC
+    # build 104: MIDI > Incoming: the fixed jobs (rows 1..11; CC 70 since build 150), then a row per mapping (from 13); a press opens the CC
     # editor (Remove: row 9; Map: row 8)
     # build 104: a mapping's own channel: CC 40 on channel 3 only (the receive channel: all); stored as "@C<target>"
     ccl("cc set g 40 delay_mix"); e40 = sym["ccg"] + 6 * (rd(sym["nccg"]) - 1); mu.mem_write(e40 + 3, b"\x03")
@@ -1664,7 +1664,7 @@ if "command" in sym and "accept_upload" in sym:
           "read back with it", c1 == 0.25 and c3 == 1.0 and b"@Cdelay_mix" in simg2 and ch40 == [3], f"{c1} {c3} {ch40}")
     call("cc_rows_build")
     call("ui_sys_button"); call("ui_input", 6, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 2, 0, 0)
-    call("ui_input", 0, 1, 0); s_in = ustr(); call("ui_input", 8, 0, 0); s_row = ustr()
+    call("ui_input", 0, 1, 0); s_in = ustr(); call("ui_input", 9, 0, 0); s_row = ustr()
     call("ui_input", 0, 1, 0); s_ed = ustr(); call("ui_input", 6, 0, 0); call("ui_input", 0, 1, 0); s_rm = ustr()
     n_rm = rd(sym["nccg"]); lst_r = ccl("cc")
     call("ui_input", 0, 1, 0); call("ui_input", 5, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 1, 0, 0)
@@ -1674,9 +1674,9 @@ if "command" in sym and "accept_upload" in sym:
     check("app (v55, build 104): MIDI > Incoming: a mapping's row opens the CC editor; Remove drops its entry (CC 20 "
           "delay mix) and goes back; the next row's Map set to This preset moves its entry (CC 21 drive, 20..60 %) "
           "into the preset's map",
-          s_in == "settings:18.1" and s_row == "settings:18.12" and s_ed == "settings:19.1" and s_rm == "settings:18.12"
+          s_in == "settings:18.1" and s_row == "settings:18.13" and s_ed == "settings:19.1" and s_rm == "settings:18.13"
           and n_rm == 7 and "g,20,delay_mix" not in lst_r and lst_mv.startswith("cc n=6/3") and "g,21," not in lst_mv
-          and "p,21,drive,20,60" in lst_mv and s_back == "settings:18.12",
+          and "p,21,drive,20,60" in lst_mv and s_back == "settings:18.13",
           f"{s_in} {s_row} {s_ed} {s_rm} {n_rm} {lst_r!r} {lst_mv!r} {s_back}")
     ccl("cc clear g"); ccl("cc clear p"); call("ui_input", 0, 0, 1); cmd("preset_delete 9"); wr(sym["preset_cur"], -1)
     mu.mem_write(sym["cc_vol"], struct.pack("<f", 1.0))
@@ -1986,20 +1986,23 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 1, 0); call("ui_input", 9, 0, 0); call("ui_input", 0, 1, 0); q7 = ustr()
     call("ui_input", 0, 1, 0); q8 = ustr(); call("ui_home_button"); q9 = ustr()
     call("ui_home_button"); q10 = ustr(); call("ui_input", 0, 0, 1); q11 = ustr(); c11 = rd(sym["preset_cur"])
+    call("ui_input", 0, 0, 1); q11b = ustr()               # (Back = the HOME button by default: a toggle)
+    call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); q11c = ustr()   # (the knob shown: Back hides it, no more)
     call("ui_select", 2); q12 = ustr(); call("ui_input", 0, 0, 1); q13 = ustr()
     call("ui_home_button"); q14 = ustr(); call("ui_home_button"); q15 = ustr()
     call("ui_input", 0, 1, 0); call("ui_home_button"); q16 = ustr()
+    midi((0xB0, 70, 127)); q17 = ustr(); midi((0xB0, 70, 0)); q18 = ustr(); midi((0xB0, 70, 127)); q19 = ustr()
     check("app (#79): the Performance Home: the default (PF perf 1, names 0); hidden, a turn shows the next preset and "
           "loads it once the knob rests (not after one refresh; by 7, 350 ms), and back (a quick back and forth loads nothing in between); a press: the name; left: the scenes, the gear (with a Preset page); right: the chain strip (stops there); another preset hides the "
           "knob; the strip opens the chain view; a block page's HOME goes back to it, HOME again to the Performance "
-          "Home; Back there changes nothing; a block selected (ui_select): the chain view, Back: the Performance Home; there, the knob hidden, HOME toggles the chain view "
-          "and the Performance Home; the knob shown, HOME hides it",
+          "Home; there, the knob hidden, Back (the HOME button) opens the chain view and Back comes back (the knob shown: it only hides it); a block selected (ui_select): the chain view, Back: the Performance Home; there, the knob hidden, HOME toggles the chain view "
+          "and the Performance Home; the knob shown, HOME hides it; MIDI CC 70 (>= 64) is HOME (0: nothing)",
           pfb == bytes([1, 0]) and q0 == "perf" and c1w == c0 and c1x == c0 and c1 == e1 != c0 and q1 == "perf" and c2w == e1 and c2 == c0 and q2 == "perf:preset"
           and q3 == "perf:scenes" and q4 in ("perf:gear", "perf:scenes") and q5 == "perf:chain" and q6 == "perf" and q7.startswith("home:")
-          and q8.endswith(":0") and not q8.startswith("home") and q9 == q7 and q10 == "perf" and q11 == "perf"
+          and q8.endswith(":0") and not q8.startswith("home") and q9 == q7 and q10 == "perf" and q11.startswith("home:") and q11b == "perf" and q11c == "perf"
           and c11 == rd(sym["preset_cur"]) and q12 == "home:2" and q13 == "perf"
-          and q14.startswith("home:") and q15 == "perf" and q16 == "perf",
-          f"{pfb} {q0} {c0} {e1} {c1w} {c1x} {c1} {q1} {c2w} {c2} {q2} {q3} {q4} {q5} {q6} {q7} {q8} {q9} {q10} {q11} {q12} {q13} {q14} {q15} {q16}")
+          and q14.startswith("home:") and q15 == "perf" and q16 == "perf" and q17.startswith("home:") and q18 == q17 and q19 == "perf",
+          f"{pfb} {q0} {c0} {e1} {c1w} {c1x} {c1} {q1} {c2w} {c2} {q2} {q3} {q4} {q5} {q6} {q7} {q8} {q9} {q10} {q11} {q11b} {q11c} {q12} {q13} {q14} {q15} {q16} {q17} {q18} {q19}")
     wf_("s_home", 1.0); wf_("s_tile_names", 1.0); call("prefs_apply")
     # v43c: on Home a preset or scene change leaves the bar alone (the name / boxes show it); on a block page a message
     for _ in range(4):

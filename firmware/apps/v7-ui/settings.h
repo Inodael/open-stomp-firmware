@@ -73,9 +73,9 @@ static const struct { const char *cc, *job; uint8_t a, b; } cc_fixed[] = {
     {"PC 0-99", "Presets 1-100", 255, 255}, {"CC 69", "Scene (0-3)", 69, 69}, {"CC 71 / 72", "Previous / next preset", 71, 72},
     {"CC 80-87", "Blocks on/off", 80, 87},
     {"CC 60 / 61", "Looper rec / stop", 60, 61}, {"CC 62 / 63", "Looper undo / clear", 62, 63}, {"CC 64", "Tap tempo", 64, 64},
-    {"CC 68", "Tuner", 68, 68},
+    {"CC 68", "Tuner", 68, 68}, {"CC 70", "Home view", 70, 70},
 };
-static const uint8_t cc_fixed_row[] = {1, 2, 3, 5, 7, 8, 9, 10};   /* (their rows: headings between) */
+static const uint8_t cc_fixed_row[] = {1, 2, 3, 5, 7, 8, 9, 10, 11};   /* (their rows: headings between) */
 UI_COLD static int cc_fixed_taken(int i)
 {
     for (int c = cc_fixed[i].a; c <= cc_fixed[i].b && c < 128; c++) if (cc_mapped(c)) return 1;

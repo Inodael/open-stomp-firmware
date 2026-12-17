@@ -1824,7 +1824,7 @@ static const struct ui_block mixer_page = {"Mixer", 0, p_mixer, 6, 0, 0, 0, 0, 0
 static volatile float s_cc_into = 0;
 LABELS(lab_cc_into, "Global", "This preset")
 static const char *act_cc_learn(int run);
-#define CC_IN_FIXED 11                                     /* build 104: MIDI > Incoming: the fixed jobs' rows, then the map's */
+#define CC_IN_FIXED 12                                     /* build 104: MIDI > Incoming: the fixed jobs' rows, then the map's */
 static struct ui_param cc_rows[CC_IN_FIXED + 1 + CC_G + CC_P] SDRAM_CC;   /* (DTCM and OCRAM are full; cc_rows_build) */
 /* v60: Settings > Expression pedal (expr.h): the full Dual Stomp's pedal and its button. Pedal: Auto = only on that
  * model (the unit's "BOOT JME=1"), Off (ignored, as before v60), On. Slot: A / B (the button switches; unmapped, A is
@@ -2131,6 +2131,7 @@ enum { MO_PC, MO_SCENE, MO_BLOCK, MO_TUNER, MO_TAP, MO_CLOCK, MO_CC };
 #define MIDI_CC_TAP    64
 #define MIDI_CC_TUNER  68
 #define MIDI_CC_SCENE  69                                  /* value 0..3: scene 1..4 (as Helix's snapshots) */
+#define MIDI_CC_HOME   70                                  /* (>= 64) HOME: the Performance Home <-> the chain view (#79) */
 #define MIDI_CC_PREV   71
 #define MIDI_CC_NEXT   72
 #define MIDI_CC_BLOCK  80                                  /* 80..87: the blocks in chain order */
@@ -2951,8 +2952,8 @@ __attribute__((noipa)) static void ctl_feed(void)          /* every main-loop pa
 
 /* ---- MIDI in (v41) ---------------------------------------------------------------------------------------------
  * Program change N: preset N + 1 (an empty one: nothing). CC 80..87: the blocks (value >= 64 on, < 64 off). CC 64
- * (>= 64): tap. CC 68: tuner on / off. CC 69 (v42): scene value + 1 (0..3). CC 71 / 72 (>= 64): previous / next preset. On the chosen channel (Settings >
- * MIDI; all by default). MIDI clock (Settings: off by default) sets the tempo like tap does: the beat from the last
+ * (>= 64): tap. CC 68: tuner on / off. CC 69 (v42): scene value + 1 (0..3). CC 71 / 72 (>= 64): previous / next preset.
+ * CC 70 (>= 64, #79): HOME. On the chosen channel (Settings > MIDI; all by default). MIDI clock (Settings: off by default) sets the tempo like tap does: the beat from the last
  * 4 beats' ticks (24 a beat), applied when it moves by 2 % or, once 4 beats are in, by 2 ms (the ticks are read in
  * the main loop: a few ms of jitter each, averaged out). Start / stop / a gap of 250 ms start the count over. */
 static uint32_t mclk_t[5], mclk_last;
@@ -3003,6 +3004,7 @@ __attribute__((noipa)) static void midi_in(const uint8_t *p, uint32_t us)   /* o
     else if (d1 == MIDI_CC_TUNER) ctl_tuner(d2 >= 64, SRC_MIDI);
     else if (d1 == MIDI_CC_SCENE) { if (d2 < SCENES) ctl_scene(d2, SRC_MIDI); }
     else if ((d1 == MIDI_CC_PREV || d1 == MIDI_CC_NEXT) && d2 >= 64) ctl_preset_step(d1 == MIDI_CC_NEXT ? 1 : -1, SRC_MIDI);
+    else if (d1 == MIDI_CC_HOME && d2 >= 64) ui_home_button();
 }
 static uint32_t clock_us(void)                             /* microseconds, from the cycle counter (wraps: 71 min) */
 {
