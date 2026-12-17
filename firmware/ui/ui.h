@@ -71,7 +71,11 @@ struct ui_block {
     const struct ui_curve *curve;   /* optional: a response curve (EQ) */
     uint8_t panel;            /* v52: a status panel under the header card (as the curve: then 3 rows show): UI_PANEL_* */
     uint8_t kind;             /* v58: 1 + the block it is a copy of (theme colour, module button); 0: itself */
+    uint8_t icon;             /* #79: its icon on Home (UI_IC_*; 0: the eight's, by kind; none for the rest) */
 };
+/* #79: the blocks' icons (the chain view's tiles): the eight in blocks.h order, then the Wah and the Split */
+enum { UI_IC_NONE, UI_IC_GATE, UI_IC_OD, UI_IC_AMP, UI_IC_CAB, UI_IC_EQ, UI_IC_MOD, UI_IC_DELAY, UI_IC_REV, UI_IC_WAH,
+       UI_IC_SPLIT };
 #define UI_MAXB 21               /* v58: blocks the UI can hold (the eight, then the extra copies; v60e: + the Wah;
                                     build 83: + the Split; build 139: + the second Amp and Cab) */
 enum { UI_PANEL_NONE, UI_PANEL_LOOPER, UI_PANEL_DRUMS };   /* v52: drawn from ui_set_looper / ui_set_drums */
@@ -214,6 +218,11 @@ struct ui_prefs {
     const char *fs_txt[2];    /* build 117 (#57): a Per Preset footswitch's text ("Hold to map", a step, the setting); 0:
                                  not one */
     const char *fs_st[2];     /* its state: the setting's value */
+    uint8_t perf;             /* #79: Home is the Performance Home (the preset big, the chain as a strip that opens the
+                                 chain view); 0: the chain view is Home (as before) */
+    uint8_t names;            /* #79: the chain view's tiles show the blocks' names (as before); 0: their icons */
+    uint8_t load_each;        /* #79: turning the hidden knob on the Performance Home loads every preset it passes; 0:
+                                 it shows them and loads the one it rests on (PH_REST ui_refresh calls later) */
 };
 #define UI_KO_ON    1         /* holding the knob is Back (Name page: Store / Delete letter / Back); hints say so */
 #define UI_KO_ICON  2         /* Home: the menu icon (left of the gear) */

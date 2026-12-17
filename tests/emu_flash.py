@@ -620,10 +620,12 @@ if "command" in sym and "accept_upload" in sym:
     # the new defaults are tested on their own (8i): footswitches in Stomp mode (each side's own job, as before),
     # both footswitches = the tuner at once (Tap both: Tuner, Hold both: Nothing), a hold (not a press) opens a list row as a list. PF: ui.c's struct
     # ui_prefs (list_hold at byte 18).
-    for k_, v_ in (("s_fs_mode", 2.0), ("s_both_tap", 1.0), ("s_both_hold", 2.0), ("s_fs_l", 0.0), ("s_fs_r", 1.0)):
+    # (#79: and Home as before: the chain, its tiles' names; the Performance Home is tested on its own, 8p)
+    for k_, v_ in (("s_fs_mode", 2.0), ("s_both_tap", 1.0), ("s_both_hold", 2.0), ("s_fs_l", 0.0), ("s_fs_r", 1.0),
+                   ("s_home", 1.0), ("s_tile_names", 1.0)):
         mu.mem_write(sym[k_], struct.pack("<f", v_))
     PF_LIST_HOLD = 18
-    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 44                # (build 117: fs_txt, fs_st; v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
+    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 48                # (#79: perf, names at 44; build 117: fs_txt, fs_st; v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
     mu.mem_write(sym["PF"] + PF_LIST_HOLD, b"\x01")
     call("bind_init"); call("settings_defaults")          # (v56: as main: the buttons first)
     call("scenes_reset")                                  # (as main does: four copies of the defaults)
@@ -1959,6 +1961,46 @@ if "command" in sym and "accept_upload" in sym:
     wf_("s_show_scn", 0.0); call("prefs_apply")
     check("app: 'Scenes on Home': Always shows them on a preset without scenes (scene 1); 'When the preset has them': "
           "hidden there, shown on one with scenes", (sh0, sh1, sh2) == (1, 0, 1), f"{(sh0, sh1, sh2)}")
+    # #79: the Performance Home (Appearance > Home Screen: Performance, the default; Tile Labels: Icons): the knob hidden,
+    # turning loads presets; a press shows it on the name, then the gear, the scenes, the chain strip; the strip opens
+    # the chain view (the Home before); HOME goes back, the Performance Home the last stop; another preset hides the knob
+    wf_("s_home", 0.0); wf_("s_tile_names", 0.0); call("prefs_apply")
+    pfb = bytes(mu.mem_read(sym["PF"] + 44, 2))
+    cmd("preset 9"); call("preset_settled"); call("preset_step", 1); e1 = rd(sym["preset_cur"])   # (the next one, as a footswitch)
+    cmd("preset 9"); call("preset_settled")
+    for _ in range(3):                                     # (HOME on the hidden Performance Home opens the chain view)
+        call("ui_home_button")
+        if ustr() == "perf": break
+    call("ui_refresh"); q0 = ustr(); c0 = rd(sym["preset_cur"])
+    call("ui_input", 1, 0, 0); c1w = rd(sym["preset_cur"]); q1 = ustr()       # (shown, not loaded yet)
+    call("ui_refresh"); c1x = rd(sym["preset_cur"])
+    for _ in range(6): call("ui_refresh")
+    c1 = rd(sym["preset_cur"])                                                   # (rested: loaded)
+    call("ui_input", -1, 0, 0); call("ui_input", 1, 0, 0); call("ui_input", -1, 0, 0)   # (a quick back and forth)
+    c2w = rd(sym["preset_cur"])
+    for _ in range(7): call("ui_refresh")
+    c2 = rd(sym["preset_cur"])
+    call("ui_input", 0, 1, 0); q2 = ustr(); call("ui_input", -1, 0, 0); q3 = ustr(); call("ui_input", -1, 0, 0); q4 = ustr()
+    call("ui_input", 9, 0, 0); q5 = ustr()
+    cmd("preset 10"); call("preset_settled"); call("ui_refresh"); q6 = ustr()
+    call("ui_input", 0, 1, 0); call("ui_input", 9, 0, 0); call("ui_input", 0, 1, 0); q7 = ustr()
+    call("ui_input", 0, 1, 0); q8 = ustr(); call("ui_home_button"); q9 = ustr()
+    call("ui_home_button"); q10 = ustr(); call("ui_input", 0, 0, 1); q11 = ustr(); c11 = rd(sym["preset_cur"])
+    call("ui_select", 2); q12 = ustr(); call("ui_input", 0, 0, 1); q13 = ustr()
+    call("ui_home_button"); q14 = ustr(); call("ui_home_button"); q15 = ustr()
+    call("ui_input", 0, 1, 0); call("ui_home_button"); q16 = ustr()
+    check("app (#79): the Performance Home: the default (PF perf 1, names 0); hidden, a turn shows the next preset and "
+          "loads it once the knob rests (not after one refresh; by 7, 350 ms), and back (a quick back and forth loads nothing in between); a press: the name; left: the scenes, the gear (with a Preset page); right: the chain strip (stops there); another preset hides the "
+          "knob; the strip opens the chain view; a block page's HOME goes back to it, HOME again to the Performance "
+          "Home; Back there changes nothing; a block selected (ui_select): the chain view, Back: the Performance Home; there, the knob hidden, HOME toggles the chain view "
+          "and the Performance Home; the knob shown, HOME hides it",
+          pfb == bytes([1, 0]) and q0 == "perf" and c1w == c0 and c1x == c0 and c1 == e1 != c0 and q1 == "perf" and c2w == e1 and c2 == c0 and q2 == "perf:preset"
+          and q3 == "perf:scenes" and q4 in ("perf:gear", "perf:scenes") and q5 == "perf:chain" and q6 == "perf" and q7.startswith("home:")
+          and q8.endswith(":0") and not q8.startswith("home") and q9 == q7 and q10 == "perf" and q11 == "perf"
+          and c11 == rd(sym["preset_cur"]) and q12 == "home:2" and q13 == "perf"
+          and q14.startswith("home:") and q15 == "perf" and q16 == "perf",
+          f"{pfb} {q0} {c0} {e1} {c1w} {c1x} {c1} {q1} {c2w} {c2} {q2} {q3} {q4} {q5} {q6} {q7} {q8} {q9} {q10} {q11} {q12} {q13} {q14} {q15} {q16}")
+    wf_("s_home", 1.0); wf_("s_tile_names", 1.0); call("prefs_apply")
     # v43c: on Home a preset or scene change leaves the bar alone (the name / boxes show it); on a block page a message
     for _ in range(4):
         if ustr().startswith("home"): break

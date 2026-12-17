@@ -92,6 +92,8 @@ light is yellow.
 - **Direction** [Normal]: Normal, Reversed.
 - **Fast Turning** [Normal]: Off, Normal, High.
 - **Hold to Move a Block** [0.5 s]: Off, 0.3 / 0.5 / 0.8 / 1.2 s.
+- **Turning on Home Loads** [Where You Stop]: on the Performance Home, turning the hidden knob loads the preset it
+  stops on (after about 0.3 s), or **Each One** it passes.
 
 **Lists**
 
@@ -217,6 +219,9 @@ What the pedal does when a preset needs more of the processor than there is. All
 - **Scenes on Home** [Always]: Always, or When the preset has them.
 - **Level Meters** [Off]: level meters on the screen (and for Open Stomp Manager): see
   [Level meters](home.md#level-meters). Off, the screen is as before and the pedal measures nothing.
+- **Home Screen** [Performance]: the preset's name big with the chain as a strip of squares, which opens the chain
+  (see [The Home screen](home.md)); or **Chain** (as before): the chain is Home.
+- **Tile Labels** [Icons]: the chain's blocks show icons (a copy's number in a small badge); or **Names** (as before).
 
 **Top Bar**
 

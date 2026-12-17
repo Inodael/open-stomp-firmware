@@ -177,7 +177,7 @@ pedals](controls.md#expression-pedals)). In Open Stomp Manager: **Pedal Settings
 
 ### A module button says "not in the chain"
 
-The preset has a Free chain without that block. Add it with **+** on Home
+The preset has a Free chain without that block. Add it with **+** in the chain view (press the chain strip on Home)
 ([Building a Free chain](home.md#building-a-free-chain)).
 
 ### The pedal doesn't charge from my computer

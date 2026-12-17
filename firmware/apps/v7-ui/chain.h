@@ -254,7 +254,8 @@ __attribute__((noipa)) static void ublk_build(void)
         uint16_t col = kind == 9 ? SPLIT_COLOR : w ? WAH_COLOR : blocks[kind].color;
         ublk[DSP_BLOCKS + i] = (struct ui_block){inst_nm[DSP_BLOCKS + i], &x_on[i], 0, 0, col,
                                                  inst_ab[DSP_BLOCKS + i], xvar[i], kind == 4 ? &xeq_curve[i - 2] : 0, 0,
-                                                 (uint8_t)(w ? 0 : kind + 1)};
+                                                 (uint8_t)(w ? 0 : kind + 1),
+                                                 (uint8_t)(kind == 9 ? UI_IC_SPLIT : w ? UI_IC_WAH : 0)};   /* (#79) */
     }
     names_update();
 }

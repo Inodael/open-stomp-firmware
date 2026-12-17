@@ -191,10 +191,12 @@ static int pmode;                                          /* v43: the footswitc
 static uint16_t ptag;                                      /* v57: its box colour (0: none) */
 static void scene_go(int c) { pscene = c + 1; }
 static uint8_t pko;                                        /* v62: knob only (the Tiny Stomp): UI_KO_* */
+static uint8_t pperf, pnm;                                 /* #79: the Performance Home, the tiles' names */
 static void prefs(void)
 {
     struct ui_prefs p = {(uint8_t)nsize, (uint8_t)tiles, fsbar > 0.5f, sdsp > 0.5f, (uint8_t)sbat, 30, 1, 1, 0, 0, wrap > 0.5f,
-                         {(uint8_t)fsl, (uint8_t)fsr}, 120, (uint8_t)pscene, (uint8_t)pmode, 0, ptag, 0, pko};
+                         {(uint8_t)fsl, (uint8_t)fsr}, 120, (uint8_t)pscene, (uint8_t)pmode, 0, ptag, 0, pko, 0, {0, 0},
+                         {0, 0}, {0, 0}, pperf, pnm};
     ui_set_prefs(&p);
 }
 
@@ -249,8 +251,8 @@ static const struct ui_param *f_extra(int b, uint8_t *n)
 static void split_chain(const int8_t *list, const int8_t *rows, int n)
 {
     free_chain(0, 0);
-    fcb[17] = blocks[1]; fcb[17].name = "Wah"; fcb[17].kind = 0;
-    fcb[18] = (struct ui_block){"Split", &fsplit_on, split_p, 4, 0x9E7A, "Split", 0, 0, 0, 0};
+    fcb[17] = blocks[1]; fcb[17].name = "Wah"; fcb[17].kind = 0; fcb[17].icon = UI_IC_WAH;
+    fcb[18] = (struct ui_block){"Split", &fsplit_on, split_p, 4, 0x9E7A, "Split", 0, 0, 0, 0, UI_IC_SPLIT};
     for (int b = 0; b < 19; b++) { fpos[b] = -1; frow[b] = 0; }
     for (int k = 0; k < n; k++) { fpos[list[k]] = (float)k; frow[list[k]] = rows[k]; }
     struct ui_chain c = {1, 12, &add_p, f_remove, frow, 18, f_extra};
@@ -560,5 +562,47 @@ int main(int argc, char **argv)
     ui_block_button(3, "Cab");                                             shot(dir, "kb-cab-page");
     ui_hold(); pscene = 0;
     pko = 0; prefs(); ui_set_menu(0);
+    /* #79: the Performance Home: the knob hidden (turning loads presets), shown on the name, the gear, the scenes, the
+     * chain strip; the strip opens the chain view (icons, copies numbered); HOME goes back */
+    {
+        static const struct ui_chain fixed = {0, 0, 0, 0, 0, -1, 0};
+        pnames[3] = "Big Lead"; pnames[4] = "Ambient Swell"; pgen++;
+        pperf = 1; pscene = 2; prefs(); ui_set_preset_page(pp_grp, 1); ui_set_settings(0, 0);
+        ui_init(blocks, NBLOCKS); ui_set_presets(&ui_p); ui_set_chain(pos); ui_set_chain_mode(&fixed);
+        gate_on = drive_on = amp_on = cab_on = eq_on = delay_on = rev_on = 1; mod_on = 0;
+        p_load(3); ui_home_button(); ui_home_button(); ui_refresh();       shot(dir, "ph1-perf");
+        ui_input(1, 0, 0); ui_refresh();                                   shot(dir, "ph2-perf-turned");
+        ui_input(-1, 0, 0); ui_input(0, 1, 0);                             shot(dir, "ph3-perf-name");
+        ui_input(-2, 0, 0);                                                shot(dir, "ph4-perf-gear");
+        ui_input(1, 0, 0);                                                 shot(dir, "ph5-perf-scenes");
+        ui_input(0, 1, 0);                                                 shot(dir, "ph5b-perf-scenes-pick");
+        ui_input(0, 1, 0); ui_input(2, 0, 0);                              shot(dir, "ph6-perf-chain");
+        ui_input(0, 1, 0);                                                 shot(dir, "ph7-chain-view");
+        ui_input(0, 1, 0);                                                 shot(dir, "ph7b-page-from-chain-view");
+        ui_home_button();                                                  shot(dir, "ph7c-home-chain-view");
+        ui_home_button();                                                  shot(dir, "ph7d-home-perf");
+        static const int8_t q12[] = {0, 1, 8, 9, 2, 3, 4, 10, 13, 6, 14, 7};
+        free_chain(q12, 12); prefs(); ui_home_button(); ui_refresh();      shot(dir, "ph8-perf-free-12");
+        ui_input(0, 1, 0); ui_input(9, 0, 0); ui_input(0, 1, 0);           shot(dir, "ph9-chain-view-12");
+        static const int8_t q6[] = {0, 1, 2, 3, 6, 14};
+        free_chain(q6, 6); prefs(); ui_home_button(); ui_input(0, 1, 0); ui_input(9, 0, 0); ui_input(0, 1, 0);
+                                                                           shot(dir, "pha-chain-view-6");
+        static const int8_t sq[] = {0, 1, 2, 3, 18, 6, 5, 14, 7}, sr[] = {0, 0, 0, 0, 0, 1, 1, 2, 0};
+        split_chain(sq, sr, 9); ui_home_button(); ui_home_button(); ui_refresh(); shot(dir, "phb-perf-split");
+        fsplit_on = 0; ui_refresh();                                       shot(dir, "phb2-perf-split-off");
+        fsplit_on = 1;
+        static const int8_t sq2[] = {18, 6, 14, 5, 2, 3}, sr2[] = {0, 1, 1, 1, 0, 0};
+        split_chain(sq2, sr2, 6); ui_home_button(); ui_home_button(); ui_refresh(); shot(dir, "phc-perf-split-first");
+        static const int8_t q16[] = {0, 1, 8, 9, 2, 3, 4, 10, 11, 13, 6, 14, 15, 7, 16, 5};
+        free_chain(q16, 16); prefs(); ui_home_button(); ui_home_button();
+        pko = UI_KO_ON | UI_KO_ICON | UI_KO_HOLD; prefs(); ui_set_menu(kmenu); ui_refresh(); shot(dir, "phd-tiny-16");
+        ui_input(0, 1, 0); ui_input(-9, 0, 0);                             shot(dir, "phe-tiny-menu");
+        ui_input(9, 0, 0); ui_input(0, 1, 0);                              shot(dir, "phf-tiny-chain-view");
+        ui_input(-30, 0, 0);                                               shot(dir, "phg-tiny-back-selected");
+        ui_input(0, 1, 0);                                                 shot(dir, "phg2-tiny-back-perf");
+        ui_input(0, 1, 0); ui_input(9, 0, 0); ui_input(0, 1, 0); ui_input(-1, 0, 0); ui_hold(); shot(dir, "phg3-tiny-hold-back");
+        pnm = 1; prefs(); ui_input(0, 1, 0); ui_input(9, 0, 0); ui_input(0, 1, 0); shot(dir, "phh-chain-view-names");
+        ui_home_button(); pko = 0; pperf = 0; pnm = 0; prefs(); ui_set_menu(0); ui_refresh(); shot(dir, "phi-classic-home");
+    }
     return 0;
 }

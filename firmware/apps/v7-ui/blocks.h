@@ -262,7 +262,7 @@ static void geq_resp(const float *hz, int n, float *db)
 static int geq_band(int i, float *hz, uint8_t *p0, uint8_t *p1) { return par_band(i, geq, 1, hz, p0, p1); }
 static const struct ui_curve geq_curve = {geq_resp, geq_band};
 static const struct ui_param geq_params[] = {EQ_PRE_ROW(&geq_pre, NEQP(eqp_geq_n), eqp_lg), PAR_ROWS(geq)};
-static const struct ui_block geq_block = {"Global EQ", &geq_on, geq_params, 17, 0, 0, 0, &geq_curve, 0, 0};
+static const struct ui_block geq_block = {"Global EQ", &geq_on, geq_params, 17, 0, 0, 0, &geq_curve, 0, 0, 0};
 /* Mod / Delay / Reverb: a Type row, then that type's controls (dsp/fx_types.h; each type keeps its own settings) */
 #define PCT(name, v) {name, v, 0, 1, 0.02f, UI_PCT, 0, 0}
 #define TENTH(name, v) {name, v, 0, 1, 0.02f, UI_TENTH, 0, 0}
@@ -342,12 +342,12 @@ static const struct ui_param *rev_variant(uint8_t *n) { return rev_rows((int)(re
 #endif
 #define NBLOCKS 8                 /* the pedal's eight module buttons, in chain order */
 static const struct ui_block blocks[NBLOCKS] = {
-    {"Gate", &gate_on, gate_params, 1, RGB565(64, 200, 180), 0, 0, 0, 0, 0},
-    {"OD/FX", &drive_on, drive_params, 4, RGB565(255, 128, 56), 0, od_variant, 0, 0, 0},
-    {"Amp", &amp_on, amp_params, 4, RGB565(230, 72, 90), 0, amp_variant, 0, 0, 0},
-    {"Cab", &cab_on, cab_params, 5, RGB565(200, 160, 90), 0, cab_variant, 0, 0, 0},
-    {"EQ", &eq_on, eq_params, 18, RGB565(150, 210, 90), 0, eq_variant, &eq_curve, 0, 0},
-    {"Mod", &mod_on, mod0, 4, RGB565(180, 120, 255), 0, mod_variant, 0, 0, 0},
-    {"Delay", &delay_on, dly0, 6, RGB565(96, 150, 255), 0, dly_variant, 0, 0, 0},
-    {"Reverb", &rev_on, rev0, 4, RGB565(120, 200, 255), "Rev", rev_variant, 0, 0, 0},
+    {"Gate", &gate_on, gate_params, 1, RGB565(64, 200, 180), 0, 0, 0, 0, 0, 0},
+    {"OD/FX", &drive_on, drive_params, 4, RGB565(255, 128, 56), 0, od_variant, 0, 0, 0, 0},
+    {"Amp", &amp_on, amp_params, 4, RGB565(230, 72, 90), 0, amp_variant, 0, 0, 0, 0},
+    {"Cab", &cab_on, cab_params, 5, RGB565(200, 160, 90), 0, cab_variant, 0, 0, 0, 0},
+    {"EQ", &eq_on, eq_params, 18, RGB565(150, 210, 90), 0, eq_variant, &eq_curve, 0, 0, 0},
+    {"Mod", &mod_on, mod0, 4, RGB565(180, 120, 255), 0, mod_variant, 0, 0, 0, 0},
+    {"Delay", &delay_on, dly0, 6, RGB565(96, 150, 255), 0, dly_variant, 0, 0, 0, 0},
+    {"Reverb", &rev_on, rev0, 4, RGB565(120, 200, 255), "Rev", rev_variant, 0, 0, 0, 0},
 };

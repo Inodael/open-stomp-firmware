@@ -28,7 +28,8 @@ buttons do is on the screen instead:
 - **The menu.** On Home, the menu icon (three bars, top left) is the first knob stop. Press it for **Settings**,
   **Global EQ**, **Tuner**, **Looper**, **Drums** and **Mixer**. Selected, it's underlined. Pressing the knob twice
   fast on Home opens the menu too, wherever the knob is. Holding the knob on Home also opens it; on a block, a hold
-  still picks the block up to move it.
+  still picks the block up to move it. In the chain view (opened from Home's chain strip) the top-left button is
+  **Back** instead, and a hold goes back to Home.
 - **Saving.** The gear right of the preset name opens the Preset page; its **Save / rename** opens the save list.
   (With the menu icon or the gear selected, the footswitch bar says what they hold: **Settings, Tuner, Looper,
   Drums** and **This preset: save, chain**.) On

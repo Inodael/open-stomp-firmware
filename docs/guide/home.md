@@ -1,8 +1,52 @@
 # The Home screen
 
-Home is where the pedal starts, and where HOME brings you back to: the preset you're playing and its chain of blocks.
+Home is where the pedal starts, and where HOME brings you back to. It shows the preset you're playing, big enough to
+read from the floor, with its chain as a row of small squares. One press opens the chain itself.
 
-![Home: a Free chain with two OD/FX and two Delays](images/home.png)
+![The Performance Home](images/home-performance.png)
+
+## The Performance Home
+
+From top to bottom:
+
+- **Status bar**: DSP load, battery and the rest (see below). On the Tiny Stomp, the menu at the top left.
+- **The gear** (the Preset page) and the **scene boxes**, top right.
+- **The preset**: its number, then its name as large as it fits (an orange **\*** after it with unsaved changes).
+- **The scene** in use, and the preset's own volume when it isn't 0 dB.
+- **The chain strip**: one square per block, in signal order, in the block's colour while it is on and dark with an
+  outline while it is off. A Split shows as two rows that part and meet again; while the Split is off, its rows are
+  dark and the line goes straight past them.
+
+  ![A Split chain on the strip](images/home-performance-split.png)
+- **Footswitch bar**: as on the chain view below.
+
+**The knob** starts hidden: turning it steps through the presets, showing each one, and loads the one you stop on
+(after about 0.3 s, or at once if you press); **Settings > Knob and Buttons > Turning on Home Loads: Each One** loads
+every preset you pass instead. Press it to show
+the outline, on the preset name first. Turning left moves it up to the scene boxes, then the gear (then the menu on
+the Tiny Stomp); turning right moves it down to the chain strip. Press to open what is outlined:
+
+| Outlined | Press |
+|---|---|
+| Preset name | Opens the **Presets** list. |
+| Gear | Opens the **Preset** page. |
+| Scene boxes | Turn to switch scenes; press or HOME when done. |
+| Chain strip | Opens the **chain view** (below). |
+
+![The knob on the chain strip](images/home-performance-chain.png)
+
+HOME hides the outline again, and so does loading another preset (with the knob, a footswitch or MIDI). With the
+outline hidden, HOME opens the chain view, so HOME switches between the two.
+
+**Back from the chain view**: HOME goes back one step: from a block's page to the chain view, from the chain view to
+the Performance Home. On the Tiny Stomp the chain view's top-left button is **Back** (in place
+of the menu), and holding the knob also goes back.
+
+To have the chain as Home, as before, set **Settings > Appearance > Home Screen** to **Chain**.
+
+## The chain view
+
+![The chain view: a Free chain with two OD/FX and two Delays](images/home.png)
 
 From top to bottom:
 
@@ -15,8 +59,9 @@ From top to bottom:
 - **Preset name** in large letters. To its right, a **gear** that opens the Preset page. When the preset's own
   volume (**Mixer > This preset**) is not 0 dB, it shows small after the name, for example **-3 dB**.
 - **Scene boxes** **1 2 3 4**, the current scene filled.
-- **The chain**: one tile per block, in signal order, joined by arrows. Each tile shows the block's name and
-  colour and, by default, its main setting (OD/FX type, amp model, IR, delay time, and so on; the EQ tile draws its
+- **The chain**: one tile per block, in signal order, joined by arrows. Each tile shows the block's icon and
+  colour (a copy's number, as **Delay 2**, in a small badge; **Settings > Appearance > Tile Labels: Names** shows
+  names instead) and, by default, its main setting (OD/FX type, amp model, IR, delay time, and so on; the EQ tile draws its
   curve). A block that is off is dimmed and shows **Off**.
 - **Footswitch bar**: what each footswitch does now (for example the preset it will load), with the mode
   (**PRESETS**, **SCENES**, **STOMP**, or the looper state) in the middle. Messages appear here too.
@@ -44,7 +89,7 @@ A new preset asks which kind you want. To change it later, use the **Chain** row
 
 The chain (which blocks, their order, Fixed or Free) belongs to the preset, not to a scene.
 
-## Moving around Home
+## Moving around the chain view
 
 Turn the edit knob to move through, in order: the preset name, the gear, the scene boxes, then the blocks. Press to
 open what is selected:

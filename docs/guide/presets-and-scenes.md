@@ -6,7 +6,8 @@ A preset is a whole sound: its chain, every block's settings, and four scenes. T
 
 There are 100 preset slots. At power-on the pedal loads the last preset you used (**Settings > Footswitches > Preset at Power-On**).
 
-**Loading.** On Home, turn to the preset name and press. The **Presets** list opens on the current preset (a dot
+**Loading.** On Home, turn the knob: with its outline hidden (as Home starts), it steps through the presets and loads
+the one you stop on (after about 0.3 s, or at once if you press). Or press to show the outline (on the preset name) and press again for the list. The **Presets** list opens on the current preset (a dot
 marks it, with a **\*** after the name if it has unsaved changes). Turn to a preset and press: it loads and you are back on Home.
 With **Settings > Knob and Buttons > Preset List Loads: As you turn**, each preset loads as you scroll to it. You can also step
 through presets with the footswitches in Presets mode, and with MIDI.
