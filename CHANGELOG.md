@@ -241,6 +241,9 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
   Split's rows; several expression pedals (MIDI and Bluetooth too) and the Tiny Stomp's Exp / Ctrl jack; slot rename
   in place; New Preset from the Manager; quicker, more reliable Bluetooth; the exact battery voltage. Use it with
   Open Stomp Manager 0.13.0-beta.4.
+- **1.1.2-beta.4** (build 149): the Performance Home (the preset big, the chain as a strip, the knob loading the
+  preset it stops on), block icons on the chain's tiles, and HOME switching between the Performance Home and the
+  chain view. Use it with Open Stomp Manager 0.13.0-beta.4.
 
 ## [1.1.1] - 2026-12-12
 
