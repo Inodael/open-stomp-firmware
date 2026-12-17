@@ -9,6 +9,12 @@
 //! the boot image's IVT at 0x60001000: with either candidate the read stays inside flash (0x6000057C..0x60001B04),
 //! and only the right one returns the IVT (`D1 00 20 41`, entry 0x60002000).
 //!
+//! Other stock firmware (the Strich Master Tone's V1.1.0, say) keeps that buffer somewhere else, and guessing it
+//! wrong could read below flash. So there the base is searched for instead ([`search`]): every read of the search
+//! lands inside flash for any buffer at or above [`SEARCH_FROM`], and the boot image's IVT (once in a whole flash)
+//! and the FlexSPI config block's magic at 0x60000000 say where it is. If that firmware doesn't have the read at
+//! all, the first read gets no reply and nothing else is sent.
+//!
 //! The pedal is reached through [`PedalLink`], so the Manager can use the MIDI connection it already has.
 
 use std::time::{Duration, Instant};
@@ -19,8 +25,14 @@ use open_stomp::pack::{pack, unpack};
 use crate::dfu::{FLASH_BASE, FLASH_SIZE, LOADER, LOADER_LEN, STAGING, off};
 use crate::gate::boot_source;
 
-/// The only stock firmware the read is known to be safe on.
+/// The stock firmware the read was worked out on (its bases are known: [`BASES`]); on any other, [`search`].
 pub const STOCK_VERSION: &str = "V1.1.1";
+/// The search assumes the buffer is at or above this (the start of DTCM; V1.1.1's are 0x2002xxxx)...
+pub const SEARCH_FROM: u32 = 0x2000_0000;
+/// ...and below SEARCH_FROM + this (the end of OCRAM): the most it reads is SEARCH_SPAN / 128 chunks.
+pub const SEARCH_SPAN: u32 = 0x28_0000;
+/// The FlexSPI config block's magic, at 0x60000000 on every one of these pedals.
+const FCFB: [u8; 4] = *b"FCFB";
 /// (base, what runs it)
 pub const BASES: [(u32, &str); 2] = [(0x2002_3B2C, "Dual Stomp / Dual Stomp Lite"), (0x2002_30A8, "Tiny Stomp")];
 pub const STEP: u32 = 0x88;
@@ -37,9 +49,10 @@ pub trait PedalLink {
 
 #[derive(Debug)]
 pub enum Error {
-    /// Not stock V1.1.1: nothing was sent.
+    /// (No longer returned: other firmware is searched instead.)
     Firmware(String),
-    /// Neither base returned the IVT: nothing past the probe was read.
+    /// Neither base returned the IVT (V1.1.1), or the search found no buffer (other firmware): nothing past the
+    /// probe was read.
     UnknownUnit,
     /// No reply for a chunk after every try.
     NoReply { addr: u32 },
@@ -52,7 +65,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Error::Firmware(v) => write!(f, "the pedal runs firmware {v}: a backup can only be read from stock {STOCK_VERSION}"),
-            Error::UnknownUnit => write!(f, "the pedal did not answer as a Dual Stomp, Dual Stomp Lite or Tiny Stomp on {STOCK_VERSION}: not read"),
+            Error::UnknownUnit => write!(f, "the pedal did not answer as a Dual Stomp, Dual Stomp Lite or Tiny Stomp: not read"),
             Error::NoReply { addr } => write!(f, "no reply from the pedal for {addr:#010x} (USB cable, or another app talking to the pedal?)"),
             Error::Cancelled => write!(f, "cancelled"),
             Error::Bad(why) => write!(f, "the backup failed a check: {why}"),
@@ -98,10 +111,11 @@ fn chunk(link: &mut dyn PedalLink, base: u32, target: u32, end: u32, want: usize
     Err(Error::NoReply { addr: target })
 }
 
-/// Which base this pedal's firmware uses (see the module notes). `firmware`: the version the pedal reported.
+/// Which base this pedal's firmware uses (see the module notes). `firmware`: the version the pedal reported; on
+/// one other than [`STOCK_VERSION`] the base is searched for ([`search`]).
 pub fn probe(link: &mut dyn PedalLink, firmware: &str) -> Result<(u32, &'static str), Error> {
     if firmware != STOCK_VERSION {
-        return Err(Error::Firmware(firmware.into()));
+        return search(link).map(|b| (b, "found by search (other stock firmware)"));
     }
     for (base, what) in BASES {
         // (the end is past the chunk, so the reply is whole; both bases keep the read inside flash)
@@ -111,6 +125,29 @@ pub fn probe(link: &mut dyn PedalLink, firmware: &str) -> Result<(u32, &'static 
             Err(Error::NoReply { .. }) => {}
             Err(e) => return Err(e),
         }
+    }
+    Err(Error::UnknownUnit)
+}
+
+/// The buffer's base on firmware whose base isn't known: reads that assume the lowest base ([`SEARCH_FROM`]) and
+/// step their target down from the IVT 128 bytes at a time. With the real base `B >= SEARCH_FROM` a read meant for
+/// `t` returns flash at `t + (B - SEARCH_FROM)`, so the reads walk down from above the IVT and reach it before they
+/// could go more than one chunk below it: they all stay inside flash. A chunk holding the IVT gives the base; the
+/// FCFB magic at 0x60000000, read with that base (safe: it can only be too low, never too high), confirms it.
+pub fn search(link: &mut dyn PedalLink) -> Result<u32, Error> {
+    let stride = STEP - IVT.len() as u32;                  // (consecutive chunks overlap by the IVT's length)
+    let mut d = 0u32;
+    while d <= SEARCH_SPAN + STEP {
+        let target = IVT_AT.wrapping_sub(d);
+        let got = chunk(link, SEARCH_FROM, target, target.wrapping_add(0x1000), STEP as usize)?;
+        if let Some(p) = got.windows(IVT.len()).position(|w| w == IVT).filter(|&p| p as u32 <= d) {
+            // flash[IVT_AT] = flash[target + p + delta], delta = base - SEARCH_FROM
+            let base = SEARCH_FROM + d - p as u32;
+            if chunk(link, base, FLASH_BASE, FLASH_BASE + 0x1000, FCFB.len())? == FCFB {
+                return Ok(base);
+            }
+        }
+        d += stride;
     }
     Err(Error::UnknownUnit)
 }
@@ -216,6 +253,7 @@ mod tests {
             }
         }
         f[0x2000..0x2004].copy_from_slice(&boot.to_le_bytes());
+        f[..4].copy_from_slice(&FCFB);
         let l = f[off(LOADER)..off(LOADER) + LOADER_LEN].to_vec();
         f[off(STAGING)..off(STAGING) + LOADER_LEN].copy_from_slice(&l);
         f
@@ -237,10 +275,42 @@ mod tests {
     }
 
     #[test]
-    fn other_firmware_is_not_touched() {
-        let mut p = pedal(BASES[0].0, 0x6004_0000);
-        assert!(matches!(probe(&mut p, "V1.1.0"), Err(Error::Firmware(_))));
-        assert_eq!(p.sent, 0);
+    fn other_firmware_is_searched_without_reading_below_flash() {
+        // V1.1.1's bases, one between them, the lowest and highest the search covers, and odd alignments
+        for base in [BASES[0].0, BASES[1].0, 0x2002_3000, 0x2002_1235, SEARCH_FROM, SEARCH_FROM + 1, SEARCH_FROM + SEARCH_SPAN - 3, 0x2020_8000] {
+            let mut p = pedal(base, 0x6004_0000);
+            let (found, _) = probe(&mut p, "V1.1.0").unwrap_or_else(|e| panic!("{base:#x}: {e}"));
+            assert_eq!(found, base);
+            assert!(!p.crashed, "{base:#x}: read below flash");
+            let got = read_flash(&mut p, found, &mut |_, _| true).unwrap();
+            assert!(!p.crashed && got == p.flash, "{base:#x}: the backup differs");
+        }
+    }
+
+    #[test]
+    fn the_search_gives_up_safely() {
+        // a buffer past the span: the whole sweep reads inside flash, finds nothing, and says so
+        let mut p = pedal(SEARCH_FROM + SEARCH_SPAN + 0x1000, 0x6004_0000);
+        assert!(matches!(probe(&mut p, "V1.1.0"), Err(Error::UnknownUnit)));
+        assert!(!p.crashed);
+        assert!(p.sent <= (SEARCH_SPAN / (STEP - 8) + 3) as usize);
+    }
+
+    #[test]
+    fn firmware_without_the_read_gets_one_request() {
+        // nothing answers: the first chunk's tries, then no more
+        struct Silent(usize);
+        impl PedalLink for Silent {
+            fn send(&mut self, _: Vec<u8>) {
+                self.0 += 1;
+            }
+            fn recv(&mut self, _: Duration) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let mut s = Silent(0);
+        assert!(matches!(probe(&mut s, "V1.1.0"), Err(Error::NoReply { .. })));
+        assert_eq!(s.0, TRIES as usize);
     }
 
     #[test]

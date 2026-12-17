@@ -36,8 +36,9 @@ arising from its use. If you are not comfortable with that, don't install it.
    Stomp/Firmware`) when you open **Install**, and checks it against the release's SHA-256. You can also download
    `open-stomp-<version>.bin` from the [releases page](https://github.com/JackMechem/open-stomp-firmware/releases)
    yourself. Each release file is built from its tagged commit by GitHub Actions.
-3. **Connect the pedal** over USB, still running SORAN's firmware **V1.1.1** (update it with SORAN's app first if it
-   runs an older one), and open **Install** in the Manager (Settings > Firmware). It walks you through:
+3. **Connect the pedal** over USB, still running its stock firmware: SORAN's **V1.1.1** is tested; on another (the
+   Strich Master Tone's V1.1.0, say) the Manager first looks for where to read, and stops if the pedal doesn't
+   answer. Open **Install** in the Manager (Settings > Firmware). It walks you through:
    - **a full backup of the pedal's flash** (16 MB, read-only, a few minutes). It is your way back to stock, and the
      safety check is made against it. Keep it private: it holds your unit's identifiers.
    - **the safety check**: the install only goes ahead if it passes;

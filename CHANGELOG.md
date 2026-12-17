@@ -147,6 +147,11 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ### Changed
 
+- **The flasher's backup reads any stock firmware** (`open-stomp-flash`, for the Manager): on a version other than
+  V1.1.1 (the Strich Master Tone's V1.1.0) it first searches for the read's buffer, with reads that stay inside the
+  flash wherever the buffer is in RAM, and confirms it by the FlexSPI config block. If the firmware doesn't answer the
+  read, it stops after the first request.
+
 - **The Manager over Bluetooth is quicker and steadier.** The pedal's status takes much less of the Bluetooth link
   (which carries only about 2 KB/s): a change on the pedal (preset, blocks, the screen, the tuner) reaches the Manager
   within 0.2 s instead of up to a second; the meters and DSP go once a second, and the diagnostics every 10 s. The
