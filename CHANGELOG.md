@@ -248,6 +248,9 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 - **1.1.2-beta.4** (build 149): the Performance Home (the preset big, the chain as a strip, the knob loading the
   preset it stops on), block icons on the chain's tiles, and HOME switching between the Performance Home and the
   chain view. Use it with Open Stomp Manager 0.13.0-beta.4.
+- **1.1.2-beta.5** (build 151): what was missed from beta.4: HOME switching between the Performance Home and the
+  chain view, and MIDI CC 70 doing the same. Use it with Open Stomp Manager 0.13.0-beta.5, which shows the Performance
+  Home's settings.
 
 ## [1.1.1] - 2026-12-12
 
