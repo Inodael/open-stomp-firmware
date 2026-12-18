@@ -10,6 +10,10 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+Build 159: the 1.1.2 betas, as a stable release. Use it with Open Stomp Manager 0.13.0 to see all of it in the app.
+
 ### Added
 
 - **The Performance Home** (#79, build 148): Home now shows the preset's number and its name as large as it fits, the scene, and

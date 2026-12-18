@@ -72,6 +72,9 @@ New features come out first as **betas**: pre-releases with versions like `1.1.0
 [Releases](https://github.com/JackMechem/open-stomp-firmware/releases). They're for trying new features early and
 reporting problems; they may have bugs.
 
+A **stable** release brings together what has been in the betas for a while with no new problems reported. It is
+tested on the developer's own pedals, not by a long test programme, so please report anything you find there too.
+
 - The Manager's **Install** page shows the newest beta, when there is one newer than the stable release, in its own
   box: **Download the Beta**, then install it like any other file.
 - The top bar mentions new betas only if you choose **Settings > About > Updates > Update Channel: Beta** in the

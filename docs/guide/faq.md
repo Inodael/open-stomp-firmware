@@ -183,7 +183,7 @@ The preset has a Free chain without that block. Add it with **+** in the chain v
 ### The pedal doesn't charge from my computer
 
 Check **Settings > Power > Charge from Computer**: when it's Off, **Settings > Info and Reset > Info > Charging** says
-**Paused (computer)**. Switch it on, or use a USB charger. (It's On by default since 1.1.2; a pedal that had its
+**Paused (computer)**. Switch it on, or use a USB charger. (It's On by default since 1.2.0; a pedal that had its
 settings saved before keeps Off.) The battery level on the screen moves slowly and reads
 high while charging ([Power](settings.md#power)).
 
