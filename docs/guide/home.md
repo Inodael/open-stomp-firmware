@@ -10,7 +10,9 @@ read from the floor, with its chain as a row of small squares. One press opens t
 From top to bottom:
 
 - **Status bar**: DSP load, battery and the rest (see below). On the Tiny Stomp, the menu at the top left.
-- **The gear** (the Preset page) and the **scene boxes**, top right.
+- **The gear** (the Preset page) and the **scene boxes**, top right (with **Settings > Appearance > Scenes on Home:
+  When the preset has them**, the scene boxes show only once the preset has scenes). On the Tiny Stomp, a wrench
+  (Settings) and a floppy disk (Save) at the top left.
 - **The preset**: its number, then its name as large as it fits (an orange **\*** after it with unsaved changes).
 - **The scene** in use, and the preset's own volume when it isn't 0 dB.
 - **The chain strip**: one square per block, in signal order, in the block's colour while it is on and dark with an
@@ -23,8 +25,8 @@ From top to bottom:
 **The knob** starts hidden: turning it steps through the presets, showing each one, and loads the one you stop on
 (after about 0.3 s, or at once if you press); **Settings > Knob and Buttons > Turning on Home Loads: Each One** loads
 every preset you pass instead. Press it to show
-the outline, on the preset name first. Turning left moves it up to the scene boxes, then the gear (then the menu on
-the Tiny Stomp); turning right moves it down to the chain strip. Press to open what is outlined:
+the outline, on the preset name first. Turning left moves it up to the scene boxes, then the gear (on the Tiny Stomp then
+the floppy disk, the wrench and the menu icon); turning right moves it down to the chain strip. Press to open what is outlined:
 
 | Outlined | Press |
 |---|---|
@@ -32,6 +34,9 @@ the Tiny Stomp); turning right moves it down to the chain strip. Press to open w
 | Gear | Opens the **Preset** page. |
 | Scene boxes | Turn to switch scenes; press or HOME when done. |
 | Chain strip | Opens the **chain view** (below). |
+| Floppy disk (Tiny Stomp) | Opens the save list. |
+| Wrench (Tiny Stomp) | Opens **Settings**. |
+| Menu icon (Tiny Stomp) | Opens the **menu**. |
 
 ![The knob on the chain strip](images/home-performance-chain.png)
 
@@ -52,8 +57,9 @@ To have the chain as Home, as before, set **Settings > Appearance > Home Screen*
 From top to bottom:
 
 - **Status bar**: the preset number (on other pages, its name too; **No preset** when none is loaded). A preset with
-  unsaved changes shows an orange **\*** after its name. On the right: on a full Dual Stomp what the expression pedal
-  does (**VOL**, **WAH**, **EXP A**, **EXP B**), **DSP** load in percent (red from 90 %), the drum tempo with a dot on
+  unsaved changes shows an orange **\*** after its name. On the right: on a full Dual Stomp, or a Tiny Stomp with an expression
+  pedal in its Exp / Ctrl jack, what that pedal does (**VOL**, **WAH**, **EXP**, or **EXP 1** to **EXP 4**, its state,
+  when it has states), **DSP** load in percent (red from 90 %), the drum tempo with a dot on
   each beat while the drums play, a USB symbol while a computer is connected, a Bluetooth logo while a Bluetooth
   MIDI device (or Open Stomp Manager) is connected over Bluetooth, a bolt while charging, and the battery (its percentage turns red at 10 % or less when not
   charging). **Settings > Appearance** chooses what shows.
@@ -135,7 +141,7 @@ the echoes and tail ring out.
 
 **Adding a block.** An empty chain shows **+ Add a block**. Otherwise there is a small **+** before the
 first tile (adds at the start) and one after the last tile (adds at the end). Select it, press, and pick a kind from
-the list. The list shows what is already used, for example **Delay (2 of 3)** or **Amp (in the chain)**. Last come
+the list. The list shows what is already used, for example **Delay (2 of 3)** or **Gate (in the chain)**. Last come
 the **Wah** and the [Split](#split-two-rows-side-by-side) (one each per chain). A new block
 comes in switched on.
 
@@ -149,7 +155,7 @@ rows**. In a Fixed chain the **+** isn't there (**A fixed chain has every block*
 the Preset page empties the whole chain (**The chain is empty: Home > + Add**); in a Fixed chain it says **Make the
 chain free first**.
 
-**Moving a block (both kinds).** On Home, select the block and hold the edit knob (0.5 s by default). Turn to move it
+**Moving a block (both kinds).** In the chain view (or on Home with **Home Screen: Chain**), select the block and hold the edit knob (0.5 s by default). Turn to move it
 along the chain, press to put it down. HOME puts it back where it was. **Settings > Knob and Buttons > Hold to Move a Block** sets
 the hold time, or **Off**.
 

@@ -1,7 +1,11 @@
 # The blocks
 
 Every block's page has the same layout: a card with the block's name, type and an **On** / **Off** pill, then its
-controls. Press the card to switch the block on or off.
+controls. Press the card to switch the block on or off. The controls you turn are a line of dials under the card; the
+line under them shows the full name and value of the one the knob is on. Two quick presses on a dial or slider set it
+back to its default (**Settings > Knob and Buttons > Double Press Resets**). **Settings > Appearance > Dial Position:
+Bottom** moves the dials to the bottom, and **Block Controls: Sliders** shows every control as a row. The EQs have too
+many bands for one line of dials, so they keep their sliders. See [A block's page](home.md#a-block-s-page).
 
 Knob values: **0 to 10** for gain, tone and similar; percent for mix and depth; dB, Hz or ms where shown.
 
@@ -10,17 +14,19 @@ Knob values: **0 to 10** for gain, tone and similar; percent for mix and depth; 
 - **On and off.** Press the block's card on its page, press its module button again while on its page, send its MIDI
   CC (80 to 87, in the order Gate, OD/FX, Amp, Cab, EQ, Mod, Delay, Reverb: 64 or more is on), or use a Stomp
   footswitch or a button set to switch it. Switching fades over a few milliseconds, so there are no clicks. (With
-  more than one of a kind in a Free chain, the module button opens the next one instead; the CC, the Stomp
-  footswitch and the on/off button actions reach only the first of a kind, for example **Delay 1**, not **Delay 2** or
-  **Delay 3**.)
+  more than one of a kind in a Free chain, the module button opens the next one instead; the CC and the on/off
+  button actions reach only the first of a kind, for example **Delay 1**. A Stomp footswitch can switch any of them:
+  its jobs include **Delay 2 on/off**, **OD/FX 3 on/off** and so on, and **Wah on/off**.)
 - **Knobs glide.** A change, from the knob, MIDI or a scene, slides to its new value over a few milliseconds instead
   of jumping, so turning a knob doesn't crackle.
 - **Types keep their settings.** OD/FX, EQ, Mod, Delay and Reverb remember each type's controls separately: switching
   from Tape to Digital and back brings your Tape settings back. (An extra copy in a Free chain keeps only its current
   type's settings: see [Copies](home.md#building-a-free-chain).)
-- **Scenes** can change a block's on/off, every knob and its type, but not the amp model, the IR, the chain or the
+- **Scenes** can change a block's on/off, every knob and its type, but not the amp model, the IR, the chain, a block's **Path** and **Output** rows, or the
   Wah's position ([Scenes](presets-and-scenes.md#scenes)).
-- **MIDI.** Any control on any block page can be driven by a MIDI CC ([Your own CC map](midi-bluetooth-usb.md#your-own-cc-map)).
+- **Path.** While the chain has a Split, each block's page ends with **Path**: **Main**, **Row A** or **Row B**
+  ([Split](home.md#split-two-rows-side-by-side)).
+- **MIDI.** Any control on a block page except the Amp's **Model** and the Cab's **IR** can be driven by a MIDI CC ([Your own CC map](midi-bluetooth-usb.md#your-own-cc-map)).
 - **DSP load.** Blocks that are off cost next to nothing. See [DSP load](dsp-load.md) for what each one costs.
 
 Open **More about ...** under a block for all of its controls, their defaults and how it works.
@@ -137,7 +143,7 @@ except **Blend**, which is a percentage. Every type except Drive starts with all
 | **Red Comp** | **Output** (-18 to +12 dB), **Sensitivity** | A firm compressor: ratio 8:1, fast (3 ms attack, 250 ms release). Sensitivity sets how low the threshold goes (-8 to -42 dB): more sensitivity, more squash and sustain. Make-up gain follows the threshold. A little dark, like the pedals it's modelled on. |
 | **RS Comp** | **Sustain**, **Level** (-18 to +12 dB) | Softer and smoother: ratio 5:1, a wide 12 dB knee, 9 ms attack, 400 ms release. Sustain sets the threshold (-8 to -38 dB). |
 
-**Drives, distortions and fuzz.** These run at four times the sample rate inside (oversampled), so the clipping
+**Drives, distortions, fuzz and boosts.** These run at four times the sample rate inside (oversampled), so the clipping
 stays smooth instead of turning harsh and fizzy. For Yellow Dist, Red Drive, Cruncher, Face Fuzz and ST Drive the
 level knob at 5.0 is about as loud as the block switched off, whatever the gain; it gives -15 to +15 dB around that.
 
@@ -156,7 +162,8 @@ level knob at 5.0 is about as loud as the block switched off, whatever the gain;
 **In the chain.** In a Free chain you can have up to 3 OD/FX, for example a compressor, then a boost into a drive.
 A Fixed chain starts with it after the Gate, before the Amp. MIDI CC 81 switches the first one.
 
-**Cost.** The drive types cost a fair amount (the oversampling); the compressors and Boost RC very little. Off, the
+**Cost.** The drive, distortion, fuzz and boost types cost a fair amount (the oversampling); the compressors very
+little. Off, the
 block costs nothing.
 
 </details>
@@ -285,8 +292,8 @@ The EQ page draws the response curve; the band you are editing is the highlighte
 **Type:**
 
 - **Parametric**: **Low cut** (Off, 20 Hz to 1 kHz), **Bass** and **Bass Hz** (shelf, 40 to 500 Hz), **Low mid**
-  (50 Hz to 1 kHz), **Mid** (150 Hz to 5 kHz) and **High mid** (800 Hz to 12 kHz), each with its **Hz** and **Q**
-  (0.3 to 6), **Treble** and **Treble Hz** (shelf, 1 to 10 kHz), **High cut** (1 to 20 kHz, Off), **Level**. Gains are
+  (50 Hz to 1 kHz), **Mid** (150 Hz to 5 kHz) and **High mid** (800 Hz to 12 kHz), each with its own **Hz** and **Q** (**Low mid Hz**, **Low mid Q** and so on;
+  Q 0.3 to 6), **Treble** and **Treble Hz** (shelf, 1 to 10 kHz), **High cut** (1 to 20 kHz, Off), **Level**. Gains are
   +/-15 dB, Level +/-12 dB.
 - **Graphic 6**: **100 Hz**, **220 Hz**, **500 Hz**, **1.2 kHz**, **2.5 kHz**, **6.4 kHz** (+/-12 dB each), **Level**.
 - **Graphic 10**: **31 Hz** to **16 kHz** in octaves (+/-12 dB each), **Level**.
@@ -311,9 +318,9 @@ shows **Custom** once you have changed a band.
 |---|---|---|---|
 | **Low cut** | Off (20 Hz) to 1 kHz | Off | High-pass, 12 dB per octave. |
 | **Bass** / **Bass Hz** | -15 to +15 dB / 40 to 500 Hz | 0 dB / 100 Hz | A low shelf: everything below the frequency up or down. |
-| **Low mid** / **Hz** / **Q** | -15 to +15 dB / 50 Hz to 1 kHz / 0.3 to 6 | 0 dB / 250 Hz / 1.0 | A peak (bell). Q is its width: low Q is wide and gentle, high Q narrow. |
-| **Mid** / **Hz** / **Q** | -15 to +15 dB / 150 Hz to 5 kHz / 0.3 to 6 | 0 dB / 800 Hz / 0.9 | A peak. |
-| **High mid** / **Hz** / **Q** | -15 to +15 dB / 800 Hz to 12 kHz / 0.3 to 6 | 0 dB / 2.5 kHz / 1.0 | A peak. |
+| **Low mid** / **Low mid Hz** / **Low mid Q** | -15 to +15 dB / 50 Hz to 1 kHz / 0.3 to 6 | 0 dB / 250 Hz / 1.0 | A peak (bell). Q is its width: low Q is wide and gentle, high Q narrow. |
+| **Mid** / **Mid Hz** / **Mid Q** | -15 to +15 dB / 150 Hz to 5 kHz / 0.3 to 6 | 0 dB / 800 Hz / 0.9 | A peak. |
+| **High mid** / **High mid Hz** / **High mid Q** | -15 to +15 dB / 800 Hz to 12 kHz / 0.3 to 6 | 0 dB / 2.5 kHz / 1.0 | A peak. |
 | **Treble** / **Treble Hz** | -15 to +15 dB / 1 to 10 kHz | 0 dB / 3 kHz | A high shelf: everything above the frequency up or down. |
 | **High cut** | 1 kHz to 20 kHz (Off) | Off | Low-pass, 12 dB per octave. |
 | **Level** | -12 to +12 dB | 0 dB | The level after the EQ. |
@@ -421,7 +428,8 @@ on doesn't cut them.
 - **Changing scene** loads nothing, so the repeats always ring on, even when the new scene switches the delay off.
 - **Changing preset** goes silent for a moment while the new preset loads. After that, the old repeats ring on if
   the new preset's chain has that Delay, whether it is on or off there; they are gone if its chain doesn't have it.
-  **Settings > Sound > Tails Across Presets** changes this: **Cut** drops them at every preset change.
+  **Settings > Sound > Tails Across Presets** changes this: **Ring out** (default) as above, **Cut** drops them at
+  every preset change, **As before** cuts an off reverb's tail but lets an off delay ring on.
 
 **Changing the time** (the knob, a tap, a scene) glides to the new time instead of jumping, so there are no
 clicks; on Tape it glides slowly and bends the pitch. Changing the type fades the old repeats out over 10 ms.
@@ -468,7 +476,8 @@ signal stays at full level.
 - **Changing scene** loads nothing, so the tail always rings on, even when the new scene switches the reverb off.
 - **Changing preset** goes silent for a moment while the new preset loads. After that, the tail rings on if the
   new preset's chain has that Reverb, whether it is on or off there; it is gone if its chain doesn't have it.
-  **Settings > Sound > Tails Across Presets** changes this: **Cut** drops it at every preset change.
+  **Settings > Sound > Tails Across Presets** changes this: **Ring out** (default) as above, **Cut** drops it at
+  every preset change, **As before** cuts an off reverb's tail (an off delay still rings on).
 
 **Changing the type** fades the old one out (10 ms) and starts the new one empty.
 
@@ -484,8 +493,8 @@ After it has been off for about a second with nothing left in its tail, it costs
 
 A wah pedal's sound: a resonant peak that sweeps from low (heel, dark) to high (toe, bright). It is its own block:
 first in a Fixed chain (move it like any block; **Settings > Sound > Wah in Fixed Chains: Off** leaves it out), and
-one per Free chain from **+ Add a block**. On a full Dual Stomp the expression pedal's slot B moves it (see
-[Expression pedal](controls.md#expression-pedal-full-dual-stomp)); moving the pedal does not mark the preset as edited.
+one per Free chain from **+ Add a block**. On a full Dual Stomp the **Built-in Pedal**'s state 2 moves it, and its button switches between volume and wah (see
+[The full Dual Stomp's pedal](controls.md#the-full-dual-stomp-s-pedal)); moving the pedal does not mark the preset as edited.
 
 | Model | Sound |
 |---|---|
@@ -511,21 +520,28 @@ Controls: **Model**, **Position** (heel 0 %, toe 100 %), **Mix** (wet / dry), **
 peak gets a little wider toward the toe, as in a real wah, and some of your signal's low end and body is let through
 as a real wah lets it through.
 
-**Moving it.** On a full Dual Stomp, the expression pedal's slot B moves Position
-([Expression pedal](controls.md#expression-pedal-full-dual-stomp)). Without one, map a MIDI expression pedal (a CC)
-to Position, or turn Position with the knob. Moving the position doesn't mark the preset as edited, and Position is
+**Moving it.** Any pedal in **Settings > Expression Pedal** can move Position: the full Dual Stomp's **Built-in
+Pedal** (state 2), a pedal in the Tiny Stomp's Exp / Ctrl jack, or a MIDI pedal
+([Expression pedals](controls.md#expression-pedals)). Without one, turn Position with the knob. Moving the position doesn't mark the preset as edited, and Position is
 the same in all four scenes: it's where your foot is, not part of the sound.
 
 **Off** costs nothing. Its on/off, model, mix and level can differ per scene.
 
 </details>
 
+## Split
+
+Sends the signal down two rows, **A** and **B**, at once and mixes them back at its Merge (Free chains, one per
+chain, from **+ Add a block**). **Level A** / **Level B** (-60 to +12 dB, default 0 dB) and **Pan A** / **Pan B**
+(default A hard left, B hard right). Each row holds up to four blocks, any but the Gate. See
+[Split: two rows side by side](home.md#split-two-rows-side-by-side).
+
 ## Global EQ
 
 A Parametric EQ on the pedal's outputs, after the master volume. It is a setting, not part of presets: use it to fit
-the pedal to a room, an amp or headphones. Open it with the G-EQ button or **Settings > Sound > Global EQ**; on its page, press
+the pedal to a room, an amp or headphones. Open it with the G-EQ button or **Settings > Sound > Global EQ** (on the Tiny Stomp: **Global EQ** in the menu); on its page, press
 G-EQ (or the card) to switch it on or off. It has the same bands as the Parametric EQ, plus a **Preset** row: Flat,
-Rumble cut, Rumble + fizz cut, Boomy room, Bright room, Headphones, Small speaker. It does not affect USB recording.
+Rumble cut, Rumble + fizz cut, Boomy room, Bright room, Headphones, Small speaker. It does not affect USB recording. A double press doesn't reset its bands: use **Preset: Flat**.
 
 ![The Global EQ](images/global-eq.png)
 
@@ -561,6 +577,7 @@ Tap tempo sets the delay time from your taps. Ways to tap:
 
 - a Stomp footswitch set to **Tap tempo** (the left one by default);
 - a button with the **Tap tempo** action;
+- a pedal footswitch (Settings > Expression Pedal, the Tiny Stomp's Exp / Ctrl jack too) with the **Tap tempo** job;
 - MIDI CC 64, or MIDI clock (see [MIDI](midi-bluetooth-usb.md#midi)).
 
 The tempo is the average of the last three gaps between taps. Taps must be 0.1 to 2 s apart; a longer gap starts

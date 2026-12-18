@@ -7,9 +7,9 @@ what the screen shows.
 | Control | What it does |
 |---|---|
 | Master knob | Output volume: the pedal's sound, the looper and the drums (and USB playback, unless **Settings > USB and Bluetooth > Playback Follows Knob** is off). It is not part of presets. |
-| Edit knob (turn) | Moves the selection, or changes the value being edited. |
-| Edit knob (press) | Opens or selects what is highlighted; on a value being edited, finishes the edit. |
-| Edit knob (hold) | On Home: picks up a block to move it. On a list setting: edits it in place. |
+| Edit knob (turn) | Moves the selection, or changes the value being edited. On the Performance Home with no outline, steps through the presets. |
+| Edit knob (press) | Opens or selects what is highlighted; on a value being edited, finishes the edit. Twice quickly on a block's dial or slider: back to its default (**Settings > Knob and Buttons > Double Press Resets**). |
+| Edit knob (hold) | In the chain view: picks up a block to move it. On a list setting: edits it in place. |
 | Left / right footswitches | Depend on the footswitch mode (Presets, Scenes, Stomp, Looper). See [Footswitch modes](footswitches.md). |
 | Both footswitches | Tapped: the next footswitch mode. Held: the tuner. (Both can be changed: **Settings > Footswitches > Both Footswitches**.) |
 | **HOME**, **SYS**, **SAVE**, **G-EQ** | Back, Settings, Save, Global EQ (by default). |
@@ -25,21 +25,22 @@ buttons do is on the screen instead:
 
 - **Holding the edit knob is Back**, everywhere: in lists, on pages, in Settings, in the tuner. Lists and pages also
   have a **<** Back button as their first knob stop.
-- **The menu.** On Home, the menu icon (three bars, top left) is the first knob stop. Press it for **Settings**,
+- **The menu.** On the chain view Home, the menu icon (three bars, top left) is the first knob stop; on the
+  Performance Home, press the knob, then turn left past the scenes, the gear, Save and Settings. Press it for **Settings**,
   **Global EQ**, **Tuner**, **Looper**, **Drums** and **Mixer**. Selected, it's underlined. Pressing the knob twice
-  fast on Home opens the menu too, wherever the knob is. Holding the knob on Home also opens it; on a block, a hold
+  fast on Home opens the menu too, wherever the knob is (on a block page a double press resets a dial instead). Holding the knob on Home also opens it; on a block, a hold
   still picks the block up to move it. In the chain view (opened from Home's chain strip) the top-left button is
   **Back** instead, and a hold goes back to Home.
 - **Settings and Save.** On the Performance Home, the wrench and the floppy disk (top left, under the menu icon) do
   what SYS and SAVE do on the other pedals: the wrench opens **Settings**, the floppy disk the save list. Turning left
   from the preset name, the knob goes to the scenes, the gear, Save, Settings, then the menu icon.
-- **Saving.** The gear right of the preset name also opens the Preset page; its **Save / rename** opens the save list.
-  (With the menu icon or the gear selected, the footswitch bar says what they hold: **Settings, Tuner, Looper,
-  Drums** and **Preset Settings**.) On
+- **Saving.** On the Performance Home, the floppy disk opens the save list; the gear (the Preset page) also has
+  **Save / rename**. (With the menu icon, the gear, the wrench or the floppy disk selected, the footswitch bar says
+  what they hold: **Settings, Tuner, Looper, Drums**, **Preset Settings**, **Global Settings** and **Save Preset**.) On
   the Name page, hold the knob for **Store the preset**, **Delete letter** and **Back to the list**.
 - **Blocks on and off.** Open the block's page and press its top card, or use a footswitch in Stomp mode.
-- **Updating the firmware.** Update mode is the same as on the other pedals: hold both footswitches while plugging in
-  the USB cable (see [Entering update mode](install.md#entering-update-mode)).
+- **Updating the firmware.** Update mode is the same as on the other pedals: hold both footswitches while switching the pedal
+  on, with the USB cable plugged in (see [Entering update mode](install.md#entering-update-mode)).
 
 ![The Tiny Stomp's Home: the menu icon selected](images/tiny-home.png) ![The menu](images/tiny-menu.png)
 
@@ -53,7 +54,7 @@ The Tiny has no footswitch lights and no buttons to remap, so Settings doesn't s
 - **Footswitches in Menus** [As on Home]: As on Home, Left: back, right: Home, or Left: back, right: press. Away from
   Home, the footswitches can step back and select, so you can find your way with your feet.
 - **Settings + Save Icons** [On]: the wrench and floppy disk on the Performance Home. Off, they're gone (as before
-  1.1.2-beta.6).
+  1.2.1-beta.1).
 
 Where this guide says to press HOME, SYS, SAVE or G-EQ, use Back (hold), the wrench, the floppy disk, the menu, or
 the gear.
@@ -144,15 +145,15 @@ The pedal does not use the full range of its sensor, so calibrate it once: on it
 back and fully forward, then **Done**. **Position** shows where it reads now. The ends have a small dead zone,
 so fully back and fully forward reach 0 % and 100 %.
 
-The status bar shows what the built-in pedal does now, left of the DSP load: **VOL**, **WAH**, **EXP**, or **EXP 2**
-(its state) when it has states.
+The status bar shows what the built-in pedal (or the Tiny Stomp's jack pedal) does now, left of the DSP load: **VOL**,
+**WAH**, **EXP**, or **EXP 1** to **EXP 4** (its state) when it has states.
 
 ## The Tiny Stomp's Exp / Ctrl jack
 
 The Tiny Stomp's third jack takes an expression pedal or a footswitch. Plug it in and **Add a Pedal** (move the
 pedal, or press the footswitch): it's added as **Exp / Ctrl Pedal** or **Exp / Ctrl Footswitch**. The pedal tells
-which is plugged in after half a second (**Exp / Ctrl Jack** on its page: Auto; or set Expression or Footswitch
-yourself), and that nothing is the moment you unplug it.
+which is plugged in after half a second (**Exp / Ctrl Jack** on its page: Auto; or set **Expression**, **Footswitch** or
+**Off** yourself), and that nothing is the moment you unplug it.
 
 **An expression pedal** (a TRS cable: tip, ring, sleeve) has the settings of any pedal (states, controls, a MIDI
 button), and:
@@ -176,7 +177,7 @@ there all the same: drive its **Position** with a MIDI pedal or turn it with the
 
 | Button(s) | Action |
 |---|---|
-| HOME | **Back**: one step back (a value being edited, a page, a list). |
+| HOME | **Back**: one step back (a value being edited, a page, a list). On Home: switches between the Performance Home and the chain view. |
 | SYS | **Settings**: opens and closes Settings. On the Name page it deletes a letter. |
 | SAVE | **Save**: opens the save list. |
 | G-EQ | **Global EQ**: opens the Global EQ page. Pressed on that page: switches the global EQ on or off. |

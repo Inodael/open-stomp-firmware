@@ -1,6 +1,6 @@
 # Settings
 
-Press SYS to open Settings (on the Tiny Stomp: **Settings** in the menu). It opens on a home of cards in rows of
+Press SYS to open Settings (on the Tiny Stomp: **Settings** in the menu, or the wrench on the Performance Home). It opens on a home of cards in rows of
 three, each with an icon; the grid scrolls as you turn past the third row, and the selected card's one-line
 description shows under it. Turn to choose a card and
 press to open it. HOME goes back one level (and closes Settings from the home); SYS closes Settings from anywhere. The
@@ -39,7 +39,7 @@ Footswitches and Power): it is the same setting, so changing it on one changes i
 
 **Stomp Mode**
 
-- **Left Footswitch** [Tap tempo] and **Right Footswitch** [Delay on/off]: the Stomp mode jobs (the list:
+- **Left Footswitch** [Tap tempo] and **Right Footswitch** [Per Preset]: the Stomp mode jobs (the list:
   [Stomp jobs](footswitches.md)).
 
 **Both Footswitches**
@@ -122,7 +122,12 @@ All of this is in [Remapping the buttons](controls.md#remapping-the-buttons).
 
 **Menu** (the Tiny Stomp only, in place of the two button sections)
 
-- **Open the Menu** and **Footswitches in Menus**: see [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only).
+- **Open the Menu** [Icon and hold]: Icon and hold, Icon on Home, or Hold on Home.
+- **Double Press Opens It** [On]: two quick presses of the knob on Home open the menu.
+- **Footswitches in Menus** [As on Home]: As on Home, Left: back, right: Home, or Left: back, right: press.
+- **Settings + Save Icons** [On]: the wrench and the floppy disk at the top left of the Performance Home.
+
+All four are explained in [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only).
 
 ## Sound
 
@@ -130,13 +135,14 @@ All of this is in [Remapping the buttons](controls.md#remapping-the-buttons).
 
 - **Input Trim** [0 dB]: -12 to +12 dB before the chain.
 - **Output** [Stereo]: Stereo sends stereo effects and the [Split](home.md#split-two-rows-side-by-side)'s two sides
-  to left and right; Mono sends the same mono signal to both. See [Stereo output](blocks.md#stereo-output).
+  to left and right; Mono sends the same mono signal to both. See [Stereo output](blocks.md#stereo-output). On the
+  Tiny Stomp (one jack, out / phones), choose Mono when it goes into one amp.
 - **Pedal Sound to Outputs** [On]: off when you monitor through a computer. Off mutes the pedal's own sound (the
   chain and the looper) on the outputs; the drums, USB playback and Bluetooth audio still play, and USB recording
   goes on.
 - **Input De-emphasis** [On]: removes the treble lift (pre-emphasis) the pedal's input circuit adds, about 8 dB
   above 3 kHz, as the stock firmware does, so a clean guitar sounds as it does on stock. Off keeps the brighter sound
-  of builds before 157.
+  of earlier versions (before 1.2.1).
 
 **Global EQ**
 
@@ -176,7 +182,7 @@ it while **Level meters** is on.
   records it and USB still gets it: turn it down to hear only a backing track or a loop.
 - **Playback** [100%]: the USB and Bluetooth playback (the same as **USB and Bluetooth > Playback Level**).
 - **Looper** [0 dB]: the loop's level (the same as **Loop level** on the Looper page).
-- **Drums** [0 dB]: the drum machine's level (the same as **Level** on the Drums page).
+- **Drums** [-6 dB]: the drum machine's level, -24 to +6 dB (the same as **Level** on the Drums page).
 - **Level meters** [Off]: the same switch as **Appearance > Level Meters**.
 
 The **Mixer** button action opens the page from anywhere (no button by default: **Knob and Buttons > Button
@@ -190,7 +196,7 @@ What the pedal does when a preset needs more of the processor than there is. All
 **Protection**
 
 - **Overload Protection** [Lighten first]: Off, Lighten first or Switch blocks off; each option has its own help line.
-- **Act After** [At once]: how long overloads go on before Overload Protection acts (0.5 to 3 s).
+- **Act After** [At once]: how long overloads go on before Overload Protection acts: At once, 0.5, 1, 2 or 3 s.
 - **Wait After Switch** [On]: the first overload just after a preset change only mutes briefly.
 - **Wait Length** [1.5 s]: how long that wait is (0.5 to 3 s).
 
@@ -263,7 +269,7 @@ More in [MIDI](midi-bluetooth-usb.md#midi).
 
 - **MIDI Learn** [Off]: press to start (**Select a control, move a knob**), press again to stop.
 - **Learn Into** [Global]: Global, or This preset (with no preset loaded, learning goes into the global map).
-- **Add Mapping**: maps a free CC (from 20 up) to the master volume, in the map **Learn Into** chooses, and opens its
+- **Add Mapping**: maps a free CC (from 20 up, skipping the fixed jobs' CCs) to **volume**, in the map **Learn Into** chooses, and opens its
   editor.
 
 **Program Change**
@@ -357,7 +363,7 @@ The pedals: the full Dual Stomp's built-in pedal, the Tiny Stomp's Exp / Ctrl ja
 send MIDI; up to 8, all at once. See [Expression pedals](controls.md#expression-pedals). The mappings here are the
 global ones; a preset's own are on its Preset page.
 
-- **Pedals**: a row per pedal (**Built-in Pedal**, **Exp / Ctrl Pedal**, **MIDI Pedal 1**, **MIDI Footswitch 1** …)
+- **Pedals**: a row per pedal (**Built-in Pedal**, **Exp / Ctrl Pedal**, **Exp / Ctrl Footswitch**, **MIDI Pedal 1**, **MIDI Footswitch 1** …)
   showing its state and position; press it for its page. **No pedals configured** when there are none.
 - **Add a Pedal**: opens **Listening** (the seconds left; press to start again) and **Cancel**. Move the pedal or press
   the footswitch: MIDI, or the Exp / Ctrl jack. It's added; a pedal then goes through **Calibrate** and **Footswitch**
@@ -399,7 +405,7 @@ Read only. Turn to scroll.
 
 | Row | Shows |
 |---|---|
-| **Firmware** | The version and build, for example `1.1.0 build 88`. |
+| **Firmware** | The version and build, for example `1.2.0 build 159`. |
 | **Uptime** | Time since power-on (hours:minutes:seconds). |
 | **Battery** | The level in % and the battery voltage (**measuring...** just after power-on). |
 | **Charging** | **Yes**, **No**, or **Paused (computer)** (see **Charge from Computer**). |
@@ -414,13 +420,14 @@ Read only. Turn to scroll.
 | **Theme** | The screen theme. |
 | **Flash** | **OK**, or **Not available** (presets and settings can't be read or saved). |
 | **Audio errors** | Errors in the audio hardware since power-on; normally 0. |
+| **Voltage** | The battery voltage to the millivolt (**measuring...** just after power-on). |
 
 ### Reset All Settings
 
 Press **Reset All Settings**, then again within 3 s (**Press again to confirm**). The pedal says **Settings reset to
 defaults**. This puts every setting back to its default: the buttons, the footswitches and their lights, the theme
-and its custom colours, the Global EQ, the looper, drums and tuner settings, the expression pedal's calibration and
-the global MIDI CC map. Presets, NAM models, IRs and installed effects are not touched.
+and its custom colours, the Global EQ, the looper, drums and tuner settings, the expression pedals (added pedals are
+removed) and their global controls, and the global MIDI CC map. Presets, NAM models, IRs and installed effects are not touched.
 
 ## Developer
 
@@ -432,11 +439,11 @@ bug report. Normal use doesn't need this card.
 - **Pin Monitor**: every GPIO pin: its pad, what the pedal uses it for (when that is known) and its mode (**In**,
   **Out** or **Alt n**, or an ADC reading). Pins that change are highlighted. A press switches between all pins and
   the changing ones only; SAVE saves a report.
-- **Find a Port**: finds the pins a jack uses, for a jack Open Stomp doesn't use yet, such as the Tiny Stomp's
-  exp / ctrl. Three steps, a press after each: unplugged, plugged in, then move what is plugged in. It then lists the
+- **Find a Port**: finds the pins a jack uses, for a jack Open Stomp doesn't use yet (it is how the Tiny Stomp's
+  Exp / Ctrl pins were found). Three steps, a press after each: unplugged, plugged in, then move what is plugged in. It then lists the
   pins that changed. SAVE saves a report.
 - **Controls Test**: every button and footswitch, down or up, with a count of its presses; the knob's two pins; the
-  volume knob; the expression pedal.
+  volume knob; the expression pedal (when there is one).
 - **Audio and DSP**: the DSP load, overloads and levels.
 - **MIDI and USB Monitor**: the same page as **MIDI > MIDI Monitor**.
 - **Battery and Power**: the battery (its level, and its **Voltage** to the millivolt: a load such as the amp or
@@ -452,7 +459,7 @@ bug report. Normal use doesn't need this card.
 
 **Reports**
 
-- **Save a Report**: saves the pins as they are now and Find a Port's result, for a bug report. Open Stomp Manager
+- **Save a Report**: saves the pins as they are now, Find a Port's result and the last crash, for a bug report. Open Stomp Manager
   reads it over USB (the USB command `report`).
 
 ## Looper, Drums and Tuner
@@ -462,7 +469,9 @@ These have no card: their settings are on their own pages.
 - **The Looper page** (EQ + Mod): **Loop level** [0 dB] (-12 to +6 dB), **Position** [After the effects] (or Before
   the effects), **After recording** [Play] (what the left switch does to end a recording: Play, or Overdub),
   **Footswitches** [On its page only] (On its page only: leaving the page ends Looper mode; or Until switched off),
-  **Start on opening** [Off] (on: opening the page switches Looper mode on).
+  **Start on opening** [Off] (on: opening the page switches Looper mode on), **Stop** [Immediate], **Record starts**
+  [On press], **Sync to drums** [Off], **Overdub decay** [Off], **Undo** [Several levels], **Half speed** [Off] and
+  **Reverse** [Off]: see [Tuner, Looper and Drums](tuner-looper-drums.md).
 - **The Drums page** (Delay + Reverb): **Pattern** [Rock], **Tempo** [100 BPM], **Level** [-6 dB], **Tempo follows
   tap** [On], **Start on opening** [Off] (on: opening the page starts the drums). The page's On / Off starts and stops
   them.
@@ -498,7 +507,15 @@ Where a feature changed how the pedal behaves, a setting brings back the earlier
 | Appearance > **Edited Mark: The word (as before)** | "Edited" in the status bar instead of a \* after the name. |
 | Sound > **Wah in Fixed Chains: Off** | Fixed chains of the eight blocks, no Wah. |
 | Sound > **Tails Across Presets: As before** | An off Delay's repeats ring on after a preset change, an off Reverb's tail is dropped. |
-| Expression Pedal > **Expression Pedal: Off** | The full Dual Stomp's pedal and its button do nothing (as before v60). |
+| Expression Pedal > Built-in Pedal > **Built-in Pedal: Off** | The full Dual Stomp's pedal and its button do nothing. |
 | Expression Pedal > **Exp / Ctrl Jack: Off** | The Tiny Stomp's jack does nothing (as before build 122). |
 | MIDI > **Delays at a Load: Keep saved time** | A Delay on Sync: Tempo plays its saved time after a preset or scene load, until the next tap or clock change. |
 | Sound > **Output: Mono** | Both outputs carry the same mono sound, as before 1.1.0. |
+| Sound > **Input De-emphasis: Off** | The brighter input of versions before 1.2.1. |
+| Appearance > **Home Screen: Chain** | The chain view is Home, as before 1.2.0. |
+| Appearance > **Tile Labels: Names** | Block names on the chain's tiles instead of icons. |
+| Appearance > **Block Controls: Sliders** | Every control on a block page is a slider row, as before 1.2.1. |
+| Knob and Buttons > **Double Press Resets: Off** | A double press on a block's control doesn't reset it. |
+| Knob and Buttons > **Settings + Save Icons: Off** (Tiny Stomp) | No wrench or floppy disk on the Performance Home. |
+| Looper page > **Undo: Last layer only** | Undo takes back only the last layer. |
+| Footswitches > **Right Footswitch: Delay on/off** | The right footswitch's Stomp job before 1.2.0. |

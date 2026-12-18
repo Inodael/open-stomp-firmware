@@ -19,7 +19,7 @@ pedal: read [Install](install.md) first, risks included.
 | Presets | 100 presets with 4 scenes each, switched without a gap: delay and reverb tails ring on |
 | Live | Footswitch modes (Presets, Scenes, Stomp), tap tempo, a tuner on both footswitches, coloured footswitch lights |
 | Extras | A looper (about 135 s, overdub, undo), a drum machine (15 patterns) |
-| Control | MIDI over USB and Bluetooth, assignable CCs with MIDI learn, MIDI clock, the Dual Stomp's expression pedal |
+| Control | MIDI over USB and Bluetooth, assignable CCs with MIDI learn, MIDI clock, expression pedals (the Dual Stomp's own, the Tiny Stomp's Exp / Ctrl jack, MIDI pedals and footswitches) |
 | Audio | Stereo or mono output, a USB audio interface (record the processed or dry sound), Bluetooth audio from a phone, a Mixer page with level meters |
 | Setup | Any action on any button, eight screen themes, and a switch back to the old way for every changed behaviour |
 
@@ -35,15 +35,16 @@ installs the firmware, edits every preset and setting, and backs up the pedal.
 |---|---|
 | SORAN Dual Stomp Lite | Works. Developed on it. |
 | SORAN Dual Stomp | Works. The expression pedal is a volume or wah pedal, or mapped to any control. |
-| SORAN Tiny Stomp | Works. It has no buttons besides the footswitches, so they are on the screen: see [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only). Its exp / ctrl jack isn't used yet. |
+| SORAN Tiny Stomp | Works. It has no buttons besides the footswitches, so they are on the screen: see [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only). Its Exp / Ctrl jack takes an expression pedal or a footswitch. |
 
-Each has been tested on one unit. One update file fits all three. Have a different unit or hardware revision? Please
+The maintainer tests each release on one unit of each; users run it on theirs, and on rebrands of the same hardware
+(LEKATO ME-100, Strich Pipe Tones: see [Compatibility](https://open-stomp.dev/compatibility)). One update file fits all three. Have a different unit or hardware revision? Please
 [open an issue](https://github.com/JackMechem/open-stomp-firmware/issues).
 
 ## The user guide
 
 1. [Install](install.md): with Open Stomp Manager, and the way back to stock
-2. [The controls](controls.md): knobs, footswitches, buttons, the expression pedal, the Tiny Stomp
+2. [The controls](controls.md): knobs, footswitches, buttons, expression pedals, the Tiny Stomp
 3. [The Home screen](home.md): the chain, block pages, Fixed and Free chains
 4. [Presets and scenes](presets-and-scenes.md)
 5. [Footswitch modes and lights](footswitches.md)

@@ -2,7 +2,8 @@
 
 The pedal has 100 amp slots for NAM models and 100 cab slots for IRs. You fill them from a computer with
 [Open Stomp Manager](https://open-stomp.dev/manager/open-stomp), over USB or Bluetooth: it imports `.nam` model files
-and WAV impulse responses, converts them for the pedal and saves them into free slots.
+and WAV impulse responses, converts them for the pedal and saves them into free slots. Both Amps in a chain (and both Cabs) pick from the
+same slots.
 
 ## Which files work
 
@@ -24,7 +25,7 @@ was made for.
 1.1.0 or newer and connected over USB. On its **Models & IRs** page, each amp slot shows **Fitted filter** when it has
 one, otherwise **Make Fitted Filter**. **Make Fitted Filters** makes every missing one, one after another. The Amp on
 the **Sound** page offers **Make Fitted Filter** too, for its model. The Manager reads the model from the pedal, plays
-a test signal through the pedal's own NAM engine and fits the filter to that on the computer: 10 to 60 seconds per
+a test signal through a copy of the pedal's own NAM engine on the computer and fits the filter to that: 10 to 60 seconds per
 model, depending on the computer. Then the Amp page on the pedal has the **Engine** row
 ([Amp](blocks.md#amp-nam-models)).
 

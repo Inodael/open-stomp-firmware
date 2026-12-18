@@ -5,8 +5,9 @@ with Delay + Reverb (on the Tiny Stomp, all three are in the menu).
 
 ## Tuner
 
-**Opening it:** hold both footswitches (0.8 s by default). It opens while you still hold them. Also: a button with
-the **Tuner** action, the expression pedal's button set to **Tuner**, **Tuner** in the Tiny Stomp's menu, or MIDI CC 68
+**Opening it:** hold both footswitches (**Hold Both: Tuner** and **Hold Time**, 0.8 s by default, in
+Settings > Footswitches). It opens while you still hold them. Also: a button with
+the **Tuner** action, a pedal footswitch (Settings > Expression Pedal) with the **Tuner** action, **Tuner** in the Tiny Stomp's menu, or MIDI CC 68
 (64 or more).
 
 **The screen** shows, from the top: the reference (**A4 440 Hz**) and **DI** or **MUTED** (what the outputs play); the
@@ -57,7 +58,11 @@ time (empty: the most it can hold, **up to 135 s**), the loop's waveform with th
 how full it is), and what each footswitch does now (dimmed while Looper mode is off). Its rows: **Loop level**,
 **Position**, **After recording**, **Footswitches**, **Start on opening**, **Stop**, **Record starts**, **Sync to
 drums**, **Overdub decay**, **Undo**, **Half speed** and **Reverse**. These are the looper's settings: Settings has no
-Looper card.
+Looper card. While armed the page says **waits to record**; with Reverse or Half speed on, **rev** or **1/2** shows
+before the time.
+
+- **Loop level**: -12 to +6 dB (default 0 dB); the Mixer's **Looper** fader is the same setting.
+- **After recording**: **Play** (default) or **Overdub**: what the left press that ends a recording goes on to.
 
 - **Footswitches**: **On its page only** (default: leaving the page ends Looper mode) or **Until switched off**
   (Looper mode stays on after you leave the page).
@@ -66,14 +71,14 @@ Looper card.
   **End of loop** (it plays to the end, then stops). Press it again while it fades or waits: it stops at once. A left
   press meanwhile keeps it playing.
 - **Record starts**: **On press** (default) or **When you play**: the press arms the looper (**Armed**, the left light
-  flashing) and the recording begins as you start playing, with the note's attack. A second left press starts it at
+  flashing) and the recording begins as your signal passes -30 dBFS, with the note's attack. A second left press starts it at
   once; the right one cancels.
 - **Sync to drums** (off by default): with the drums playing, the recording begins on the next bar and ends on a bar (a
   press just past a bar ends it on that bar; else on the next one). With the drums stopped, the left press starts them
   for a bar's count-in, and the recording begins on the second bar. The drums then stop and start with the loop.
-- **Overdub decay**: **Off** (default), or the loop a little quieter each lap you overdub (**1 dB** to **6 dB a lap**),
+- **Overdub decay**: **Off** (default), or the loop a little quieter each lap you overdub (**1 dB a lap**, **2 dB a lap**, **3 dB a lap** or **6 dB a lap**),
   so old layers fade away as you add new ones.
-- **Undo**: **Several levels** (default) or **Last layer only** (as before build 140: a hold undoes the last overdub,
+- **Undo**: **Several levels** (default) or **Last layer only** (as before 1.2.0: a hold undoes the last overdub,
   the next hold redoes it). With several, each hold undoes one more; when there is nothing left to undo, holds redo.
 - **Half speed** and **Reverse**: the loop plays an octave down, or backwards (not saved: they are off at power-on).
   You can overdub over either.
@@ -90,14 +95,14 @@ Looper card.
 | Overdubbing | Play (the overdub is kept) | Stop (kept) |
 | Stopped | Play from the start | Play from the start |
 | Armed | Record now | Cancel |
-| **Held** (0.8 s) | Undo (nothing to undo: redo) | Clear the loop |
+| **Held** (Hold Time, 0.8 s by default) | Undo (nothing to undo: redo) | Clear the loop |
 
 Holding the left switch while recording drops the recording. A press that starts an overdub and is then held drops
 that overdub. The pedal confirms with **Looper: undone**, **Looper: redone**, **Looper: dropped**, **Looper:
 cleared** or **Looper: nothing to undo**.
 
-The footswitch bar shows what each press does, the state in the middle (**REC** and the seconds, **PLAY**, **DUB**,
-**STOPPED**) and a line under the bar for where the loop is.
+The footswitch bar shows what each press does, the state in the middle (**LOOPER** while empty, **ARMED**, **REC** and the
+seconds, **PLAY**, **DUB**, **STOPPED**) and a line under the bar for where the loop is.
 
 **Position** (on the Looper page):
 

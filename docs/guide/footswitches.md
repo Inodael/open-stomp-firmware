@@ -11,9 +11,9 @@ The footswitches have four modes:
 | **Looper** | Record / play / overdub | Stop / play |
 
 Presets mode skips empty slots and wraps from the last preset to the first. With **Wrap Around** off it stops there:
-the bar shows nothing on that side and a press says **Last preset** (or **First preset**). Scenes always wrap. The
+the bar shows **-** on that side and a press says **Last preset** (or **First preset**). Scenes always wrap. The
 footswitch bar shows the mode and where each switch goes; with no saved presets it says **No presets saved yet: SAVE
-stores one**.
+stores one** (on the Tiny Stomp: **No presets yet: the gear > Save / rename**).
 
 ![Presets mode: the previous and next presets](images/mode-presets.png) ![Stomp mode: Tap tempo and Per Preset](images/mode-stomp.png)
 
@@ -27,8 +27,9 @@ stores one**.
 acts. With **Hold Both: Nothing**, tapping both acts as soon as both are down.
 
 **Settings > Footswitches** sets what tap and hold do, the hold time, which modes are in the cycle (**Mode Cycle**),
-and the Stomp jobs ([Settings > Footswitches](settings.md#footswitches)). Looper mode is in the cycle only when
-**Looper Mode** there is **Footswitch cycle** or **Both**; by default you reach it with EQ + Mod ([Looper](tuner-looper-drums.md#looper)).
+and the Stomp jobs ([Settings > Footswitches](settings.md#footswitches)). On the Tiny Stomp, **Settings > Knob and
+Buttons > Footswitches in Menus** can make them Back and Home (or Back and a press) away from Home. Looper mode is in the cycle only when
+**Looper Mode** there is **Footswitch cycle** or **Both**; by default you reach it with EQ + Mod (on the Tiny Stomp: the menu's **Looper**) ([Looper](tuner-looper-drums.md#looper)).
 
 **Stomp jobs** (each side can be any one of): **Previous preset**, **Next preset**, **Gate on/off** ... **Reverb
 on/off**, **Tap tempo**, **Previous scene**, **Next scene**, **Scene 1** ... **Scene 4**, **Looper: rec / play / dub**,
@@ -80,7 +81,7 @@ What a light means:
 - Stomp: lit while its block is on (dark if a Free chain doesn't have that block), lit while its scene is the
   current one, or flashing on the beat for **Tap tempo**.
 - Looper (**Looper Lights: By state**, the default): each switch is lit in the colour of what it is doing and dim in
-  the colour of what a press will do (record blue, play yellow, overdub white). Left: empty dim blue, recording
+  the colour of what a press will do (record blue, play yellow, overdub white). Left: empty dim blue, recording (or armed)
   flashing blue, playing dim white, overdubbing white, stopped dim yellow. Right: playing or overdubbing yellow,
   stopped dim yellow, empty off.
 - Tuner: left lit when flat (blue), right lit when sharp (yellow), both white when in tune (within 2 cents).

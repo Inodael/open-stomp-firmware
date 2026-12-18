@@ -3,25 +3,30 @@
 Why a preset can drop out for a moment, and the settings that deal with it.
 
 The pedal's processor has a fixed amount of time to work on each slice of sound. **DSP** in the status bar shows how
-much of it the current preset uses; **Info** (Settings > Info and Reset) shows the highest so far. It turns red from 90 %.
+much of it the current preset uses; **Settings > Info and Reset > Info** shows the load, the highest so far and the number of overloads. It turns red
+from 90 %. **Settings > DSP and Overloads > DSP Load in Top Bar** hides the figure.
 
 If a preset needs more than 100 %, the sound falls behind: that is an **overload**. The pedal then mutes for about
 50 ms, catches up and fades back in. You hear a short dropout.
 
 The heaviest block by far is the **Amp** (NAM model): about half of the processor (about 14 % as a **Fitted Filter**). The
-**Cab** comes next (about a fifth at full length, less when shorter), then the OD/FX drive and fuzz types and the reverbs (Hall and Shimmer more than Room or Spring). The
+**Cab** comes next (about a fifth at full length, less when shorter), then the OD/FX drive, fuzz and boost types and the reverbs (Hall and Shimmer more than Room or Spring). The
 compressors, EQ, Mod, Delay and Gate cost little. Blocks that are off cost next to nothing. A copy in a Free chain
-costs a little more than the first block of its kind; a second Reverb about twice as much.
+costs a little more than the first block of its kind; a second Reverb about twice as much, a second Amp or Cab about
+a third more than the first (it runs from slower memory), so two Amps on Native NAM A2 Lite don't fit.
 
 These settings decide what happens:
 
-- **Overload Protection** (Settings > DSP and Overloads, **Lighten first**): what the pedal does after an overload.
+- **Overload Protection** (Settings > DSP and Overloads, **Lighten first**): what the pedal does after an overload (on screen: Off, Lighten first, Switch blocks off).
   - **Lighten first**: first it makes the sound lighter to run without losing it. The Amp's **Engine** goes to
-    **Fitted Filter** (if its model has one), then a Cab longer than 21 ms is set to **Length: 21 ms**. Only if
+    **Fitted Filter** (Amp 2 first, if its model has one), then a Cab longer than 21 ms is set to **Length: 21 ms**
+    (Cab 1 first). Only if
     that's not enough does it switch blocks off, as below. It shows **DSP overload: Amp to Fitted Filter**,
-    **DSP overload: Cab length 21 ms** or **DSP overload: switched off** and the block.
+    **DSP overload: Cab length 21 ms** (**Amp 2**, **Cab 2** for the second ones) or **DSP overload: switched off**
+    and the block.
   - **Switch blocks off** (as before): it switches off the heaviest block that is on, in this order: Amp,
-    Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate (copies before the first of their kind). It shows **DSP overload:
+    Cab, Reverb, Mod, Delay, OD/FX, EQ, Gate (copies before the first of their kind: Amp 2 before Amp 1, Cab 2 before Cab 1). The Wah and the Split are
+    never switched off. It shows **DSP overload:
     switched off** and the block.
   - **Off**: the pedal only shows **DSP overload** and changes nothing; it keeps dropping out while the preset is too
     heavy.
@@ -48,4 +53,4 @@ had a turn for half a second, the pedal treats that as an overload too (a short 
 
 If a preset keeps overloading: set the Amp's **Engine** to **Fitted Filter** (about 14 % instead of about half), shorten the
 Cab's **Length**, switch off or remove a block, or pick a lighter reverb type. The guard checks blocks you switch on,
-not a change of Mode or Length.
+not a change of type, Engine or Length.

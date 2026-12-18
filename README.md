@@ -40,13 +40,13 @@ YOUR HEARING, ARISING FROM THE USE OF THIS SOFTWARE. If you are not comfortable 
 | Area | Features |
 |---|---|
 | Sound | Neural Amp Modeler (NAM) amp, IR cab with low / high cut, 10 OD/FX types, gate, parametric / 6-band / 10-band EQ, 9 modulation types, 5 delays, 5 reverbs, wah, global EQ |
-| Chain | Fixed order (the 8 classic blocks) or a **free chain** per preset: up to 12 blocks in any order, with copies of OD/FX, EQ, Mod, Delay and Reverb |
+| Chain | Fixed order (the 8 classic blocks) or a **free chain** per preset: up to 12 blocks in any order, with copies (up to 3 OD/FX, EQ, Mod and Delay; 2 Amps, Cabs and Reverbs) and a Split into two parallel rows |
 | Presets | 100 presets, 4 scenes each (switched without a gap; tails ring on), a Preset page for chain type, clearing and saving |
 | Live | Footswitch modes (Presets / Scenes / Stomp), tap tempo, tuner (both switches held), coloured footswitch lights |
-| Extras | Looper (record / overdub / undo / redo, before or after the effects, about 140 s), drum machine (15 patterns) |
-| Control | USB MIDI and Bluetooth MIDI in / out, program change, assignable CCs (global and per preset), MIDI learn, MIDI clock, expression pedal (Dual Stomp) |
+| Extras | Looper (record / overdub / undo / redo, before or after the effects, about 135 s), drum machine (15 patterns) |
+| Control | USB MIDI and Bluetooth MIDI in / out, program change, assignable CCs (global and per preset), MIDI learn, MIDI clock, expression pedals (the Dual Stomp's own, the Tiny Stomp's Exp / Ctrl jack, MIDI pedals and footswitches) |
 | Audio I/O | USB audio interface (record the processed sound, play back from the computer), Bluetooth audio playback |
-| Setup | Any action on any button or combination of buttons (Settings > Buttons); switches that bring back earlier behaviour |
+| Setup | Any action on any button or combination of buttons (Settings > Knob and Buttons > Button Shortcuts); switches that bring back earlier behaviour |
 | Safety | DSP load shown on screen; overload protection, an overload guard when adding blocks, a grace period on preset changes |
 
 Up to 100 NAM models and 100 IRs live on the pedal. They are loaded with **[Open Stomp Manager](https://github.com/JackMechem/open-stomp-manager)**,
@@ -62,9 +62,10 @@ How to play it: the **[user guide](docs/guide/README.md)**, with pictures of eve
 |---|---|
 | SORAN Dual Stomp Lite (JME-02) | **Works.** Developed on it. |
 | SORAN Dual Stomp (with expression pedal) | **Works.** Same firmware as the Lite; the expression pedal is volume / wah on its button, or mapped to any control, with calibration. |
-| SORAN Tiny Stomp | **Works.** It has only the footswitches and two knobs, so the other buttons are on the screen: a menu on Home, and press-and-hold on the edit knob = Back. |
+| SORAN Tiny Stomp | **Works.** It has only the footswitches and two knobs, so the other buttons are on the screen: a menu on Home, Settings and Save icons on the Performance Home, and press-and-hold on the edit knob = Back. Its Exp / Ctrl jack takes an expression pedal or a footswitch. |
 
-Each has been tested on one unit. **One update file fits every model**, as SORAN's own does. Details, and how a port
+The maintainer tests each release on one unit of each; users run it on theirs, and on rebrands of the same hardware
+(LEKATO ME-100, Strich Pipe Tones: see [Compatibility](https://open-stomp.dev/compatibility)). **One update file fits every model**, as SORAN's own does. Details, and how a port
 to another model was done: [`docs/OTHER-PEDALS.md`](docs/OTHER-PEDALS.md). Have a different unit or revision? Please
 open an issue with what you found.
 
@@ -78,7 +79,7 @@ newest release, backs up the pedal's flash (your way back to stock), runs the sa
 installs the file through the pedal's update mode (USB cable plugged in, hold both footswitches while powering on: [details](docs/guide/install.md#entering-update-mode)). Later updates go the
 same way and keep your presets, settings, NAM models and IRs.
 
-**Betas:** new features come out first as pre-releases (`1.1.0-beta.1`, marked *Pre-release* on
+**Betas:** new features come out first as pre-releases (`1.2.1-beta.1`, marked *Pre-release* on
 [Releases](https://github.com/JackMechem/open-stomp-firmware/releases)), for trying them early. The Manager's Install
 page offers the newest beta beside the stable release; choose **Update Channel: Beta** in its Settings to hear about
 new ones. Betas may have bugs; going back to the stable release keeps your presets and models. See
@@ -91,7 +92,7 @@ Actions; its SHA-256 is in the release.
 
 ### Going back to stock
 
-In the Manager's **Install** page, **Restore the original firmware** puts back everything the stock firmware used,
+In the Manager's **Install** page, **Restore the Original Firmware** puts back everything the stock firmware used,
 from your own backup; SORAN's official update file works too. The stock firmware overwrites part of Open Stomp's
 storage, so the Manager first offers a data backup to put back later. Details: [Going back to stock](docs/guide/install.md#going-back-to-stock).
 

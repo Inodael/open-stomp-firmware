@@ -102,6 +102,9 @@ int flash_program(uint32_t off, const void *data, uint32_t len)
     return 0;
 }
 uint32_t flash_refused(void) { return refused; }
+uint32_t flash_xip_base, flash_xip_len;                     /* (flash.c's: no memory-mapped flash here) */
+void dcache_inval(const volatile void *p, uint32_t bytes) { (void)p; (void)bytes; }   /* (no cache) */
+void icache_on(void) {}
 int flash_same(uint32_t off, const void *data, uint32_t len)
 {
     return off < FLASH_SIZE && len <= FLASH_SIZE - off && !memcmp(flash + off, data, len);
@@ -229,6 +232,7 @@ static struct power_status pw = {.pct = 78, .pct_now = 78, .mv = 3930, .adc10 = 
 void power_set_bat_ch(unsigned ch) { (void)ch; }
 void power_update(uint32_t ms, int host, int allow_host) { (void)ms; (void)host; (void)allow_host; }
 const struct power_status *power_get(void) { return &pw; }
+void power_set_exact(int on) { (void)on; }
 int sdram_mem(int region, uint32_t base, int type) { (void)region; (void)base; (void)type; return 0; }
 int mpu_region(int region, uint32_t base, int size_log2, int type) { (void)region; (void)base; (void)size_log2; (void)type; return 0; }
 void dcache_set(int on) { (void)on; }
@@ -245,6 +249,9 @@ int ble_host(void) { return 0; }
 int ble_read_line(char *buf, int cap) { (void)buf; (void)cap; return 0; }
 int ble_read_raw(uint8_t *buf, int cap) { (void)buf; (void)cap; return 0; }
 int ble_text(const char *s) { (void)s; return 0; }
+int ble_status_text(const char *s) { (void)s; return 0; }
+uint32_t ble_text_max(void) { return 0; }
+volatile uint32_t ble_syncs;
 uint32_t ble_room(void) { return 0; }
 void ble_tick(void) {}
 void ble_at(const char *cmd) { (void)cmd; }

@@ -22,7 +22,7 @@ Check, in this order:
   it is sent again or the pedal is powered off and on.
 - One cable from a Dual Stomp Lite or Dual Stomp with **Settings > Sound > Output: Stereo**: the other side is missing
   (a Split row or a stereo effect panned there). Set **Output** to **Mono**
-  ([Stereo output](blocks.md#stereo-output)).
+  ([Stereo output](blocks.md#stereo-output)). On the Tiny Stomp into one amp, set **Output** to **Mono** too.
 - **Settings > Info and Reset > Info > Input peak** shows whether anything comes in at all (**silent**: nothing).
 
 ### A preset sounds different from before
@@ -38,7 +38,7 @@ Check, in this order:
 - **An effect that isn't installed.** Its Type shows **Missing** and the block plays dry
   ([Effect modules](effect-modules.md)).
 - **A block switched off or lightened by overload protection.** The pedal said **DSP overload: switched off** and
-  the block's name, or **Amp to Fitted Filter** or **Cab length 21 ms**. Switch it on or set it back; see
+  the block's name, or **Amp to Fitted Filter** or **Cab length 21 ms** (**Amp 2** and **Cab 2** for the second ones). Switch it on or set it back; see
   [DSP load and overloads](dsp-load.md).
 - **The delay time.** A Delay on **Sync: Tempo** plays the current tempo, not the Time it was saved with
   ([Tap tempo](blocks.md#tap-tempo)).
@@ -94,7 +94,7 @@ or Reverb in its chain cuts them. **Settings > Sound > Tails Across Presets** ch
 
 ### Which firmware version do I have?
 
-**Settings > Info and Reset > Info > Firmware**, for example `1.1.0 build 88`. The start-up screen shows it too. A beta shows its
+**Settings > Info and Reset > Info > Firmware**, for example `1.2.0 build 159`. The start-up screen shows it too. A beta shows its
 version without "beta", with its build number ([Betas](install.md#betas)).
 
 ### How do I update?
@@ -106,7 +106,7 @@ presets, settings, NAM models and IRs.
 
 Installing Open Stomp needs Open Stomp Manager 0.11 or newer. If a release needs a newer Manager, the Manager says so
 before it installs anything. Effect modules and fitted filters need Manager 0.12 or newer. Each release also names
-the Manager it was made for: an older one still installs it, but may not show all of its features.
+the Manager it was made for: an older one still installs it, but may not show all of its features. 1.2 is made for Manager 0.13.
 
 ### How do I go back to stock, or from a beta?
 
@@ -150,8 +150,9 @@ what was just restored. Power it off and on.
 
 ### Where is Settings on the Tiny Stomp?
 
-The Tiny Stomp has no buttons besides the footswitches: Settings, the Global EQ, the tuner, the looper and the drums
-are in the menu (the three bars at the top left of Home). See [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only).
+The Tiny Stomp has no buttons besides the footswitches: Settings, the Global EQ, the tuner, the looper, the drums and
+the Mixer are in the menu (the three bars at the top left of Home). On the Performance Home the wrench opens Settings
+and the floppy disk saves. See [Tiny Stomp: knob only](controls.md#tiny-stomp-knob-only).
 
 ### The expression pedal doesn't work
 
@@ -160,7 +161,7 @@ are in the menu (the three bars at the top left of Home). See [Tiny Stomp: knob 
   a MIDI pedal the same way. See [Expression pedals](controls.md#expression-pedals).
 - Its page's **Position** shows what it reads. Calibrate the built-in pedal once (**Calibrate** on its page); the Tiny
   Stomp's jack learns its ends as you rock it.
-- **Built-in Pedal** (or **Exp / Ctrl Jack**) on its page should be **Auto** or **On**.
+- **Built-in Pedal** on its page should be **Auto** or **On**; **Exp / Ctrl Jack** **Auto**, **Expression** or **Footswitch**.
 - A pedal moves only the controls of the state it's in: **Position** shows the state.
 
 ### How do I make the expression pedal control something other than volume or wah?
@@ -209,4 +210,6 @@ the firmware itself.
 
 ### Is my pedal supported?
 
-The SORAN Dual Stomp Lite, Dual Stomp and Tiny Stomp, each tested on one unit ([Supported pedals](README.md#supported-pedals)).
+The SORAN Dual Stomp Lite, Dual Stomp and Tiny Stomp ([Supported pedals](README.md#supported-pedals)). Users also
+run it on rebrands of the same hardware, such as the LEKATO ME-100 and the Strich Pipe Tones: see
+[Compatibility](https://open-stomp.dev/compatibility).

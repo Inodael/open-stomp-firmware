@@ -68,7 +68,7 @@ keeps your presets, settings, NAM models and IRs.
 
 ### Betas
 
-New features come out first as **betas**: pre-releases with versions like `1.1.0-beta.1`, marked *Pre-release* on
+New features come out first as **betas**: pre-releases with versions like `1.2.1-beta.1`, marked *Pre-release* on
 [Releases](https://github.com/JackMechem/open-stomp-firmware/releases). They're for trying new features early and
 reporting problems; they may have bugs.
 
@@ -80,7 +80,7 @@ tested on the developer's own pedals, not by a long test programme, so please re
 - The top bar mentions new betas only if you choose **Settings > About > Updates > Update Channel: Beta** in the
   Manager. That channel also gets you the Manager's own betas, which a firmware beta may need to show all of its
   features.
-- On the pedal a beta shows its version without "beta" and its build number (`1.1.0 build 82`).
+- On the pedal a beta shows its version without "beta" and its build number (`1.2.1 build 160`).
 - To go back, install the stable release the same way. Presets, NAM models and IRs stay; settings and effects only the
   beta knows are ignored.
 
@@ -93,12 +93,12 @@ between them.
 
 ## Going back to stock
 
-In the Manager's **Install** page, **Restore the original firmware** puts back everything the stock firmware uses,
+In the Manager's **Install** page, **Restore the Original Firmware** puts back everything the stock firmware uses,
 exactly as it is in your backup, the pedal's original NAM and IR slots included. Or install SORAN's official update
 file, with the Manager or with SORAN's own Device Firmware Updater.
 
 The stock firmware overwrites part of Open Stomp's storage (NAM and IR slots 11 to 100, presets 21 to 100), so the
-Manager first asks you to **Back up data** (into `Documents/Open Stomp/Data`), and offers to put it back when you
+Manager first asks you to **Back Up Data** (into `Documents/Open Stomp/Data`), and offers to put it back when you
 return to Open Stomp.
 
 ## USB access on Linux

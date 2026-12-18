@@ -23,7 +23,7 @@ and [Reverb](blocks.md#reverb) (under **More about**). Scenes switch without any
 
 **Saving and renaming.**
 
-1. Press SAVE (or **Save / rename** on the Preset page). The **Save to** list opens on the current slot.
+1. Press SAVE (or **Save / rename** on the Preset page; on the Tiny Stomp, the floppy disk on the Performance Home). The **Save to** list opens on the current slot.
 2. Turn to a slot and press SAVE again (or press the knob). The Name page opens with the current name.
 3. Edit the name (below), then press SAVE to store it. HOME goes back to the list.
 
@@ -62,10 +62,11 @@ Presets that already had mappings of their own keep using them.
 **Deleting.** On the Preset page (the gear on Home), press **Delete preset** (**Press again to delete it**), then
 press it again within 3 seconds.
 The preset in use is deleted and its slot becomes **Empty**; the sound stays as it is, with no preset loaded, until
-you load or save one. Its preset MIDI CC mappings go with it.
+you load or save one. Its own mappings (MIDI CCs, pedal controls) and its Per Preset footswitch mappings go with it.
 
 The Name page has 23 letters. Turn the knob to change the letter, press it for the next letter, use the footswitches
-to move the cursor, and SYS to delete a letter. Letters available: A-Z, a-z, 0-9, space and `- _ . ' & + / # ( ) !`.
+to move the cursor, and SYS to delete a letter (on the Tiny Stomp, hold the knob for **Store the preset**, **Delete letter** and
+**Back to the list**). Letters available: A-Z, a-z, 0-9, space and `- _ . ' & + / # ( ) !`.
 An empty name saves as **Preset NN**.
 
 **New preset from an empty slot.** In the **Presets** list, press an **Empty** slot. The pedal asks **New preset NN**:
@@ -74,7 +75,9 @@ pick **Free chain (empty)** or **Fixed chain (the eight blocks)**. It makes the 
 on.
 
 **What a preset holds:** its chain (Fixed or Free, the blocks, their order, a Split's rows, each block's Output row),
-every block's settings, its four scenes, its own MIDI CC map ([This preset](midi-bluetooth-usb.md#your-own-cc-map)),
+every block's settings, its four scenes, its volume, its own mappings (MIDI CCs
+([This preset](midi-bluetooth-usb.md#your-own-cc-map)) and expression pedal controls), its Per Preset footswitch
+mappings ([Per Preset](footswitches.md#per-preset)),
 and which amp slot and IR slot it uses (not the model or IR itself: see
 [Your own amp models and IRs](amp-models-and-irs.md)).
 
@@ -98,7 +101,7 @@ the amp model, the IR, and the chain (its blocks and their order).
 
 - On Home, turn to the scene boxes, press, turn to pick (it switches as you turn), press or HOME when done.
 - Footswitches in Scenes mode (previous / next, wrapping), or a Stomp footswitch set to **Scene 1** ... **Scene 4**.
-- Button actions **Previous scene** / **Next scene**, or MIDI CC 69.
+- Button actions **Previous Scene** / **Next Scene** (**Settings > Knob and Buttons > Button Shortcuts**), or MIDI CC 69.
 
 ![Scene 3 on Home](images/home-scene-3.png)
 

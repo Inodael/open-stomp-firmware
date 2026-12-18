@@ -49,7 +49,7 @@ stopped** with **it crashed**, **took too long**, **bad output** or **refused to
 |---|---|
 | Installed effects | 63 |
 | A module file | up to 32 KB |
-| Memory, per block | OD/FX and Mod 32 KB, Delay 1 MB, Reverb 224 KB |
+| Memory, per block | OD/FX and Mod 32 KB, Delay about 1 MB, Reverb 224 KB |
 | Knobs | up to 8 |
 
 ## Deleting, and the built-in effects
@@ -81,5 +81,6 @@ cents, semitones or a list), as its author made them. Picking an installed effec
 ## Stereo
 
 An effect can be mono or stereo (the Modules page says which). A stereo one plays left and right apart while
-**Settings > Sound > Output** is **Stereo**, and has the block's **Output** row (Stereo or Mono), an OD/FX one too.
+**Settings > Sound > Output** is **Stereo**. With a Stereo output, every Mod, Delay and Reverb block, and an OD/FX
+block playing any installed effect, has the **Output** row (Stereo or Mono).
 See [Stereo output](blocks.md#stereo-output).
