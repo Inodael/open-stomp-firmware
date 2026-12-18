@@ -94,6 +94,8 @@ light is yellow.
 - **Hold to Move a Block** [0.5 s]: Off, 0.3 / 0.5 / 0.8 / 1.2 s.
 - **Turning on Home Loads** [Where You Stop]: on the Performance Home, turning the hidden knob loads the preset it
   stops on (after about 0.3 s), or **Each One** it passes.
+- **Double Press Resets** [On]: two quick presses on a block's dial or slider set it back to its default. Off: the
+  presses only start and end editing, as before.
 
 **Lists**
 
@@ -132,6 +134,9 @@ All of this is in [Remapping the buttons](controls.md#remapping-the-buttons).
 - **Pedal Sound to Outputs** [On]: off when you monitor through a computer. Off mutes the pedal's own sound (the
   chain and the looper) on the outputs; the drums, USB playback and Bluetooth audio still play, and USB recording
   goes on.
+- **Input De-emphasis** [On]: removes the treble lift (pre-emphasis) the pedal's input circuit adds, about 8 dB
+  above 3 kHz, as the stock firmware does, so a clean guitar sounds as it does on stock. Off keeps the brighter sound
+  of builds before 157.
 
 **Global EQ**
 
@@ -222,6 +227,9 @@ What the pedal does when a preset needs more of the processor than there is. All
 - **Home Screen** [Performance]: the preset's name big with the chain as a strip of squares, which opens the chain
   (see [The Home screen](home.md)); or **Chain** (as before): the chain is Home.
 - **Tile Labels** [Icons]: the chain's blocks show icons (a copy's number in a small badge); or **Names** (as before).
+- **Block Controls** [Dials]: a block page's controls you turn show as a line of dials, the other rows scrolling
+  under them (see [A block's page](home.md#a-block-s-page)); or **Sliders** (as before): every control a row.
+- **Dial Position** [Top]: the dials under the block's card, or at the **Bottom** of the screen.
 
 **Top Bar**
 

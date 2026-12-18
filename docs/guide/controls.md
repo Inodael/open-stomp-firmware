@@ -30,9 +30,12 @@ buttons do is on the screen instead:
   fast on Home opens the menu too, wherever the knob is. Holding the knob on Home also opens it; on a block, a hold
   still picks the block up to move it. In the chain view (opened from Home's chain strip) the top-left button is
   **Back** instead, and a hold goes back to Home.
-- **Saving.** The gear right of the preset name opens the Preset page; its **Save / rename** opens the save list.
+- **Settings and Save.** On the Performance Home, the wrench and the floppy disk (top left, under the menu icon) do
+  what SYS and SAVE do on the other pedals: the wrench opens **Settings**, the floppy disk the save list. Turning left
+  from the preset name, the knob goes to the scenes, the gear, Save, Settings, then the menu icon.
+- **Saving.** The gear right of the preset name also opens the Preset page; its **Save / rename** opens the save list.
   (With the menu icon or the gear selected, the footswitch bar says what they hold: **Settings, Tuner, Looper,
-  Drums** and **This preset: save, chain**.) On
+  Drums** and **Preset Settings**.) On
   the Name page, hold the knob for **Store the preset**, **Delete letter** and **Back to the list**.
 - **Blocks on and off.** Open the block's page and press its top card, or use a footswitch in Stomp mode.
 - **Updating the firmware.** Update mode is the same as on the other pedals: hold both footswitches while plugging in
@@ -49,8 +52,11 @@ The Tiny has no footswitch lights and no buttons to remap, so Settings doesn't s
   press is a press on what the first opened.
 - **Footswitches in Menus** [As on Home]: As on Home, Left: back, right: Home, or Left: back, right: press. Away from
   Home, the footswitches can step back and select, so you can find your way with your feet.
+- **Settings + Save Icons** [On]: the wrench and floppy disk on the Performance Home. Off, they're gone (as before
+  1.1.2-beta.6).
 
-Where this guide says to press HOME, SYS, SAVE or G-EQ, use Back (hold), the menu, or the gear.
+Where this guide says to press HOME, SYS, SAVE or G-EQ, use Back (hold), the wrench, the floppy disk, the menu, or
+the gear.
 
 **The jacks.** The Tiny Stomp has three: **in**, **out / phones** (the output is also the headphones jack; see
 [Stereo output](blocks.md#stereo-output)) and **exp / ctrl**: see [The Tiny Stomp's Exp / Ctrl

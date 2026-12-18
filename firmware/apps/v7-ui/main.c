@@ -595,6 +595,8 @@ static float usb_level, bt_level;
 #define BT_GAIN 2.0f
 static volatile int bt_audio;                              /* v48c: Bluetooth audio mixed in (module ready, setting on) */
 static volatile float in_gain = 1, rec_gain = 1, play_gain = 1, monitor = 1;   /* Settings (prefs_apply) */
+static volatile float in_flat = 1;                       /* build 157: Input De-emphasis (prefs_apply) */
+static float in_flat_buf[AUDIO_BLOCK_MAX], in_flat_z, in_flat_w = 1;
 static volatile int rec_src;
 static volatile int out_st;                                /* build 77: the output is stereo (prefs_apply) */
 static volatile float s_play_knob, s_wrap;
@@ -753,8 +755,28 @@ __attribute__((noipa)) static void ovl_guard(int cn)       /* (the audio interru
     prev = eff;
 }
 
+/* build 157: the input circuit lifts the treble (a first-order shelf, about 1.3 to 3.4 kHz, +8 dB, measured on the
+   Lite and the full Dual Stomp); stock takes it out. This is its inverse (unity in the bass), fitted to both
+   pedals' sweeps. Off: the input as it arrives (builds before 157); a switch glides over 10 ms. */
+static const float *flat_input(const float *in, int n)
+{
+    const float b0 = 0.442759003f, b1 = -0.284311511f, a1 = -0.841552508f;
+    float z = in_flat_z, w0 = in_flat_w, t = in_flat, d = t - w0, st = (float)n / 480.0f;
+    float w1 = d > st ? w0 + st : d < -st ? w0 - st : t, inv = 1.0f / (float)n;
+    in_flat_w = w1;
+    for (int i = 0; i < n; i++) {                          /* (runs either way: no click when it comes on) */
+        float x = in[i], y = b0 * x + z;
+        z = b1 * x - a1 * y;
+        float w = w0 + (w1 - w0) * (float)(i + 1) * inv;
+        in_flat_buf[i] = x + w * (y - x);
+    }
+    in_flat_z = z;
+    return w0 == 0.0f && w1 == 0.0f ? in : in_flat_buf;
+}
+
 static void proc(const float *in, float *out_l, float *out_r, int n)
 {
+    in = flat_input(in, n);
     int loop_pre = s_loop_pos > 0.5f, two = out_st;
     const float *dry = in;                                 /* the input as it arrives (USB: Record dry) */
     float x0 = s_tun, st = (float)n / (48000.0f * TUN_FADE_S), x1 = tun_req ? x0 + st : x0 - st;
@@ -1569,6 +1591,7 @@ static const char *theme_label(int i) { return i >= 0 && i < UI_THEMES ? ui_them
  * menu: 0 the icon on Home and a hold on Home, 1 the icon only, 2 a hold only (always one of them: Settings is in it).
  * Footswitches in menus (away from Home): 0 as on Home, 1 left Back / right Home, 2 left Back / right a knob press. */
 static volatile float s_ko_menu = 0, s_ko_fs = 0, s_ko_dbl = 1;   /* (build 111: a double press on Home: the menu) */
+static volatile float s_ko_btns = 1;                       /* build 152: the Performance Home's Settings / Save icons */
 /* Display */
 static volatile float s_name_size = 0, s_tiles = 0, s_bar = 1, s_dsp = 1, s_battery = 0, s_msg = 1;
 static volatile float s_edited_word = 0;                   /* v60g: Display > Edited mark */
@@ -1600,6 +1623,9 @@ static volatile float s_show_scn = 0;
 /* #79: Home: 0 the Performance Home (the preset big, the chain as a strip: its button opens the chain view), 1 the
  * chain (as before); the chain's tiles: 0 the blocks' icons, 1 their names (as before) */
 static volatile float s_home = 0, s_tile_names = 0, s_turn_load = 0;   /* (#79) */
+static volatile float s_dbl_def = 1;                       /* build 156: a double press on a dial / slider: its default */
+static volatile float s_in_flat = 1;                       /* build 157: the input's treble lift taken out (as stock) */
+static volatile float s_dials = 0, s_dial_pos = 0;         /* build 154: block pages: dials (0) / sliders; dials top / bottom */
 /* Audio */
 static volatile float s_in_trim = 0, s_ovl = 1, s_monitor = 1, s_ovl_warn = 1;
 static volatile float s_out_stereo = 1;                    /* build 77: Settings > Audio > Output: 0 Mono, 1 Stereo
@@ -1661,6 +1687,8 @@ LABELS(lab_ko_fs, "As on Home", "Left: back, right: Home", "Left: back, right: p
 LABELS(lab_show_scn, "Always", "When the preset has them")
 LABELS(lab_home, "Performance", "Chain")
 LABELS(lab_tile_lab, "Icons", "Names")
+LABELS(lab_dials, "Dials", "Sliders")
+LABELS(lab_dial_pos, "Top", "Bottom")
 LABELS(lab_lcd_whole, "Faster", "Whole frames")
 LABELS(lab_loop_keep, "On its page only", "Until switched off")   /* v52b */
 LABELS(lab_dr_via, "Drums", "Blocks only")
@@ -2018,6 +2046,7 @@ static const char *const h_fsl[] = {
 static const struct ui_param g_kb[] = {
     HEAD("Knob"), LST("Direction", &s_knob_rev, 1, lab_dir), LST("Fast Turning", &s_accel, 2, lab_accel),
     LST("Hold to Move a Block", &s_hold, 4, lab_hold), LST("Turning on Home Loads", &s_turn_load, 1, lab_turn_load),
+    SW("Double Press Resets", &s_dbl_def),                                          /* build 156 */
     HEAD("Lists"), LST("Preset List Loads", &s_list_load, 1, lab_list_load), LST("List Settings", &s_list_hold, 1, lab_list_rows),
     HEAD("Buttons"), LST("Block Buttons", &s_module, 1, lab_module), GO("Button Shortcuts", GR_BTN, 0),
     ACT("Reset the Buttons", act_bind_reset),
@@ -2026,7 +2055,7 @@ static const struct ui_param g_kb[] = {
 };
 static const char *const h_kb[] = {
     0, "Which way turning goes.", "Fast turns while editing go further.", "Hold the knob on a block to move it.",
-    "The preset you stop on, or each one you pass.",
+    "The preset you stop on, or each one you pass.", "Press a dial or slider twice: its default.",
     0, "Turning the preset list loads at once, or not.", "A press opens the list, or edits in place.",
     0, "A block button opens its page, or switches it.", "Button assignments for pages and actions.",
     "The buttons as they came.",
@@ -2036,16 +2065,17 @@ static const char *const h_kb[] = {
 static const struct ui_param g_kb_tiny[] = {   /* the Tiny Stomp: no buttons; its menu instead */
     HEAD("Knob"), LST("Direction", &s_knob_rev, 1, lab_dir), LST("Fast Turning", &s_accel, 2, lab_accel),
     LST("Hold to Move a Block", &s_hold, 4, lab_hold), LST("Turning on Home Loads", &s_turn_load, 1, lab_turn_load),
+    SW("Double Press Resets", &s_dbl_def),                                          /* build 156 */
     HEAD("Lists"), LST("Preset List Loads", &s_list_load, 1, lab_list_load), LST("List Settings", &s_list_hold, 1, lab_list_rows),
     HEAD("Menu"), LST("Open the Menu", &s_ko_menu, 2, lab_ko_menu), SW("Double Press Opens It", &s_ko_dbl),
-    LST("Footswitches in Menus", &s_ko_fs, 2, lab_ko_fs),
+    LST("Footswitches in Menus", &s_ko_fs, 2, lab_ko_fs), SW("Settings + Save Icons", &s_ko_btns),
 };
 static const char *const h_kb_tiny[] = {
     0, "Which way turning goes.", "Fast turns while editing go further.", "Hold the knob on a block to move it.",
-    "The preset you stop on, or each one you pass.",
+    "The preset you stop on, or each one you pass.", "Press a dial or slider twice: its default.",
     0, "Turning the preset list loads at once, or not.", "A press opens the list, or edits in place.",
     0, "The menu icon on Home, a hold on Home, or both.", "Press the knob twice fast on Home.",
-    "What the footswitches do in menus.",
+    "What the footswitches do in menus.", "Top left on the Performance Home.",
 };
 static const char *const h_btn[] = {   /* (one line for every shortcut row: the headings get it too, unseen) */
     "Press, then press the button or pair for it.", "Press, then press the button or pair for it.",
@@ -2078,7 +2108,7 @@ static const struct ui_param g_btno[] = {
 };
 static const struct ui_param g_sound[] = {
     HEAD("Input and Output"), {"Input Trim", &s_in_trim, -12, 12, 1, UI_DB, 0, 0}, LST("Output", &s_out_stereo, 1, lab_out),
-    SW("Pedal Sound to Outputs", &s_monitor),
+    SW("Pedal Sound to Outputs", &s_monitor), SW("Input De-emphasis", &s_in_flat),              /* build 157 (named 158) */
     HEAD("Global EQ"), GO("Global EQ", GR_GEQ, lab_geq),
     HEAD("Defaults"), LST("New Amp Engine", &s_def_amp, 1, amp_def_label), LST("New Cab Length", &s_def_cab, CAB_LENS - 1, cab_len_label),
     HEAD("Presets and Chains"), LST("Tails Across Presets", &s_tails, 2, lab_tails), SW("Wah in Fixed Chains", &s_wah_fixed),
@@ -2086,6 +2116,7 @@ static const struct ui_param g_sound[] = {
 };
 static const char *const h_sound[] = {
     0, "The input's level, before everything.", "Mono, or stereo out of both outputs.", "Off: only USB gets the sound.",
+    "Removes the input's treble lift, as stock. Off: brighter.",
     0, "The output EQ for all presets.",
     0, "What a new Amp starts with.", "What a new Cab starts with.",
     0, "Delay and reverb tails on a preset change.", "Fixed chains get a Wah block.",
@@ -2110,6 +2141,7 @@ static const struct ui_param g_look[] = {
     LST("Edited Mark", &s_edited_word, 1, lab_edited), LST("Chain Tiles Show", &s_tiles, 2, lab_tiles),
     LST("Scenes on Home", &s_show_scn, 1, lab_show_scn), SW("Level Meters", &s_meters),
     LST("Home Screen", &s_home, 1, lab_home), LST("Tile Labels", &s_tile_names, 1, lab_tile_lab),   /* #79 */
+    LST("Block Controls", &s_dials, 1, lab_dials), LST("Dial Position", &s_dial_pos, 1, lab_dial_pos),   /* build 154 */
     HEAD("Top Bar"), SW("DSP Load", &s_dsp), LST("Battery", &s_battery, 3, lab_battery), SW("Footswitch Bar", &s_bar),
     HEAD("Messages"), LST("Message Time", &s_msg, 3, lab_msg),
 };
@@ -2117,6 +2149,7 @@ static const char *const h_look[] = {
     0, "Colour theme. Previews as you turn.", "The preset name on Home.", "How an edited preset is marked.",
     "What the chain tiles show.", "The scene boxes by the preset name.", "Level meters on Home, pages, the Mixer.",
     "The preset big, or the chain.", "Blocks on the chain as icons or names.",
+    "A block's sliding controls as dials, or sliders.", "The dials above the other rows, or at the bottom.",
     0, "The DSP load at the top.", "The battery at the top.", "Home's footswitch bar.",
     0, "How long messages stay.",
 };
@@ -2441,6 +2474,10 @@ static const struct { const char *key; volatile float *v; float lo, hi; } skeys[
     {"loop_decay", &s_loop_decay, 0, 4}, {"loop_undo", &s_loop_undo, 0, 1},
     {"home_view", &s_home, 0, 1}, {"tile_names", &s_tile_names, 0, 1},   /* #79 */
     {"turn_load", &s_turn_load, 0, 1},                                   /* #79 */
+    {"knob_btns", &s_ko_btns, 0, 1},                                     /* build 152: the Tiny's Settings / Save icons */
+    {"block_dials", &s_dials, 0, 1}, {"dial_pos", &s_dial_pos, 0, 1},    /* build 154 */
+    {"dbl_default", &s_dbl_def, 0, 1},                                   /* build 156 */
+    {"in_flat", &s_in_flat, 0, 1},                                       /* build 157 */
 };
 
 /* theme colours: RGB888 <-> the panel's RGB565 */
@@ -2571,8 +2608,9 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
         .fs_mode = (uint8_t)(sidx(&s_fs_mode) + 1), .list_hold = s_list_hold > 0.5f, .fs_tag_bg = fs_tag_rgb(),
         .edited_word = s_edited_word > 0.5f,
         .perf = s_home < 0.5f, .names = s_tile_names > 0.5f, .load_each = s_turn_load > 0.5f,   /* #79 */
+        .dials = s_dials < 0.5f, .dial_pos = s_dial_pos > 0.5f, .dbl_def = s_dbl_def > 0.5f,                                 /* build 154 */
         .knob_only = (uint8_t)(tiny ? UI_KO_ON | (sidx(&s_ko_menu) != 2 ? UI_KO_ICON : 0) | (sidx(&s_ko_menu) != 1 ? UI_KO_HOLD : 0)
-                                    : 0),          /* v62: the Tiny Stomp */
+                                      | (s_ko_btns > 0.5f ? UI_KO_BTNS : 0) : 0),          /* v62: the Tiny Stomp */
     };
     for (int s = 0; s < 2; s++) p.fs_txt[s] = fsm_bar(s, fs_job(s) == FS_PP, &p.fs_st[s]);   /* build 117 (#57) */
     ui_set_prefs(&p);
@@ -2612,6 +2650,7 @@ __attribute__((noipa)) static void prefs_apply(void)       /* every main-loop pa
     rec_src = sidx(&s_rec_src);
     out_st = s_out_stereo > 0.5f;
     monitor = s_monitor > 0.5f ? 1.0f : 0.0f;
+    in_flat = s_in_flat > 0.5f ? 1.0f : 0.0f;
     play_gain = s_play;
     gtr_gain = s_mix_gtr <= -39.5f ? 0.0f : db_gain(s_mix_gtr);   /* build 92 (#19): the Mixer's Guitar (-40: Off) */
 }
@@ -3732,6 +3771,7 @@ int main(void)
     pp_init();                                             /* build 122: the Preset page's groups */
     ui_set_preset_page(preset_page, 5);                     /* v59 (build 124: + Add a Pedal; 125: Calibrate, ..) */
     ui_set_press_hook(xk_press);                            /* build 123 (#66): Add Control: the control pressed */
+    ui_set_default_hook(ctl_default);                       /* build 156: a double press: the control's default */
     if (tiny) ui_set_menu(menu_page);                       /* v62: knob only (prefs_apply: the icon, a hold) */
     ui_set_info(info_line);
     prefs_apply();

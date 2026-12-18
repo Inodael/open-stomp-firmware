@@ -110,12 +110,22 @@ open what is selected:
 The top card shows the block's name, its type, model or IR, and an **On** / **Off** pill. Press the knob on the card
 to switch the block on or off. Below are its controls:
 
-- A number row: press to edit, turn to change, press again when done. Fast turns move further (**Fast Turning** in
-  Settings > Knob and Buttons).
+- **Dials**: the controls you turn (gain, tone, mix, time...) sit in one line of dials under the card, each with its
+  value and name. Turning the knob from the card goes along the dials first, then down the rows. Press a dial to edit
+  it, turn to change it, press again when done. Fast turns move further (**Fast Turning** in Settings > Knob and
+  Buttons). Press a dial twice quickly to set it back to its default (**Double Press Resets** in Settings > Knob
+  and Buttons). A control either side of zero (pan, a boost or cut) lights its ring from the middle. The line under the
+  dials shows the full name and value of the one the knob is on (or was last on). A block with too many to fit in
+  one line (the EQs) keeps its sliders.
+- The dials stay in place; the rows below them scroll. **Settings > Appearance > Dial Position: Bottom** puts the
+  dials at the bottom of the screen (the knob then goes down the rows first), and **Block Controls: Sliders** shows
+  every control as a row with a slider, as before.
 - A list row (type, model, IR, preset): a press opens it as a list; turn and press to pick, HOME to cancel. Holding
   the knob on the row edits it in place instead. (**Settings > Knob and Buttons > List Settings** swaps press and hold.)
 
-![The OD/FX page](images/odfx-page.png) ![Editing the gain](images/odfx-editing.png)
+![The OD/FX page](images/odfx-page.png) ![Editing the drive](images/odfx-editing.png)
+
+![The Amp page, its dials at the bottom](images/amp-page-dials-bottom.png) ![Block Controls: Sliders](images/amp-page-sliders.png)
 
 HOME goes back to Home. Each type keeps its own settings: switching Mod from Chorus to Phaser and back returns your
 Chorus settings. Type changes and block switching fade smoothly, without clicks. When you switch Delay or Reverb off,

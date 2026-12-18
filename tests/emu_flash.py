@@ -622,10 +622,10 @@ if "command" in sym and "accept_upload" in sym:
     # ui_prefs (list_hold at byte 18).
     # (#79: and Home as before: the chain, its tiles' names; the Performance Home is tested on its own, 8p)
     for k_, v_ in (("s_fs_mode", 2.0), ("s_both_tap", 1.0), ("s_both_hold", 2.0), ("s_fs_l", 0.0), ("s_fs_r", 1.0),
-                   ("s_home", 1.0), ("s_tile_names", 1.0)):
+                   ("s_home", 1.0), ("s_tile_names", 1.0), ("s_dials", 1.0)):   # (build 154: sliders; the dials: 8q)
         mu.mem_write(sym[k_], struct.pack("<f", v_))
     PF_LIST_HOLD = 18
-    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 48                # (#79: perf, names at 44; build 117: fs_txt, fs_st; v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
+    assert next(x["st_size"] for x in elf.get_section_by_name(".symtab").iter_symbols() if x.name == "PF") == 52                # (build 154: dials, dial_pos at 48; #79: perf, names at 44; build 117: fs_txt, fs_st; v57: + fs_tag_bg at 20; v60g: edited_word at 22; build 104: set_list; build 115: fs_blk)
     mu.mem_write(sym["PF"] + PF_LIST_HOLD, b"\x01")
     call("bind_init"); call("settings_defaults")          # (v56: as main: the buttons first)
     call("scenes_reset")                                  # (as main does: four copies of the defaults)
@@ -844,6 +844,7 @@ if "command" in sym and "accept_upload" in sym:
     call("groups_order"); call("ui_set_settings", sym["groups"], NGR)
     call("pp_init")                                        # (build 122: the Preset page's groups, as main makes them)
     call("ui_set_press_hook", sym["xk_press"])            # (build 123: Add Control's press, as main sets it)
+    call("ui_set_default_hook", sym["ctl_default"])       # (build 156: a double press's default, as main sets it)
     call("ui_sys_button"); ss = ustr()
     call("ui_sys_button"); ss2 = ustr()
     check("app: pressing the preset name opens the preset list; HOME back; SYS opens Settings, again closes it",
@@ -901,7 +902,7 @@ if "command" in sym and "accept_upload" in sym:
           sb == "settings:7.8" and b1 == 1 - b0 and b2 == b0 and a1 == 0.0 and a2 == 1.0, f"{sb} {b0} {b1} {b2} {a1} {a2}")
     # the global EQ: a page opened from Settings (its On / Off in the card), HOME comes back to the list
     gq, gqon = sym["geq"], sym["geq_on"]
-    call("ui_sys_button"); call("ui_input", 2, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 3, 0, 0)   # Sound > Global EQ
+    call("ui_sys_button"); call("ui_input", 2, 0, 0); call("ui_input", 0, 1, 0); call("ui_input", 4, 0, 0)   # Sound > Global EQ (build 157: Input De-emphasis above it)
     call("ui_input", 0, 1, 0); g0 = ustr()
     call("ui_input", 0, 1, 0); gon = fl(gqon)                            # the card: on
     call("ui_input", 8, 0, 0); call("ui_input", 0, 1, 0); ge = ustr()                     # Mid: +3 dB (3 detents,
@@ -909,7 +910,7 @@ if "command" in sym and "accept_upload" in sym:
     call("ui_input", 0, 1, 0); call("ui_input", 0, 0, 1); gb = ustr(); gmid = fl(gq + 6 * 4)
     call("ui_input", 0, 0, 1); call("ui_input", 0, 0, 1); gc = ustr()
     check("app: Settings > Sound > Global EQ opens its page; the card switches it on; Mid edits geq[6]; HOME back to its row",
-          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:2.5"
+          g0 == "Global EQ:0" and gon == 1.0 and ge == "Global EQ:8:edit" and gmid == 3.0 and gb == "settings:2.6"
           and gc == "home:preset", f"{g0} {gon} {ge} {gmid} {gb} {gc}")
     # the G-EQ button: opens the global EQ page from Home, again switches it off, HOME back Home
     call("ui_page_button", sym["geq_block"]); b0 = ustr(); on0 = fl(gqon)
@@ -1164,6 +1165,39 @@ if "command" in sym and "accept_upload" in sym:
     fill = lambda a, v: mu.mem_write(a, struct.pack("<32f", *([v] * 32)))
     rd32 = lambda a: struct.unpack("<32f", bytes(mu.mem_read(a, 128)))
     fill(IN, 0.25); fill(sym["rec_tap"], 0.1); fill(sym["usb_l"], 0.0); fill(sym["usb_r"], 0.0)
+    # build 157: Input De-emphasis (the input's treble lift taken out) is the first thing proc does. Dry (Record) is its
+    # output. On: it matches the filter worked out here, sample by sample (a step, then the highest frequency); off:
+    # the input as it arrives. The routing tests below run with it off (their constant input exactly as it arrives).
+    def flat_ref(xs, z=0.0):
+        b0, b1, a1 = 0.442759003, -0.284311511, -0.841552508
+        ys = []
+        for x in xs:
+            y = b0 * x + z; z = b1 * x - a1 * y; ys.append(y)
+        return ys
+    wf(sym["s_in_flat"], 1.0); wf(sym["in_flat"], 1.0); wf(sym["in_flat_w"], 1.0); wf(sym["in_flat_z"], 0.0)
+    wr(sym["rec_src"], 1); wf(sym["in_gain"], 1.0); wf(sym["rec_gain"], 1.0)
+    alt = [0.25 if i % 2 == 0 else -0.25 for i in range(32)]
+    xs = [0.25] * 32 * 8 + alt * 8
+    got = []
+    for k in range(16):
+        mu.mem_write(IN, struct.pack("<32f", *xs[32 * k:32 * k + 32])); call("proc_fn", IN, OL, OR, 32)
+        got += rd32(sym["rec_l"])
+    ref = flat_ref(xs)
+    fl_err = max(abs(g_ - r_) for g_, r_ in zip(got, ref))
+    fl_dc, fl_ny = got[32 * 8 - 1], max(abs(v) for v in got[-32:])
+    wf(sym["in_flat"], 0.0)
+    mu.mem_write(IN, struct.pack("<32f", *alt)); call("proc_fn", IN, OL, OR, 32); fl_glide = rd32(sym["rec_l"])
+    fl_w1 = fl(sym["in_flat_w"])
+    for _ in range(15): call("proc_fn", IN, OL, OR, 32)                # (10 ms: 480 samples)
+    fl_off = rd32(sym["rec_l"])
+    check("app (build 157): Input De-emphasis: the filter as worked out (a step, then the highest frequency), unity in the "
+          "bass, -8 dB at the top; off glides over 10 ms (no jump), then the input as it arrives",
+          fl_err < 1e-5 and abs(fl_dc - 0.25) < 1e-4 and abs(fl_ny - 0.25 * 0.39482) < 1e-3
+          and abs(fl_w1 - (1 - 32 / 480)) < 1e-6 and abs(abs(fl_glide[0]) - fl_ny) < 0.01
+          and fl_off == tuple(alt) and fl(sym["in_flat_w"]) == 0.0,
+          f"{fl_err} {fl_dc} {fl_ny} {fl_w1} {fl_glide[0]} {fl_off[:2]}")
+    wf(sym["s_in_flat"], 0.0); wf(sym["in_flat"], 0.0); wf(sym["in_flat_w"], 0.0); wf(sym["in_flat_z"], 0.0)
+    fill(IN, 0.25)
     def run(src, ig, rg, mon):
         fill(OL, 0.5); fill(OR, 0.0)
         wr(sym["rec_src"], src); wf(sym["in_gain"], ig); wf(sym["rec_gain"], rg); wf(sym["monitor"], mon)
@@ -2003,6 +2037,89 @@ if "command" in sym and "accept_upload" in sym:
           and c11 == rd(sym["preset_cur"]) and q12 == "home:2" and q13 == "perf"
           and q14.startswith("home:") and q15 == "perf" and q16 == "perf" and q17.startswith("home:") and q18 == q17 and q19 == "perf",
           f"{pfb} {q0} {c0} {e1} {c1w} {c1x} {c1} {q1} {c2w} {c2} {q2} {q3} {q4} {q5} {q6} {q7} {q8} {q9} {q10} {q11} {q11b} {q11c} {q12} {q13} {q14} {q15} {q16} {q17} {q18} {q19}")
+    # build 152: the Tiny Stomp's Performance Home: Settings (the wrench, SYS) and Save (the floppy, SAVE) top left,
+    # knob stops between the menu icon and the gear; Settings > Knob > Settings + Save Icons off: gone (the old way)
+    tn0 = rd(sym["tiny"]); wr(sym["tiny"], 1); call("prefs_apply"); call("ui_set_menu", sym["menu_page"])
+    call("ui_input", 0, 1, 0); call("ui_input", -30, 0, 0); t0 = ustr()
+    call("ui_input", 1, 0, 0); t1 = ustr(); call("ui_input", 1, 0, 0); t2 = ustr(); call("ui_input", 1, 0, 0); t2b = ustr()
+    call("ui_input", -1, 0, 0); call("ui_input", 0, 1, 0); t3 = ustr(); call("ui_home_button"); t4 = ustr()
+    call("ui_input", -1, 0, 0); call("ui_input", 0, 1, 0); t5 = ustr(); call("ui_sys_button"); t6 = ustr()
+    wf_("s_ko_btns", 0.0); call("prefs_apply"); t7 = ustr(); call("ui_input", -30, 0, 0); call("ui_input", 1, 0, 0); t8 = ustr()
+    wf_("s_ko_btns", 1.0); wr(sym["tiny"], tn0); call("prefs_apply"); call("ui_set_menu", 0)
+    call("ui_input", 0, 0, 1); t9 = ustr()
+    check("app (build 152): the Tiny Stomp's Performance Home: from the menu icon the knob goes to Settings, Save, then "
+          "the gear; Save opens the save list, Settings opens Settings (HOME / SYS back: the knob still on it); "
+          "Settings + Save Icons off: not there (the menu icon, then the gear)",
+          t0 == "perf:menu" and t1 == "perf:settings" and t2 == "perf:save" and t2b in ("perf:gear", "perf:scenes")
+          and t3.startswith("save:") and t4 == "perf:save" and t5.startswith("settings") and t6 == "perf:settings"
+          and t7 == "perf:preset" and t8 in ("perf:gear", "perf:scenes") and t9 == "perf",
+          f"{t0} {t1} {t2} {t2b} {t3} {t4} {t5} {t6} {t7} {t8} {t9}")
+    # 8q. build 154: block pages' dials (Settings > Appearance > Block Controls: Dials, the default; Dial Position):
+    # the sliding controls in one line of dials, fixed at the top (or bottom); the knob: the card, the dials, then the
+    # rows (bottom: the rows first); a press on a dial edits it; Sliders: the page as before. DL: ui.c's layout.
+    def labels_(b_):                                       # every knob stop of block b_'s page, in order (its label)
+        call("ui_block_button", b_, 0); call("ui_input", -40, 0, 0)
+        out_ = []
+        for _ in range(16):
+            mu.mem_write(BUF + 8, b"\0" * 48)
+            call("ui_selected", BUF, BUF + 8)
+            l_ = bytes(mu.mem_read(BUF + 8, 48)).split(b"\0")[0].decode() or ustr()
+            if not out_ or out_[-1] != l_: out_.append(l_)
+            call("ui_input", 1, 0, 0)
+        call("ui_home_button")
+        return out_
+    def dl_():                                             # DL: on, nd, nl, narrow, bottom; sy, sh, cell, ry0, nvis
+        r_ = bytes(mu.mem_read(sym["DL"], 20))
+        return struct.unpack("<bbbbbbhhhhhhh", r_[:6] + r_[6:20])
+    def fits_(b_):                                         # the page's layout on the screen: the strip and the rows apart
+        call("ui_block_button", b_, 0); call("ui_refresh"); d_ = dl_(); call("ui_home_button")
+        on_, _, nd_, nl_, _, bot_, sy_, sh_, _, cell_, _, ry0_, nv_ = d_
+        rows_end = ry0_ + nv_ * 29 - 2
+        if not on_: return "s" if nd_ == 0 or 300 // nd_ < 46 else False   # (build 155: too many (the EQs): sliders)
+        return on_ == 1 and nv_ >= 1 and sy_ + sh_ <= 240 and cell_ * nd_ <= 300 and (rows_end <= sy_ if bot_ else rows_end <= 240 and ry0_ >= sy_ + sh_)
+    wf_("s_dials", 0.0); wf_("s_dial_pos", 0.0); call("prefs_apply")
+    da = labels_(2); dfit = [fits_(b_) for b_ in range(8)]
+    call("ui_block_button", 2, 0); call("ui_input", 1, 0, 0); call("ui_input", 0, 1, 0)   # (the first dial: edit it)
+    call("ui_selected", BUF, BUF + 8); va_ = rd(BUF); v0_ = rf(va_); call("ui_input", 2, 0, 0); v1_ = rf(va_)
+    call("ui_input", 0, 1, 0); de = ustr(); call("ui_input", 1, 0, 0); de2 = ustr(); mu.mem_write(va_, struct.pack("<f", v0_)); call("ui_home_button")
+    wf_("s_dial_pos", 1.0); call("prefs_apply"); db_ = labels_(2); bfit = [fits_(b_) for b_ in range(8)]
+    wf_("s_dials", 1.0); wf_("s_dial_pos", 0.0); call("prefs_apply"); ds = labels_(2)
+    call("ui_block_button", 2, 0); call("ui_refresh"); doff = dl_()[0]; call("ui_home_button")
+    dials_ = ["Amp: Input", "Amp: Output"]
+    check("app (build 154): block pages' dials: the knob goes to the card, the dials (Input, Output), then the rows; "
+          "Dial Position Bottom: the rows, then the dials; a press edits a dial (a turn moves its value; a press: done, "
+          "the knob moves on); the strip and the rows fit every block's page, top and bottom (build 155: too many to fit, the EQs: sliders); Sliders: as before (no "
+          "dials, the rows in their order)",
+          da[0] == "Amp" and da[1:3] == dials_ and len(da) > 3 and db_[0] == "Amp" and db_[-2:] == dials_
+          and sorted(da) == sorted(db_) == sorted(ds) and ds != da and v1_ != v0_ and de == "Amp:" + str(int(de[4:]))
+          and de2 != de and all(dfit) and all(bfit) and doff == 0 and dfit.count(True) >= 4 and "s" in dfit,
+          f"{da} {db_} {ds} {v0_} {v1_} {de} {de2} {dfit} {bfit} {doff}")
+    # build 156: a double press on a dial (or slider) sets its default (the Amp's Input: 0 dB); slow (past 400 ms) or
+    # Settings > Knob > Double Press Resets off: as before (in and out of editing); ctl_default: a copy's, the Split's
+    def dbl_(slow=False):
+        call("ui_block_button", 2, 0)
+        for _ in range(8):                                 # (the knob to Input: a dial, or its slider row)
+            call("ui_input", 1, 0, 0); mu.mem_write(BUF + 8, b"\0" * 48); call("ui_selected", BUF, BUF + 8)
+            if bytes(mu.mem_read(BUF + 8, 48)).split(b"\0")[0] == b"Amp: Input": break
+        call("ui_input", 0, 1, 0); a_ = rd(BUF); call("ui_input", 3, 0, 0); call("ui_input", 0, 1, 0)
+        moved = rf(a_); call("ui_refresh"); call("ui_input", 0, 1, 0)        # (done; a press: editing again)
+        for _ in range(10 if slow else 1): call("ui_refresh")
+        call("ui_input", 0, 1, 0); e_ = rd(sym["editing"]); r_ = rf(a_)
+        mu.mem_write(a_, struct.pack("<f", 0.0)); call("ui_home_button")
+        return moved, r_, e_
+    wf_("s_dials", 0.0); call("prefs_apply")
+    dd0 = dbl_(); dd1 = dbl_(slow=True); wf_("s_dbl_def", 0.0); call("prefs_apply"); dd2 = dbl_()
+    wf_("s_dbl_def", 1.0); call("prefs_apply"); wf_("s_dials", 1.0); call("prefs_apply"); dd3 = dbl_()   # (sliders too)
+    xk_ = sym["xk"]
+    def cdef_(a_):
+        mu.mem_write(BUF, b"\0" * 4); ok_ = call("ctl_default", a_, BUF); return ok_ & 0xFF, rf(BUF)
+    cs_ = cdef_(xk_ + (10 * 16 + 2) * 4); cw_ = cdef_(xk_ + (9 * 16 + 0) * 4); cn_ = cdef_(sym["s_dials"])
+    check("app (build 156): a double press on a dial sets its default (Amp Input +3 -> 0 dB; not editing after); "
+          "slow, or Double Press Resets off: as before (it stays); sliders too; ctl_default: the Split's A pan -1, the "
+          "Wah's position 0.5, a setting: none",
+          dd0[0] != 0 and dd0[1] == 0 and dd0[2] == 0 and dd1[1] == dd1[0] != 0 and dd2[1] == dd2[0] != 0
+          and dd3[0] != 0 and dd3[1] == 0 and cs_ == (1, -1.0) and cw_ == (1, 0.5) and cn_[0] == 0,
+          f"{dd0} {dd1} {dd2} {dd3} {cs_} {cw_} {cn_}")
     wf_("s_home", 1.0); wf_("s_tile_names", 1.0); call("prefs_apply")
     # v43c: on Home a preset or scene change leaves the bar alone (the name / boxes show it); on a block page a message
     for _ in range(4):

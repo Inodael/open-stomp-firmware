@@ -207,6 +207,38 @@ __attribute__((noipa)) static void x_init(void)            /* at start-up, befor
     xk[DSP_SPLIT][2] = -1.0f; xk[DSP_SPLIT][3] = 1.0f;     /* build 83: the Merge: A left, B right, both 0 dB */
     x_sync();
 }
+/* build 156: a control's default, for a double press on it (ui.c, ui_set_default_hook): an installed module's knob:
+ * the module's; a copy's: its type's (as x_defaults, x_init); a preset key: its start-up value. 0: none */
+__attribute__((noipa)) static int ctl_default(const volatile float *v, float *o)
+{
+    for (int i = 0; i < TV_N; i++) {
+        const struct fxreg *g = fxreg_find(tv_kind[i], tv_val(i));
+        if (!g || g->where != FXR_INSTALLED || tv_val(i) < (int32_t)OSFX_NUM_BASE) continue;
+        volatile float *kv = tv_knob(i);
+        if (v >= kv && v < kv + g->nknobs) { *o = g->knob[v - kv].def; return 1; }
+    }
+    if (IN_ARR(xk, v)) {
+        int i = (int)(v - &xk[0][0]) / DSP_XK, sl = COL(xk, v), kind = DSP_XKIND(i);
+        if (i == DSP_WAH) { *o = sl == 0 ? 0.5f : sl == 1 ? 1.0f : 0.0f; return 1; }
+        if (i == DSP_SPLIT) { *o = sl == 2 ? -1.0f : sl == 3 ? 1.0f : 0.0f; return 1; }
+        if (kind == 2) { *o = 0; return 1; }
+        if (kind == 3) { *o = sl == 1 ? EQ_LCUT_OFF : sl == 2 ? EQ_HCUT_OFF : 0.0f; return 1; }
+        uint8_t m;
+        const struct ui_param *src = kind_rows(kind, x_t(i), &m);
+        for (int j = 1; j < m; j++)
+            if (xslot(kind, src[j].v) == sl) {
+                int k = ctl_key_of((volatile float *)src[j].v);
+                if (k < 0) return 0;
+                *o = key_default[k];
+                return 1;
+            }
+        return 0;
+    }
+    int k = keys_ready ? ctl_key_of((volatile float *)v) : -1;
+    if (k < 0) return 0;
+    *o = key_default[k];
+    return 1;
+}
 __attribute__((noipa)) static void x_poll(void)            /* a copy's type changed here (not by a load): its defaults */
 {
     tv_knobs_poll();                                       /* v77: (a main block's: an installed module's) */

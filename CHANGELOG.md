@@ -10,6 +10,35 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ## [Unreleased]
 
+### Added
+
+- **Dials on block pages** (build 154): a block's controls you turn (gain, tone, mix, time...) are a line of dials,
+  as in Open Stomp Manager, fixed under the block's card; the other rows (type, model, switches) scroll below them. The
+  knob goes along the dials, then down the rows; a press edits a dial. A line under them shows the full name and
+  value of the one the knob is on (build 155). Blocks with too many to fit in one line (the EQs) keep their sliders
+  (build 155). ([#88](https://github.com/JackMechem/open-stomp-firmware/issues/88))
+- **Double press for the default** (build 156): two quick presses on a block's dial or slider set it back to its
+  default value (the type's default; an installed effect's own). **Settings > Knob and Buttons > Double Press
+  Resets: Off** turns it off. **Settings > Appearance > Dial Position: Bottom** puts them at the
+  bottom of the screen; **Block Controls: Sliders** keeps the rows with sliders (as before). ([#89](https://github.com/JackMechem/open-stomp-firmware/issues/89))
+- **Settings and Save on the Tiny Stomp's Home** (builds 152, 153): the Performance Home shows a wrench and a floppy disk top
+  left, on the row with the gear and the scenes. They do what SYS and SAVE do on the other pedals: the wrench opens
+  Settings, the floppy disk the save list. **Settings > Knob and Buttons > Settings + Save Icons: Off** hides them. ([#87](https://github.com/JackMechem/open-stomp-firmware/issues/87))
+
+### Fixed
+
+- **The clean input was too bright** (build 157): the pedal's input circuit lifts the treble by about 8 dB (rising
+  from about 1.3 kHz to 3.4 kHz), and the stock firmware takes that lift back out; Open Stomp didn't, so its clean
+  signal, the USB dry recording and everything in the chain were brighter than on stock. The input now passes
+  through the matching de-emphasis first, measured on all three pedals. **Settings > Sound > Input
+  De-emphasis: Off** keeps the brighter sound of earlier builds. ([#90](https://github.com/JackMechem/open-stomp-firmware/issues/90))
+
+### Betas
+
+- **1.2.1-beta.1** (build 160): the input de-emphasis (the clean input as on stock), dials on block pages with
+  the full name under them, a double press for a control's default, and Settings and Save on the Tiny Stomp's Home.
+  Use it with Open Stomp Manager 0.13.0.
+
 ## [1.2.0] - 2026-12-17
 
 Build 159: the 1.1.2 betas, as a stable release. Use it with Open Stomp Manager 0.13.0 to see all of it in the app.

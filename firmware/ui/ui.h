@@ -171,6 +171,7 @@ void ui_settings_go(int g);
 void ui_settings_go_rows(const struct ui_param *p);   /* build 122: open the group with these rows (Settings or the Preset page) */
 const struct ui_param *ui_settings_rows(void);   /* build 122: the open group's rows (0: none, or not in Settings) */
 void ui_settings_at(const struct ui_param *p, int pre, int row);   /* build 123: open those rows (pre: the Preset page) at row */
+void ui_set_default_hook(int (*h)(const volatile float *v, float *def));   /* build 156: a control's default (1: has one) */
 void ui_set_press_hook(int (*h)(void));   /* build 123: a press on a page's or Settings' row goes here first (1: taken) */
 int ui_settings_editing(void);   /* build 124: a Settings row is being edited (its value turning) */
 void ui_settings_up(void);       /* build 104: back to the group above (HOME's way) */      /* build 104: open group g (from a row's action: as a UI_GO row would) */
@@ -223,10 +224,15 @@ struct ui_prefs {
     uint8_t names;            /* #79: the chain view's tiles show the blocks' names (as before); 0: their icons */
     uint8_t load_each;        /* #79: turning the hidden knob on the Performance Home loads every preset it passes; 0:
                                  it shows them and loads the one it rests on (PH_REST ui_refresh calls later) */
+    uint8_t dials;            /* build 154: block pages show their sliding controls as dials, in one line; 0: sliders
+                                 (as before) */
+    uint8_t dial_pos;         /* build 154: 1: the dials at the bottom of the page; 0: at the top */
+    uint8_t dbl_def;          /* build 156: two quick presses on a dial or slider set it to its default; 0: no (as before) */
 };
 #define UI_KO_ON    1         /* holding the knob is Back (Name page: Store / Delete letter / Back); hints say so */
 #define UI_KO_ICON  2         /* Home: the menu icon (left of the gear) */
 #define UI_KO_HOLD  4         /* Home: a hold opens the menu (on a block tile it still moves the block) */
+#define UI_KO_BTNS  8         /* the Performance Home: Settings (SYS) and Save (SAVE) icons, top left */
 /* v43: Home's scene boxes are a stop for the edit knob (after the preset name): press, then turn = scene, press or
  * HOME = done. go(c) switches to scene c (0..3). */
 void ui_set_scene_go(void (*go)(int c));
