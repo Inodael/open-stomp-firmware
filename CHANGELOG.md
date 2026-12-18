@@ -10,6 +10,11 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-17
+
+Build 161: 1.2.1-beta.1 as a stable release. Use it with Open Stomp Manager 0.13.1 (it doesn't show the new
+settings yet: change them on the pedal).
+
 ### Added
 
 - **Dials on block pages** (build 154): a block's controls you turn (gain, tone, mix, time...) are a line of dials,

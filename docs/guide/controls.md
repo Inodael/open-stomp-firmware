@@ -54,7 +54,7 @@ The Tiny has no footswitch lights and no buttons to remap, so Settings doesn't s
 - **Footswitches in Menus** [As on Home]: As on Home, Left: back, right: Home, or Left: back, right: press. Away from
   Home, the footswitches can step back and select, so you can find your way with your feet.
 - **Settings + Save Icons** [On]: the wrench and floppy disk on the Performance Home. Off, they're gone (as before
-  1.2.1-beta.1).
+  1.2.1).
 
 Where this guide says to press HOME, SYS, SAVE or G-EQ, use Back (hold), the wrench, the floppy disk, the menu, or
 the gear.
