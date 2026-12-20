@@ -2,6 +2,7 @@
  *   0x00F58000           "last used" log: one 4 KB sector of 4-byte records, appended, erased when full
  *   0x00F59000           pedal settings: one image like a preset's (name unused)
  *   0x00F5B000           build 109: the settings that don't fit it (the same format; erased when none)
+ *   0x00F5C000           build 163 (#98): each NAM model's Normalize (apps/v7-ui/levels.h)
  *   0x00F60000 + i*4 KB  preset i < 20 (as before v33)
  *   0x003E0000 + (i-20)*4 KB  preset i >= 20 (0x003E0000 .. 0x00430000; free since v32, flash.h)
  * A preset stores its parameters by name, so presets keep working when the firmware adds or drops a

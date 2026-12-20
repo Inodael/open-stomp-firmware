@@ -10,6 +10,28 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 
 ## [Unreleased]
 
+### Added
+
+- **Normalize** (build 163): each NAM model's level, on the Amp page (and the second Amp's), -24 to +24 dB from the
+  level stored in its file. **Learn Normalize** sets it from your playing: press it and play for 8 seconds, and the
+  pedal measures how loud the model plays and levels it, so models whose stored loudness is off (clean, bass-heavy
+  captures often play 3–4 dB quiet, line-out captures up to 6 dB loud) match the others. Turn it to adjust by ear; a
+  double press goes back to 0 dB. It belongs to the model, not the preset: every preset and both Amps that play it use
+  it. At 0 dB models play as before. **Settings > Sound > Normalize Level** sets how loud learning makes them and moves
+  every normalized model together. USB: `normalize`. ([#98](https://github.com/JackMechem/open-stomp-firmware/issues/98))
+
+### Fixed
+
+- **Quiet models were capped** (build 163): a model's level match plus Output stopped at +12 dB, so models captured
+  more than 30 dB below the -18 dB target stayed up to several dB too quiet. The sum now goes to +40 dB.
+  ([#98](https://github.com/JackMechem/open-stomp-firmware/issues/98))
+
+### Betas
+
+- **1.2.2-beta.1** (build 168): Normalize, each NAM model's level, set by hand or learned from your playing, with
+  Settings > Sound > Normalize Level; quiet models are no longer capped. Use it with Open Stomp Manager 0.13.2-beta.1,
+  which shows Normalize on the Amp block.
+
 ## [1.2.1] - 2026-12-17
 
 Build 161: 1.2.1-beta.1 as a stable release. Use it with Open Stomp Manager 0.13.1 (it doesn't show the new

@@ -173,6 +173,11 @@ void dsp_amp_light_jump(void);
 /* build 139: the same for each Amp: a = 0 the first, 1 the second (DSP_AMP2) */
 float dsp_amp_light_at(int a);
 void dsp_amp_light_jump_at(int a);
+/* Learn Normalize (#98): Amp a's level measurement. on 1 starts it from nothing, 0 stops it. read: the samples counted so
+ * far (only those with playing in them: input above -50 dBFS) and the K-weighted energy in and out of the model over
+ * them (the Amp's input after its Input gain, its output before its Output gain). */
+void dsp_amp_learn(int a, int on);
+uint32_t dsp_amp_learn_read(int a, float *e_in, float *e_out);
 
 #ifdef __cplusplus
 }

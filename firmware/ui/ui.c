@@ -197,6 +197,7 @@ static int (*ISDEF)(volatile float *v, float x);
 #define SR_TX     (SR_BX + 12)  /* its text from here */
 #define SR_VR     (SR_BX + SR_BW - 10)  /* its value up to here */
 static void sel_box(int y, int h);
+static const char *rlab(const struct ui_param *p, int k);   /* (#98: block pages' buttons too) */
 static void fmt_value(char *o, const struct ui_param *p, float v)
 {
     switch (p->fmt) {
@@ -1696,10 +1697,18 @@ UI_COLD static void draw_prow(int r)                               /* a control 
         return;
     }
     const struct ui_param *p = &PRM(b)[pi];
+    if (p->fmt == UI_ACTION) {                             /* #98: a button (Learn Normalize): its text at the right */
+        char t[36];
+        const char *l = rlab(p, 0);
+        fit(t, l ? l : "", F_BODY, 170);
+        text(14, y + 3, p->name, TEXT, bg, F_BODY);
+        text_right(308, y + 3, t, TEXT, bg, F_BODY);
+        return;
+    }
     float v = *p->v;
     char buf[36];
     fmt_value(buf, p, v);
-    text(14, y + 3, p->name, p->readonly ? DIM : TEXT, bg, F_BODY);
+    text(14, y + 3, p->name, p->readonly & UI_RO ? DIM : TEXT, bg, F_BODY);
     if (p->fmt == UI_LIST || p->fmt == UI_ONOFF) {
         char t[36];
         fit(t, buf, F_BODY, 170);
@@ -1713,7 +1722,7 @@ UI_COLD static void draw_prow(int r)                               /* a control 
     }
     int w = 116, h = ed ? 6 : 4, fw = (int)(frac(p, v) * (float)w + 0.5f), my = row_mtr(pi) >= 0;
     int by = y + 13 - (my ? 2 : 0);                        /* (build 92: a meter under it: both centred) */
-    lcd_fill(112, by - h / 2, fw, h, ed ? ACCENT : (p->readonly ? DIM : bcol(b)));
+    lcd_fill(112, by - h / 2, fw, h, ed ? ACCENT : (p->readonly & UI_RO ? DIM : bcol(b)));
     lcd_fill(112 + fw, by - h / 2, w - fw, h, TRACK);
     text_right(308, y + 3, buf, ed ? ACCENT : TEXT, bg, F_BODY);
     if (my) row_meter(r);
@@ -1725,6 +1734,10 @@ UI_COLD static uint32_t prow_hash(int r)
     if (pi == NP(page)) return hu(hu(H0, 0x52u | (uint32_t)(sel == r) << 8), (uint32_t)(li - rtop));   /* (Remove) */
     const struct ui_param *p = &PRM(page)[pi];
     if (dl_dial(pi)) li = 0x1000 + DL.di[pi];              /* (build 154: a dial: its place in the strip) */
+    if (p->fmt == UI_ACTION) {                             /* (#98: a button: its text, which changes by itself) */
+        const char *l = rlab(p, 0);
+        return hu(hu(hs(hs(H0, p->name), l ? l : ""), (uint32_t)(sel == r)), (uint32_t)(li - rtop));
+    }
     return hu(hu(hf(hs(H0, p->name), *p->v), (uint32_t)(sel == r) | (uint32_t)editing << 1), (uint32_t)(li - rtop));
 }
 UI_COLD static void page_scrollbar(void)
@@ -1845,12 +1858,12 @@ UI_COLD static void draw_dial(int r, int pi)
     const struct ui_param *p = &PRM(page)[pi];
     int x = DL.x0 + DL.di[pi] * DL.cell, w = DL.cell, R = DL.R, s = sel == r, ed = s && editing, nar = DL.narrow;
     int y = DL.sy + 2, h = nar == 1 ? 2 * R + 6 : nar ? DL.sh - 4 : 2 * R + 40;   /* (wide: the line under them apart) */
-    uint16_t bg = ed ? SEL : PANEL, vc = ed ? ACCENT : p->readonly ? DIM : TEXT;
+    uint16_t bg = ed ? SEL : PANEL, vc = ed ? ACCENT : p->readonly & UI_RO ? DIM : TEXT;
     if (s) dl_last = pi;
     lcd_fill(x, y, w, h, PANEL);
     if (s) rframe(x + 1, y, w - 2, h, w > 30 ? 7 : 4, 2, ACCENT, bg, PANEL);
     float f0 = p->min < 0 && p->max > 0 && !is_log(p->fmt) ? frac(p, 0) : 0.0f;   /* (either side of 0: from the middle) */
-    dial(nar == 2 ? x + 8 + R : x + w / 2, nar == 2 ? y + h / 2 : y + 3 + R, R, frac(p, *p->v), f0, ed ? ACCENT : p->readonly ? DIM : bcol(page), bg);
+    dial(nar == 2 ? x + 8 + R : x + w / 2, nar == 2 ? y + h / 2 : y + 3 + R, R, frac(p, *p->v), f0, ed ? ACCENT : p->readonly & UI_RO ? DIM : bcol(page), bg);
     if (nar == 1) return;
     char v[36], t[36];
     fmt_value(v, p, *p->v);
@@ -1895,7 +1908,11 @@ UI_COLD static void dl_readout(void)
     fmt_value(v, p, *p->v);
     int vw = lcd_text_width(v, F_SMALL);
     fit(t, p->name, F_SMALL, LCD_W - 44 - vw);
-    text(16, y, t, DIM, PANEL, F_SMALL);
+    int xe = text(16, y, t, DIM, PANEL, F_SMALL);
+    if (p->readonly & UI_MODEL) {                          /* #98: kept by the model, not the preset: said so */
+        fit(t, " - saved to the model", F_SMALL, LCD_W - 44 - vw - (xe - 16));
+        text(xe, y, t, OFF, PANEL, F_SMALL);
+    }
     text_right(LCD_W - 16, y, v, on && editing ? ACCENT : on ? TEXT : DIM, PANEL, F_SMALL);
 }
 UI_COLD static void dl_strip(void)                         /* the strip's panel (draw_all; the dials: draw_prow) */
@@ -2989,8 +3006,9 @@ static int page_input(int turn, int press)
             return 1;
         }
         if (pi < 0) flip(B[page].on);
-        else if (PRM(page)[pi].readonly) { }
+        else if (PRM(page)[pi].readonly & UI_RO) { }
         else if (PRM(page)[pi].fmt == UI_ONOFF) flip(PRM(page)[pi].v);
+        else if (PRM(page)[pi].fmt == UI_ACTION) { run_action(&PRM(page)[pi]); need_full = 1; }   /* (#98) */
         else if (PRM(page)[pi].fmt == UI_LIST && !PF.list_hold) { pick_open(&PRM(page)[pi], mode); need_full = 1; }   /* v43 */
         else { editing = 1; dp_sel = sel; dp_page = page; dp_tick = ui_ticks; }   /* (build 156: a double press) */
     }

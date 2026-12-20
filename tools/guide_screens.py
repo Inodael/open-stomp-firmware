@@ -419,6 +419,7 @@ def screens(elf, nam):
     page(DRIVE); shot("odfx-page")
     p.ui(turn=1); p.ui(press=1); p.ui(turn=6); shot("odfx-editing"); p.ui(press=1)   # (build 154: the first dial)
     page(AMP); shot("amp-page")
+    p.ui(turn=3); shot("amp-normalize")                    # (#98: the knob on Normalize: the line under the dials)
     def dset(name, v):                                     # (build 154: a setting, applied)
         p.setf(name, v); p.call("prefs_apply")
     dset("s_dial_pos", 1); page(AMP); shot("amp-page-dials-bottom"); dset("s_dial_pos", 0)

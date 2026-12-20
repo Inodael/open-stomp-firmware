@@ -2085,12 +2085,12 @@ if "command" in sym and "accept_upload" in sym:
     wf_("s_dial_pos", 1.0); call("prefs_apply"); db_ = labels_(2); bfit = [fits_(b_) for b_ in range(8)]
     wf_("s_dials", 1.0); wf_("s_dial_pos", 0.0); call("prefs_apply"); ds = labels_(2)
     call("ui_block_button", 2, 0); call("ui_refresh"); doff = dl_()[0]; call("ui_home_button")
-    dials_ = ["Amp: Input", "Amp: Output"]
-    check("app (build 154): block pages' dials: the knob goes to the card, the dials (Input, Output), then the rows; "
+    dials_ = ["Amp: Input", "Amp: Output", "Amp: Normalize"]   # (build 163: Normalize, #98)
+    check("app (build 154): block pages' dials: the knob goes to the card, the dials (Input, Output, Normalize), then the rows; "
           "Dial Position Bottom: the rows, then the dials; a press edits a dial (a turn moves its value; a press: done, "
           "the knob moves on); the strip and the rows fit every block's page, top and bottom (build 155: too many to fit, the EQs: sliders); Sliders: as before (no "
           "dials, the rows in their order)",
-          da[0] == "Amp" and da[1:3] == dials_ and len(da) > 3 and db_[0] == "Amp" and db_[-2:] == dials_
+          da[0] == "Amp" and da[1:4] == dials_ and len(da) > 4 and db_[0] == "Amp" and db_[-3:] == dials_
           and sorted(da) == sorted(db_) == sorted(ds) and ds != da and v1_ != v0_ and de == "Amp:" + str(int(de[4:]))
           and de2 != de and all(dfit) and all(bfit) and doff == 0 and dfit.count(True) >= 4 and "s" in dfit,
           f"{da} {db_} {ds} {v0_} {v1_} {de} {de2} {dfit} {bfit} {doff}")
@@ -3895,6 +3895,122 @@ if "command" in sym and "accept_upload" in sym:
           and bytes(flash[S7 + 24:S7 + 72]).rstrip(b"\0") == b"Renamed Amp | Crunch"
           and not st["ops"] and label(pk_nam, 7) == "8 (empty)" and label(pk_nam, 6) == lab7,
           f"{rn1} {lab7!r} {ops_rn} {rn2} {rn3} {rn4} {rn5} {st['ops']}")
+    # build 163 (#98) Normalize: the Amp's level match = the file's (-18 - loudness) + its model's Normalize (by the slot
+    # header's CRC, in its sector 0x00F5C000). Learn Normalize ends after 8 s of playing (the DSP's totals, written
+    # here as the audio interrupt would) and sets it; turning it applies at once and saves once it rests 1 s; 0 dB
+    # drops the entry; both Amps playing the model follow; a double press resets it to 0; a model change or 30 s
+    # without playing stops learning
+    LVL = 0x00F5C000
+    LRN = sym["_ZN12_GLOBAL__N_1L5learnE"]                # (struct AmpLearn: on, two filters, e_in 36, e_out 40, n 44)
+    NZ = sym["amp_nz"]
+    nd_ = lambda: fl(sym["amp_norm_db"])
+    eng_ = lambda: bytes(mu.mem_read(sym["lv_eng"], 1))[0]
+    def rows_():                                      # the Amp page's row names
+        a_ = call("amp_variant", BUF); n_ = bytes(mu.mem_read(BUF, 1))[0]
+        return [lstr(rd(a_ + 28 * i_)) for i_ in range(n_)]
+    def played(g_db):                                 # 8 s counted, the model's gain g_db
+        mu.mem_write(LRN + 36, struct.pack("<ffI", 1.0, 10 ** (g_db / 10), 8 * 48000))
+    def entries():                                    # magic, version, the entries (and the level they are at: lvl_at_())
+        h_ = bytes(flash[LVL:LVL + 20])
+        n_ = struct.unpack("<I", h_[8:12])[0] if h_[:4] == b"OSLV" else 0
+        return h_[:4], struct.unpack("<I", h_[4:8])[0], [struct.unpack("<If", bytes(flash[LVL + 20 + 8 * i_:LVL + 28 + 8 * i_])) for i_ in range(min(n_, 8))]
+    lvl_at_ = lambda: struct.unpack("<f", bytes(flash[LVL + 16:LVL + 20]))[0]
+    later = lambda ms_: wr(sym["main_ms"], rd(sym["main_ms"]) + ms_)
+    hk_lv = [stub("usb_write", grab_write)]
+    wf(sym["amp_model"], 6.0); wf(sym["amp_on"], 1.0); call("pk_update", pk_nam)
+    crc7 = struct.unpack("<I", bytes(flash[S7 + 16:S7 + 20]))[0]
+    file7 = -18 - struct.unpack("<f", bytes(flash[S7 + 20:S7 + 24]))[0]
+    lv0, nd0, rw0 = reply("normalize"), nd_(), rows_()
+    st["ops"].clear()
+    lv1 = reply("normalize 1 learn"); e1_ = eng_()
+    played(-6.0); call("lv_poll")
+    ops_l, m1_ = list(st["ops"]), um()
+    nz1, nd1, lv2, en1 = fl(NZ), nd_(), reply("normalize"), entries()
+    wr(sym["lvl_n"], 0); call("lvl_init"); wf(NZ, 0.0)   # (as after a restart: the sector read, the model loaded again)
+    wr(pk_nam + 88, rd(pk_nam + 88) + 1); call("pk_update", pk_nam)   # (struct picker: slot_gen 88)
+    nz2 = fl(NZ)
+    check("app (build 163): Normalize: 0 dB (the file's level match) until set; Learn Normalize with 8 s of playing at "
+          "-6 dB gain sets the level match to 5.8 + 6 = 11.8 dB (Normalize = 9.8 - the file's), saved in its own sector, "
+          "kept after a restart; the Amp page's last rows: Normalize, Learn Normalize",
+          lv0.startswith("amp1 file=%.1f normalize=0.0 learning=- crc=%d " % (file7, crc7)) and abs(nd0 - file7) < 1e-4
+          and rw0[-2:] == ["Normalize", "Learn Normalize"]
+          and lv1 == "ok normalize learning" and e1_ == 0 and abs(nd1 - 11.8) < 1e-4 and abs(nz1 - (11.8 - file7)) < 1e-4
+          and "normalize=%.1f learning=-" % (11.8 - file7) in lv2 and m1_.startswith("Normalize learned: +")
+          and ops_l and all(LVL <= a_ and a_ + n_ <= LVL + 0x1000 for _, a_, n_, _w in ops_l)
+          and en1[:2] == (b"OSLV", 3) and lvl_at_() == 0.0 and len(en1[2]) == 1 and en1[2][0][0] == crc7 and abs(en1[2][0][1] - nz1) < 1e-6
+          and abs(nz2 - nz1) < 1e-6,
+          f"{lv0!r} {nd0} {rw0} {lv1!r} {e1_} {nd1} {nz1} {lv2!r} {m1_!r} {ops_l[:2]} {en1} {nz2}")
+    # turned on the pedal: used at once (both Amps, the second plays the same model), saved once it rests
+    crc2_ = rd(sym["amp_crc"] + 4)
+    st["ops"].clear()
+    wf(NZ, 3.0); call("lv_poll")
+    nd3, nz2b, ops_a = nd_(), fl(NZ + 4), list(st["ops"])
+    later(1100); call("lv_poll")
+    ops_b, en3, m3a_ = list(st["ops"]), entries(), um()
+    ok_def = call("ctl_default", NZ, BUF); def_ = fl(BUF)
+    wf(NZ, 0.0); call("lv_poll"); later(1100); call("lv_poll"); en4, nd4 = entries(), nd_()
+    check("app (build 163): Normalize turned to +3 dB: the level match follows at once (the second Amp too, same model), "
+          "saved 1 s after it rests (a message says: to the model); a double press's default is 0 dB; 0 dB drops the entry",
+          abs(nd3 - (file7 + 3.0)) < 1e-4 and (crc2_ != crc7 or abs(nz2b - 3.0) < 1e-6) and not ops_a and ops_b
+          and m3a_ == "Normalize saved to the model (all presets)"
+          and en3[2] == [(crc7, 3.0)] and ok_def == 1 and def_ == 0.0 and en4[2] == [] and abs(nd4 - file7) < 1e-4,
+          f"{nd3} {crc2_} {nz2b} {ops_a} {len(ops_b)} {en3} {m3a_!r} {ok_def} {def_} {en4} {nd4}")
+    # USB: set, back to 0; stopped: a model change, 30 s without playing, 'stop'; refused: no Amp 3, the Amp off
+    u1_ = reply("normalize 1 -2.5"); nd5 = nd_(); en5a = entries(); later(1100); call("lv_poll"); en5, nz5 = entries(), fl(NZ)
+    u2_ = reply("normalize 1 +0"); later(1100); call("lv_poll"); en6 = entries()
+    reply("normalize 1 learn"); wr(sym["amp_crc"], crc7 ^ 1); call("lv_poll"); s1_, m2_ = eng_(), um()
+    wr(sym["amp_crc"], crc7)
+    reply("normalize 1 learn"); later(31000); call("lv_poll"); s2_, m3_ = eng_(), um()
+    reply("normalize 1 learn"); mu.mem_write(LRN + 44, struct.pack("<I", 4 * 48000))   # (half way)
+    mu.mem_write(BUF, b"\0" * 64); call("nz_status", BUF); stl_ = bytes(mu.mem_read(BUF, 64)).split(b"\0")[0].decode()
+    s3_ = reply("normalize 1 stop"); s4_ = eng_(); on_ = bytes(mu.mem_read(LRN, 1))[0]
+    mu.mem_write(BUF, b"\0" * 64); call("nz_status", BUF); stl2_ = bytes(mu.mem_read(BUF, 64)).split(b"\0")[0].decode()
+    e3_ = reply("normalize 3 learn")
+    wf(sym["amp_on"], 0.0); e4_ = reply("normalize 1 learn"); wf(sym["amp_on"], 1.0)
+    check("app (build 163): 'normalize 1 -2.5' sets it (used at once, saved once it rests 1 s, as the knob), '+0' drops it; Learn Normalize stops when the model "
+          "changes, after 30 s without playing and on 'stop' (the DSP no longer measures); Amp 3 and an Amp that is "
+          "off are refused; the status line's nz= nz_learn= (for the Manager)",
+          u1_ == "ok normalize" and abs(nd5 - (file7 - 2.5)) < 1e-4 and en5a[2] == [] and en5[2] == [(crc7, -2.5)] and nz5 == -2.5 and u2_ == "ok normalize" and en6[2] == []
+          and s1_ == 0xFF and m2_ == "Learn Normalize stopped: the model changed" and s2_ == 0xFF
+          and m3_ == "Learn Normalize stopped: nothing played" and s3_ == "ok normalize stopped" and s4_ == 0xFF
+          and on_ == 0 and e3_.startswith("err normalize") and e4_ == "err normalize Turn the Amp on first"
+          and stl_ == " nz=0.0,0.0 nz_learn=1:50" and stl2_ == " nz=0.0,0.0 nz_learn=-",
+          f"{u1_!r} {en5} {nz5} {u2_!r} {en6} {s1_} {m2_!r} {s2_} {m3_!r} {s3_!r} {s4_} {on_} {e3_!r} {e4_!r} {stl_!r} {stl2_!r}")
+    # Settings > Sound > Normalize Level: changed, it waits for the setting to rest 1 s, then every model's Normalize
+    # moves by the change (one landing on 0 dB: dropped) and the table keeps the level; a learn aims 1 dB louder per dB
+    other_ = crc7 ^ 0x55
+    reply("normalize 1 1.5"); later(1100); call("lv_poll"); from unicorn.arm_const import UC_ARM_REG_S0
+    def lvl_put_(c_, d_):                             # (a float argument: in s0, hard-float)
+        mu.reg_write(UC_ARM_REG_S0, struct.unpack("<I", struct.pack("<f", d_))[0]); return call("lvl_put", c_)
+    lvl_put_(other_, -1.0); en6b = entries()
+    SNZ = sym["s_nz_level"]
+    st["ops"].clear(); wf(SNZ, 1.0); call("lv_poll"); later(500); call("lv_poll"); ops_w = list(st["ops"])
+    later(600); call("lv_poll")
+    en7, at7, nz7, nd7 = entries(), lvl_at_(), fl(NZ), nd_()
+    reply("normalize 1 learn"); played(-6.0); call("lv_poll"); nz8 = fl(NZ)
+    wr(sym["lvl_n"], 0); call("lvl_init"); at8 = fl(sym["lvl_at"])
+    check("app (build 163): Normalize Level +1 dB: after it rests 1 s every model's Normalize moves 1 dB (+1.5 -> +2.5, "
+          "-1 -> 0: dropped), the level match follows at once, the table keeps the level; a learn then aims 1 dB louder",
+          en6b[2] == [(crc7, 1.5), (other_, -1.0)] and not ops_w and en7[2] == [(crc7, 2.5)] and at7 == 1.0 and nz7 == 2.5 and abs(nd7 - (file7 + 2.5)) < 1e-4
+          and abs(nz8 - (12.8 - file7)) < 1e-4 and at8 == 1.0,
+          f"{en6b} {ops_w[:1]} {en7} {at7} {nz7} {nd7} {nz8} {at8}")
+    # build 165's table (version 2: no level, entries at 16; its target 2 dB lower) is read as at -2 dB, so at Normalize
+    # Level 0 its models move up 2 dB once
+    old_ = bytearray(b"\xff" * 0x1000)
+    ent_ = struct.pack("<If", crc7, 1.5)
+    old_[:16] = b"OSLV" + struct.pack("<III", 2, 1, zlib.crc32(ent_) & 0xFFFFFFFF); old_[16:24] = ent_
+    flash[LVL:LVL + 0x1000] = old_
+    wf(SNZ, 0.0); wf(sym["nzl_seen"], 0.0)
+    wr(sym["lvl_n"], 0); call("lvl_init"); at9, n9 = fl(sym["lvl_at"]), rd(sym["lvl_n"])
+    call("lv_poll"); later(1100); call("lv_poll")
+    en10, nz10 = entries(), fl(NZ)
+    check("app (build 163): build 165's Normalize table (version 2) is read as at -2 dB: at Normalize Level 0 its models "
+          "move up 2 dB once (+1.5 -> +3.5), saved as version 3",
+          at9 == -2.0 and n9 == 1 and en10[:2] == (b"OSLV", 3) and en10[2] == [(crc7, 3.5)] and lvl_at_() == 0.0 and nz10 == 3.5,
+          f"{at9} {n9} {en10} {nz10}")
+    reply("normalize 1 0")
+    for h in hk_lv:
+        mu.hook_del(h)
     # build 139: 'upload .. keep' and 'save N keep' leave the Amp's pick alone; without keep they select, as before
     wf(sym["amp_model"], 6.0)
     wr(up + 32, 1); k1 = upload(img2); p1 = fl(sym["amp_model"]); wr(up + 32, 0)

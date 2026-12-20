@@ -157,6 +157,12 @@ What a new Amp or Cab starts with: in a new preset, or when you add one to a Fre
   model without a fitted filter plays Native either way.
 - **New Cab Length** [Full]: Full, 43 ms, 21 ms, 11 ms or 5 ms (see [Cab](blocks.md#cab-irs)).
 
+**Amp Models**
+
+- **Normalize Level** [0 dB]: -12 to +12 dB. How loud **Learn Normalize** sets models (see
+  [Amp](blocks.md#amp-nam-models)). Changing it moves every model that has a Normalize by the same amount, so they stay
+  level with each other; models at 0 dB (the file's level) don't move.
+
 **Presets and Chains**
 
 - **Tails Across Presets** [Ring out]: what delay repeats and reverb tails do when you load another preset.

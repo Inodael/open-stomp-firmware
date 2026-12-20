@@ -43,13 +43,16 @@ struct ui_param {
     uint8_t fmt;
     uint8_t readonly;         /* UI_RO: shown, not editable (e.g. level set by the master knob); build 104, Settings:
                                  UI_DEP: belongs to the row above it (indented), dimmed while that one is 0 / Off;
-                                 UI_DEPN: the same, dimmed while that one isn't 0 */
+                                 UI_DEPN: the same, dimmed while that one isn't 0;
+                                 UI_MODEL (block pages): kept by the model, not the preset (the line under the dials
+                                 says so) */
     const char *(*label)(int);  /* UI_LIST: name of entry i (value = index) */
 };
 
 #define UI_RO   1
 #define UI_DEP  2
 #define UI_DEPN 4
+#define UI_MODEL 8
 /* A response curve (EQ), drawn on the block's page between the header card and the controls (then 3 rows show), and
  * small on its Home tile. response: the response in dB at n frequencies (20 Hz..20 kHz). band: band i's handle (a
  * dot on the curve) at *hz, edited by the block's parameters p0..p1 (indices in its current list: the selected row's

@@ -10,7 +10,9 @@
  *   - build 88, tails at a preset change: Ring out (delay and reverb), Cut (neither), As before (the delay only)
  *   - build 92, the Mixer: This preset (vol_db) halves the output and the tap at -6 dB; the level meters
  *   - build 139: the second Amp and Cab (their own NAM and IR engines) sound exactly as the first with the same model /
- *     IR and settings; both Amps and both Cabs in one chain, and in the Split's rows, run (no NaN) */
+ *     IR and settings; both Amps and both Cabs in one chain, and in the Split's rows, run (no NaN)
+ *   - build 163 (#98): Learn Normalize's measurement (no model: 0 dB; pauses left out; before the Output; the second Amp the
+ *     same); the Amp's output gain past +12 dB */
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -655,6 +657,67 @@ int main()
         }
         check("two Amps and two Cabs in a chain, and an Amp + Cab in each of the Split's rows: they run (the rows' "
               "sides differ: each its own engines)", fin && dlr > 1e-3, dlr);
+
+        /* #98 Learn Normalize: the K-weighted energy into the model and out of it, over the blocks with playing in them */
+        auto learn = [&](dsp_params p, const std::vector<float> &x, int e, double *g_db) {
+            dsp_init(48000.0f);
+            dsp_amp_learn(e, 1);
+            std::vector<float> o(x.size());
+            for (size_t i = 0; i + 32 <= x.size(); i += 32) { p.cut = i == 0; dsp_process(&x[i], &o[i], 32, &p); }
+            float a, b;
+            uint32_t n = dsp_amp_learn_read(e, &a, &b);
+            dsp_amp_learn(e, 0);
+            *g_db = a > 0 && b > 0 ? 10.0 * std::log10((double)b / a) : -999.0;
+            return n;
+        };
+        dsp_params l = {};
+        l.level = 1; l.chain_n = 1; l.chain[0] = 2; l.amp_on = 1;
+        std::vector<float> half(in);                       /* playing, then a pause */
+        for (size_t i = in.size() / 2; i < in.size(); i++) half[i] = 0.0f;
+        double g0, g1, gh, g2, g3;
+        nam_unload_at(0);
+        uint32_t n0 = learn(l, in, 0, &g0);
+        check("Learn Normalize, no model (the Amp passes through): 0 dB, nearly every sample counted (from the Amp fully on)",
+              std::fabs(g0) < 0.01 && n0 > 0.9 * in.size(), g0);
+        fresh();
+        std::vector<float> first(in.begin(), in.begin() + (long)(in.size() / 2));   /* the playing alone */
+        double gf;
+        uint32_t n1 = learn(l, in, 0, &g1), nh = learn(l, half, 0, &gh), nf = learn(l, first, 0, &gf);
+        check("Learn Normalize, a model: a gain other than 0 dB", std::isfinite(g1) && std::fabs(g1) > 0.5, g1);
+        check("Learn Normalize: a pause doesn't count (input below -50 dBFS): the same as the playing alone",
+              nh <= nf + 320 && nh >= nf && std::fabs(gh - gf) < 0.01 && nh < 0.55 * n1, (double)nh - nf);   /* (+ up to 10 blocks: the
+                                                              K-weighting filter rings on into the pause) */
+        l.amp_out_db = -10;
+        learn(l, in, 0, &g2);
+        check("Learn Normalize: the Output knob doesn't change it (measured before it)", std::fabs(g2 - g1) < 0.01, g2 - g1);
+        dsp_params l2 = {};
+        l2.level = 1; l2.chain_n = 1; l2.chain[0] = DSP_X0 + DSP_AMP2; l2.x[DSP_AMP2].on = 1;
+        learn(l2, in, 1, &g3);
+        check("Learn Normalize: the second Amp measures the same model the same", std::fabs(g3 - g1) < 0.01, g3 - g1);
+        dsp_amp_learn(0, 1);
+        dsp_amp_learn(0, 0);
+        float za, zb;
+        uint32_t nz = dsp_amp_learn_read(0, &za, &zb);
+        runc(q);
+        check("Learn Normalize: stopped, nothing more is counted", dsp_amp_learn_read(0, &za, &zb) == nz, nz);
+        /* the Output's sum with the level match goes past +12 dB (a quiet capture needs up to about +30) */
+        std::vector<float> soft(in.size());
+        for (size_t i = 0; i < in.size(); i++) soft[i] = in[i] * 1e-3f;
+        auto rms = [&](dsp_params p) {
+            dsp_init(48000.0f);
+            std::vector<float> o(soft.size());
+            for (size_t i = 0; i + 32 <= soft.size(); i += 32) { p.cut = i == 0; dsp_process(&soft[i], &o[i], 32, &p); }
+            double e = 0;
+            for (size_t i = 9600; i < o.size(); i++) e += (double)o[i] * o[i];
+            return 10.0 * std::log10(e / (o.size() - 9600));
+        };
+        nam_unload_at(0);                                  /* (passing through: the test model is loud on anything) */
+        l.amp_out_db = 12;
+        double r12 = rms(l);
+        l.amp_out_db = 24;
+        double r24 = rms(l);
+        check("Amp output: model level match + Output past +12 dB (24 dB: 12 dB more than 12)", std::fabs(r24 - r12 - 12.0) < 0.1,
+              r24 - r12);
     }
     return fails ? 1 : 0;
 }

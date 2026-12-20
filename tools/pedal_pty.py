@@ -124,6 +124,10 @@ def status(p, t):
     for kind, key, names in (("nam", "amp_model", gs.NAM_NAMES), ("ir", "cab_ir", gs.IR_NAMES)):
         i = round(p.getf(key))
         f.append(f"{kind}={names[i].replace(' ', '_') if 0 <= i < len(names) else 'none'}")
+    if "nz_status" in s:                                   # (#98, build 163: the firmware's own nz= nz_learn=)
+        p.mu.mem_write(gs.BUF, b"\0" * 64)
+        p.call("nz_status", gs.BUF)
+        f.append(bytes(p.mu.mem_read(gs.BUF, 64)).split(b"\0")[0].decode().strip())
     return " ".join(f) + " ir_skip=0\r\n"
 
 

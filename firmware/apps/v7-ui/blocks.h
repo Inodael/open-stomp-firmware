@@ -76,7 +76,7 @@ static const struct ui_param cab_params[] = {
     {"High cut", &cab_hcut, 1000, 20000, 0.06f, UI_HCUT, 0, 0},
 };
 /* v37: Model (then Variant, when the model has more than one) instead of the slot list (main.c "Model / Variant") */
-static struct ui_param amp_rows[5], cab_rows[6];
+static struct ui_param amp_rows[7], cab_rows[6];
 static const struct ui_param *pk_rows(const struct picker *pk, struct ui_param *r, const char *mname,
                                       const char *(*ml)(int), const char *(*vl)(int), const struct ui_param *rest, int nrest,
                                       uint8_t *n)
@@ -88,10 +88,19 @@ static const struct ui_param *pk_rows(const struct picker *pk, struct ui_param *
     *n = (uint8_t)k;
     return r;
 }
+/* #98: Normalize (its model's, levels.h) and Learn Normalize after the Amp's controls. r: the rows so far (room for
+ * two more), e: the Amp */
+UI_COLD static const struct ui_param *lv_rows(struct ui_param *r, uint8_t *n, int e)
+{
+    r[(*n)++] = (struct ui_param){"Normalize", &amp_nz[e], -NZ_MAX, NZ_MAX, 0.5f, UI_DBH, UI_MODEL, 0};
+    r[(*n)++] = (struct ui_param){"Learn Normalize", &lv_scope[e], 0, 0, 0, UI_ACTION, 0, act_learn};
+    return r;
+}
 static const struct ui_param *amp_variant(uint8_t *n)
 {
-    if (!amp_engine_shown()) return pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 2, 2, n);
-    return pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 1, 3, n);
+    if (!amp_engine_shown()) pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 2, 2, n);
+    else pk_rows(&pk_nam, amp_rows, "Model", amp_model_label, amp_var_label, amp_params + 1, 3, n);
+    return lv_rows(amp_rows, n, 0);
 }
 static const struct ui_param *cab_variant(uint8_t *n)
 {

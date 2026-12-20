@@ -113,11 +113,12 @@ static const struct ui_param cab2_params[] = {
     {"Low cut", &xk[DSP_CAB2][1], 20, 1000, 0.06f, UI_LCUT, 0, 0},
     {"High cut", &xk[DSP_CAB2][2], 1000, 20000, 0.06f, UI_HCUT, 0, 0},
 };
-static struct ui_param amp2_rows[5], cab2_rows[6];
+static struct ui_param amp2_rows[7], cab2_rows[6];
 static const struct ui_param *amp2_variant(uint8_t *n)
 {
     int e = !light_loaded_at(1);
-    return pk_rows(&pk_nam2, amp2_rows, "Model", amp2_model_label, amp2_var_label, amp2_params + e, 3 - e, n);
+    pk_rows(&pk_nam2, amp2_rows, "Model", amp2_model_label, amp2_var_label, amp2_params + e, 3 - e, n);
+    return lv_rows(amp2_rows, n, 1);                       /* (#98) */
 }
 static const struct ui_param *cab2_variant(uint8_t *n)
 {
@@ -211,6 +212,7 @@ __attribute__((noipa)) static void x_init(void)            /* at start-up, befor
  * the module's; a copy's: its type's (as x_defaults, x_init); a preset key: its start-up value. 0: none */
 __attribute__((noipa)) static int ctl_default(const volatile float *v, float *o)
 {
+    if (v == &amp_nz[0] || v == &amp_nz[1]) { *o = 0.0f; return 1; }   /* (#98: Normalize: the file's level) */
     for (int i = 0; i < TV_N; i++) {
         const struct fxreg *g = fxreg_find(tv_kind[i], tv_val(i));
         if (!g || g->where != FXR_INSTALLED || tv_val(i) < (int32_t)OSFX_NUM_BASE) continue;
@@ -434,7 +436,7 @@ __attribute__((noipa)) static void chain_poll(void)
 }
 
 /* USB: chain [free|fixed|clear|empty] [names]: read or set the order (the names: chain_name, in order) */
-static char *chain_usb(char *o, const char *q)
+UI_COLD static char *chain_usb(char *o, const char *q)    /* (only the USB command line calls it: in flash, as it) */
 {
     while (*q == ' ') q++;
     if (word(q, "free") || word(q, "fixed")) {         /* v58: convert (as Settings > Chain) */

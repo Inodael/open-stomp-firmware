@@ -70,6 +70,9 @@ static volatile float amp_mode = 0, cab_len = 0;
 #define CAB_LENS 5
 static const char *amp_mode_label(int i) { return i ? "Fitted Filter" : "Native NAM A2 Lite"; }
 static int amp_engine_shown(void) { return 1; }
+static volatile float lv_scope[2], amp_nz[2];              /* #98: Normalize (levels.h) */
+#define NZ_MAX 24.0f
+static const char *act_learn(int run) { (void)run; return ""; }
 static volatile float cab_len_ui = 0;
 static int cab_len_rows_n(void) { return CAB_LENS; }
 static const char *cab_len_ui_label(int i) { static const char *const t[CAB_LENS] = {"Full (85 ms)", "43 ms", "21 ms", "11 ms", "5 ms"}; return t[(unsigned)i % CAB_LENS]; }
