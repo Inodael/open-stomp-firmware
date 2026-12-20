@@ -8,7 +8,9 @@ New features come out first in betas: pre-releases like `1.1.0-beta.1`, for tryi
 [Betas](https://open-stomp.dev/firmware/install#betas)). This page lists what each stable version brings, and under
 **Betas** what came in which beta.
 
-## [Unreleased]
+## [1.2.2] - in beta
+
+Not a stable release yet: these changes are in 1.2.2-beta.1 (build 168).
 
 ### Added
 

@@ -44,8 +44,9 @@ only on its Beta update channel. The final release is tagged `v1.1.0` on a later
 ## Making a release
 
 1. Add the version to [CHANGELOG.md](../CHANGELOG.md) (features, changes and fixes, in plain words: it is also the
-   site's [Changelog](https://open-stomp.dev/firmware/changelog) page). A beta adds its line under **Betas** of the
-   coming version.
+   site's [Changelog](https://open-stomp.dev/firmware/changelog) page). A beta goes under the coming version, headed
+   `## [1.2.2] - in beta` with a line saying which beta has it, and adds its line under **Betas**; the stable release
+   then dates the heading (`## [1.2.2] - <date>`). Changes not in any release yet go under `## [Unreleased]`.
 2. Set `VERSION`, bump `BUILD`, build into `firmware/build<BUILD>` (`make OUT=build63 build63/v7-ui.bin`), run the tests.
 3. `mkupdate.py solo`, named as it prints: `open-stomp-<VERSION>.bin` (one file for every model since build 68;
    builds 63..67 had a `-dual` and a `-tiny` file).
