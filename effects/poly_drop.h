@@ -17,7 +17,7 @@ static const char *const PD_SHIFT[] = {
 static const char *const PD_MODE[] = {"Fast", "Normal", "Smooth"};
 
 struct PolyDrop : os::Effect<PolyDrop> {
-    static constexpr os::Info info = os::Info{"Poly Drop", os::Kind::Drive}.id("me.poly-drop").author("me");
+    static constexpr os::Info info = os::Info{"Poly Drop", os::Kind::Mod}.id("me.poly-drop").author("Inodael");
 
     os::Knob shift{"Shift", PD_SHIFT, 25, 11};                  /* por defecto -1 */
     os::Knob mix{"Mix", 0.0f, 1.0f, 1.0f, os::Unit::Percent};
