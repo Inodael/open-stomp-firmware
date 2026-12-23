@@ -8,11 +8,11 @@ on:
         required: true
         type: string
         default: "effects/mi_efecto.h"
-      output_dir:
-        description: "Carpeta de salida para el .osfx"
+      output_file:
+        description: "Ruta del archivo .osfx de salida"
         required: false
         type: string
-        default: "dist"
+        default: "output/modulo.osfx"
 
 jobs:
   build-osfx:
@@ -21,35 +21,40 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
+      - name: Instalar toolchain ARM y dependencias
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Instalar dependencias de Python
+      - name: Instalar numpy
         shell: bash
         run: |
           python3 -m pip install --upgrade pip
           pip install numpy
 
-      - name: Comprobar que existe el archivo .h
+      - name: Comprobar archivo .h y carpeta de salida
         shell: bash
         run: |
           if [ ! -f "${{ inputs.header_path }}" ]; then
             echo "No se encuentra el archivo: ${{ inputs.header_path }}"
             exit 1
           fi
-          mkdir -p "${{ inputs.output_dir }}"
+          mkdir -p "$(dirname "${{ inputs.output_file }}")"
 
       - name: Compilar .h a .osfx
         shell: bash
         run: |
-          python3 tools/osfx.py --help || true
-          python3 tools/osfx.py build "${{ inputs.header_path }}" -o "${{ inputs.output_dir }}"
+          python3 tools/osfx.py build "${{ inputs.header_path }}" -o "${{ inputs.output_file }}"
 
       - name: Subir artefacto .osfx
         uses: actions/upload-artifact@v4
         with:
           name: osfx-module
-          path: "${{ inputs.output_dir }}/*.osfx"
+          path: "${{ inputs.output_file }}"
           if-no-files-found: error
