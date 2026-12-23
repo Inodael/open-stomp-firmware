@@ -1,0 +1,50 @@
+name: Build OSFX Module
+
+on:
+  workflow_dispatch:
+    inputs:
+      header_path:
+        description: "Ruta del archivo .h dentro del repo (ej. my-effects/mi_efecto.h)"
+        required: true
+        type: string
+        default: "my-effects/mi_efecto.h"
+      output_dir:
+        description: "Carpeta de salida para el .osfx"
+        required: false
+        type: string
+        default: "dist"
+
+jobs:
+  build-osfx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Comprobar que existe el archivo .h
+        shell: bash
+        run: |
+          if [ ! -f "${{ inputs.header_path }}" ]; then
+            echo "No se encuentra el archivo: ${{ inputs.header_path }}"
+            exit 1
+          fi
+          mkdir -p "${{ inputs.output_dir }}"
+
+      - name: Compilar .h a .osfx
+        shell: bash
+        run: |
+          python3 tools/osfx.py --help || true
+          # Ajusta los argumentos si tu versión de tools/osfx.py usa otra suborden (p. ej. build / pack)
+          python3 tools/osfx.py build "${{ inputs.header_path }}" -o "${{ inputs.output_dir }}"
+
+      - name: Subir artefacto .osfx
+        uses: actions/upload-artifact@v4
+        with:
+          name: osfx-module
+          path: "${{ inputs.output_dir }}/*.osfx"
+          if-no-files-found: error
