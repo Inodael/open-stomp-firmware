@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           python3 -m pip install --upgrade pip
-          pip install numpy pyelftools
+          pip install numpy pyelftools unicorn
 
       - name: Comprobar archivo .h y carpeta de salida
         shell: bash
