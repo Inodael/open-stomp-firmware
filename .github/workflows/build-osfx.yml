@@ -7,7 +7,7 @@ on:
         description: "Ruta del archivo .h dentro del repo (ej. my-effects/mi_efecto.h)"
         required: true
         type: string
-        default: "my-effects/mi_efecto.h"
+        default: "effects/mi_efecto.h"
       output_dir:
         description: "Carpeta de salida para el .osfx"
         required: false
