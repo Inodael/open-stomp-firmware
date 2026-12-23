@@ -18,25 +18,27 @@ jobs:
   build-osfx:
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar repositorio
+      - name: Descargar repositorio y submódulos
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Instalar toolchain ARM y dependencias
+      - name: Instalar toolchain ARM y librerías
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Instalar numpy
+      - name: Instalar dependencias Python
         shell: bash
         run: |
           python3 -m pip install --upgrade pip
-          pip install numpy
+          pip install numpy pyelftools
 
       - name: Comprobar archivo .h y carpeta de salida
         shell: bash
@@ -46,6 +48,11 @@ jobs:
             exit 1
           fi
           mkdir -p "$(dirname "${{ inputs.output_file }}")"
+
+      - name: Inspeccionar metadatos del efecto
+        shell: bash
+        run: |
+          python3 tools/osfx.py info "${{ inputs.header_path }}"
 
       - name: Compilar .h a .osfx
         shell: bash
