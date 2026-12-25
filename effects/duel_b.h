@@ -28,7 +28,7 @@ static const char *const DB_MODE[] = {"OD", "Dist"};
 static const char *const DB_VOLTS[] = {"9V", "18V"};
 
 struct DuelB : os::Effect<DuelB> {
-    static constexpr os::Info info = os::Info{"Duel B", os::Kind::Drive}.id("me.duel-b").author("me");
+    static constexpr os::Info info = os::Info{"Duel B", os::Kind::Drive}.id("me.duel-b").author("Inodael");
 
     os::Knob drive{"Drive", 0.0f, 1.0f, 0.5f};
     os::Knob tone{"Tone", 0.0f, 1.0f, 0.5f};
