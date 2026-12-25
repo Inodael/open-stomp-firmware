@@ -27,7 +27,7 @@ static const char *const DA_CLIP[] = {"Asym", "Sym"};
 static const char *const DA_WARM[] = {"Off", "On"};
 
 struct DuelA : os::Effect<DuelA> {
-    static constexpr os::Info info = os::Info{"Duel A", os::Kind::Drive}.id("me.duel-a").author("me");
+    static constexpr os::Info info = os::Info{"Duel A", os::Kind::Drive}.id("me.duel-a").author("Inodael");
 
     os::Knob drive{"Drive", 0.0f, 1.0f, 0.5f};
     os::Knob tone{"Tone", 0.0f, 1.0f, 0.5f};
