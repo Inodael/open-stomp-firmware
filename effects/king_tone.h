@@ -23,7 +23,7 @@ static const char *const KT_MODE[] = {"Boost", "OD", "Dist"};
 static const char *const KT_VOLTS[] = {"9V", "18V"};
 
 struct KingTone : os::Effect<KingTone> {
-    static constexpr os::Info info = os::Info{"King Tone", os::Kind::Drive}.id("me.king-tone").author("me");
+    static constexpr os::Info info = os::Info{"King Tone", os::Kind::Drive}.id("me.king-tone").author("Inodael");
 
     os::Knob drive{"Drive", 0.0f, 1.0f, 0.5f};
     os::Knob tone{"Tone", 0.0f, 1.0f, 0.5f};
